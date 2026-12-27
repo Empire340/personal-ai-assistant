@@ -72,14 +72,14 @@ with st.sidebar:
         )
         st.caption("Set these in the shell before launching the app to use V8.")
     else:
-        st.success(f"Provider: {assistant.provider.name}")
+        st.success("AI ready")
         if assistant.config.model:
-            st.caption(f"Model: {assistant.config.model}")
+            pass # provider/model in Settings/Admin only
 
 _c1,_c2,_c3 = st.columns(3)
 _c1.metric("Memories", len(store.list_memories()))
 _c2.metric("Messages", len(store.recent_messages(limit=500)))
-_c3.metric("Provider", assistant.provider.name)
+_c3.metric("Voice", "Ready")
 
 def fish_tts(text, reference_id=None):
     import os, urllib.request, json
@@ -137,7 +137,7 @@ with voice_tab:
         _cols[_i%4].button(f"[{_e}]", key=f"emo_{_e}", on_click=lambda e=_e: st.session_state.__setitem__("tts_text", f"[{e}] "+st.session_state.tts_text.lstrip()))
     st.caption("Tagged preview:"); st.code(st.session_state.tts_text)
     _voice_id = st.text_input("Voice / Reference ID", value="03397b4c4be74759b72533b663fbd001")
-    _c1,_c2=st.columns(2); _c1.metric("Characters",len(st.session_state.tts_text)); _c2.metric("Model","s3-pro-free")
+    _c1,_c2=st.columns(2); _c1.metric("Characters",len(st.session_state.tts_text)); _c2.metric("Voice","Fish Audio")
     if st.button("🎧 Generate Voice", type="primary"):
         if not st.session_state.tts_text.strip(): st.warning("Enter text first.")
         else:
@@ -182,6 +182,8 @@ with backup_tab:
         st.rerun()
 
 with backup_tab:
+    st.markdown("### 👑 Admin controls (Musk)")
+    st.caption(f"Provider: {assistant.provider.name} · Model: {assistant.config.model}")
     st.markdown("### 👤 Profile & Account")
     st.caption("Profile, credentials/account, backup, export and import live here.")
     st.markdown("### 🛡️ Backup")
