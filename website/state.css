@@ -1,0 +1,2 @@
+.site-shell>.topbar{display:flex}
+.site-shell:has(.app-view:not(.hidden))>.topbar{display:none}
