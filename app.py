@@ -17,7 +17,7 @@ from personal_ai.providers import ProviderNotConfigured
 st.set_page_config(page_title="Empire's Personal AI", page_icon="🧠")
 
 # Streamlit Cloud secrets -> environment for the provider config.
-for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
+for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID"):
     try:
         if _key in st.secrets and not os.environ.get(_key):
             os.environ[_key] = str(st.secrets[_key])
@@ -79,7 +79,25 @@ _c1,_c2,_c3 = st.columns(3)
 _c1.metric("Memories", len(store.list_memories()))
 _c2.metric("Messages", len(store.recent_messages(limit=500)))
 _c3.metric("Provider", assistant.provider.name)
-chat_tab, memory_tab, backup_tab = st.tabs(["Chat", "Memory", "Backup"])
+
+def fish_tts(text, reference_id=None):
+    import os, urllib.request, json
+    key=os.environ.get("FISH_API_KEY","")
+    if not key:
+        return None
+    ref=reference_id or os.environ.get("FISH_REFERENCE_ID","03397b4c4be74759b72533b663fbd001")
+    req=urllib.request.Request("https://api.fish.audio/v1/tts",data=json.dumps({"text":text[:1000],"reference_id":ref}).encode(),headers={"Authorization":f"Bearer {key}","Content-Type":"application/json","model":"s3-pro-free"})
+    with urllib.request.urlopen(req,timeout=60) as r:
+        return r.read()
+
+chat_tab, voice_tab, memory_tab, backup_tab = st.tabs(["Chat", "🎙️ Voice Studio", "Memory", "Backup"])
+with chat_tab:
+    if st.button("🔊 Speak latest reply"):
+        _msgs=[m for m in store.recent_messages(limit=50) if m["role"]=="assistant"]
+        if _msgs:
+            _audio=fish_tts(_msgs[0]["content"])
+            if _audio: st.audio(_audio, format="audio/mp3")
+            else: st.info("Add FISH_API_KEY in Streamlit Secrets first.")
 
 with chat_tab:
     for message in store.recent_messages(limit=50):
