@@ -89,25 +89,63 @@ if "user" not in st.session_state and st.session_state.get("show_auth"):
 if "user" not in st.session_state:
 
     st.markdown("""<style>
-    @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,700;1,9..144,600&family=Manrope:wght@400;700;800&display=swap');
-    .stApp{background:#f7f5f0;color:#1c1c1c;font-family:Manrope,sans-serif}
-    h1,h2,h3{font-family:Fraunces,serif!important}
-    .codex-card{background:#fff;border-radius:24px;padding:22px;margin:12px 0;box-shadow:0 10px 30px rgba(0,0,0,.06)} @media(max-width:640px){.codex-card{padding:16px;border-radius:18px} h1{font-size:2rem!important} .block-container{padding:1rem!important}} @media(min-width:641px) and (max-width:1024px){.codex-card{padding:26px} h1{font-size:2.7rem!important}} @media(min-width:1025px){.block-container{max-width:980px} h1{font-size:3.4rem!important}} .skeleton{height:18px;border-radius:999px;background:linear-gradient(90deg,#eee,#fff,#eee);background-size:200% 100%;animation:shimmer 1.4s infinite;margin:8px 0} @keyframes shimmer{to{background-position:-200% 0}} @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}} @keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}} .codex-card{animation:fadeUp .9s ease both} .motion-text{display:inline-block;animation:floaty 3s ease-in-out infinite}
+    @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Manrope:wght@400;600;700;800&family=Space+Grotesk:wght@500;700&display=swap');
+    /* Figma direction: futuristic cosmic wallpaper, glass, premium type — landing only */
+    .stApp{color:#fff8ec;font-family:Manrope,sans-serif;background:
+      radial-gradient(900px 520px at 85% -10%,rgba(246,193,119,.38),transparent 60%),
+      radial-gradient(800px 600px at -10% 20%,rgba(124,77,255,.45),transparent 62%),
+      radial-gradient(700px 500px at 50% 110%,rgba(255,110,199,.22),transparent 60%),
+      linear-gradient(160deg,#12071f 0%,#241040 48%,#0d0a1f 100%);background-attachment:fixed}
+    .stApp:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.55;
+      background-image:radial-gradient(2px 2px at 12% 22%,#fff,transparent),radial-gradient(1.5px 1.5px at 78% 14%,#ffe9c7,transparent),radial-gradient(2px 2px at 64% 68%,#fff,transparent),radial-gradient(1.5px 1.5px at 28% 82%,#d9c7ff,transparent),radial-gradient(1.5px 1.5px at 92% 48%,#fff,transparent);animation:twinkle 4s ease-in-out infinite alternate}
+    @keyframes twinkle{from{opacity:.35}to{opacity:.75}}
+    h1,h2,h3{font-family:Fraunces,serif!important;color:#fff8ec!important;letter-spacing:-.01em}
+    .block-container{position:relative;z-index:1}
+    .landing-hero{position:relative;overflow:hidden;border-radius:32px;padding:38px 36px;margin:8px 0 18px;
+      background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,.05));border:1px solid rgba(255,233,199,.35);
+      box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.25);backdrop-filter:blur(14px);animation:fadeUp .9s ease both}
+    .landing-hero:after{content:"";position:absolute;width:340px;height:340px;border-radius:50%;right:-110px;top:-150px;
+      background:radial-gradient(circle,rgba(246,193,119,.55),transparent 68%);animation:floaty 6s ease-in-out infinite}
+    .landing-kicker{font-family:'Space Grotesk',sans-serif;letter-spacing:.24em;font-weight:700;font-size:.78rem;color:#ffe9c7}
+    .landing-title{font-family:Fraunces,serif;font-size:3.6rem;line-height:1.02;margin:.5rem 0;font-weight:700;
+      background:linear-gradient(95deg,#fff8ec 10%,#f6c177 45%,#d9c7ff 80%);-webkit-background-clip:text;background-clip:text;color:transparent}
+    .landing-sub{font-size:1.12rem;line-height:1.6;color:rgba(255,248,236,.92);max-width:640px}
+    .landing-sub em{color:#ffe9c7}
+    .easy-steps{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px;position:relative;z-index:1}
+    .easy-step{flex:1 1 160px;background:rgba(18,7,31,.42);border:1px solid rgba(255,255,255,.18);border-radius:18px;padding:14px 16px;animation:fadeUp .9s ease both;transition:transform .25s ease,border-color .25s ease}
+    .easy-step:hover{transform:translateY(-4px);border-color:rgba(246,193,119,.7)}
+    .easy-step b{display:inline-flex;width:28px;height:28px;border-radius:50%;align-items:center;justify-content:center;background:linear-gradient(135deg,#f6c177,#ff8fb3);color:#241040;margin-bottom:8px}
+    .easy-step span{display:block;font-weight:800}.easy-step small{color:rgba(255,248,236,.82);line-height:1.45}
+    .landing-video{border-radius:28px;box-shadow:0 24px 60px rgba(0,0,0,.5),0 0 0 1px rgba(255,233,199,.35),0 0 44px rgba(124,77,255,.35);animation:fadeUp 1s .15s ease both}
+    .codex-card{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.18);border-radius:24px;padding:22px;margin:12px 0;box-shadow:0 14px 36px rgba(0,0,0,.35);backdrop-filter:blur(12px);animation:fadeUp .9s ease both;transition:transform .25s ease}
+    .codex-card:hover{transform:translateY(-3px)}
+    .skeleton{height:18px;border-radius:999px;background:linear-gradient(90deg,rgba(255,255,255,.12),rgba(255,233,199,.45),rgba(255,255,255,.12));background-size:200% 100%;animation:shimmer 1.6s infinite;margin:8px 0}
+    @keyframes shimmer{to{background-position:-200% 0}} @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+    @keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+    .motion-text{display:inline-block;animation:floaty 3.5s ease-in-out infinite}
+    .stButton>button{border-radius:999px!important;font-weight:800!important;font-family:Manrope,sans-serif!important;transition:transform .2s ease,box-shadow .2s ease!important}
+    .stButton>button:hover{transform:translateY(-2px)}
+    .stButton>button[kind="primary"]{background:linear-gradient(95deg,#f6c177,#ff8fb3,#7c4dff)!important;border:none!important;color:#1c0b33!important;box-shadow:0 12px 30px rgba(246,193,119,.35)!important;padding:.8rem 1.4rem!important;font-size:1.05rem!important}
+    [data-testid="stCaptionContainer"]{color:rgba(255,248,236,.85)!important}
+    @media(max-width:640px){.landing-hero{padding:24px 20px;border-radius:24px}.landing-title{font-size:2.25rem}.landing-sub{font-size:1rem}.easy-step{flex-basis:100%}.block-container{padding:1rem .8rem!important}h1{font-size:2rem!important}}
+    @media(min-width:641px) and (max-width:1024px){.landing-hero{padding:32px}.landing-title{font-size:3rem}.block-container{max-width:860px}h1{font-size:2.7rem!important}}
+    @media(min-width:1025px){.block-container{max-width:1020px}.landing-title{font-size:3.9rem}h1{font-size:3.4rem!important}}
+    @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
     </style>""", unsafe_allow_html=True)
-    st.markdown('<div class="codex-card"><small>● AN AI THAT LEARNS YOU</small><h1><span class="motion-text">An AI that gets to know <em>your voice.</em></span></h1><p>Chat, memory that learns how you chat, and Voice Studio voice notes with emotion.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="landing-hero"><div class="landing-kicker">● AN AI THAT LEARNS YOU</div><div class="landing-title"><span class="motion-text">An AI that gets to know <em>your voice.</em></span></div><p class="landing-sub">Chat, memory that learns how you chat, and Voice Studio voice notes with emotion — simple to start, beautiful to use.</p><div class="easy-steps"><div class="easy-step"><b>1</b><span>Tap Get started</span><small>One tap below — no confusion.</small></div><div class="easy-step"><b>2</b><span>Sign in or sign up</span><small>Your own private dashboard.</small></div><div class="easy-step"><b>3</b><span>Chat &amp; create</span><small>Replies, plans and voice notes.</small></div></div></div>', unsafe_allow_html=True)
     st.markdown("# Musk's Personal AI Assistant")
     import base64 as _b64
     try:
         _vid=_b64.b64encode(open("website/tywise-welcome.mp4","rb").read()).decode()
-        st.markdown(f'<video autoplay muted loop playsinline style="width:100%;border-radius:24px" src="data:video/mp4;base64,{_vid}"></video>', unsafe_allow_html=True)
+        st.markdown(f'<video class="landing-video" autoplay muted loop playsinline style="width:100%" src="data:video/mp4;base64,{_vid}"></video>', unsafe_allow_html=True)
     except Exception: pass
     st.caption("Hello, I'm Tywise, your personal AI assistant. I can help you with basically anything — just ask!")
     st.markdown('<div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:85%"></div>', unsafe_allow_html=True)
     st.markdown("## Recommended for you")
     _c1,_c2,_c3=st.columns(3)
-    _c1.markdown("### ✦ Creators\nDraft captions and replies in your style.")
-    _c2.markdown("### ♫ Voice Studio\nEmotion, warmth, voice notes.")
-    _c3.markdown("### ⌁ Everyday\nPlan, write, remember, convince clients.")
+    _c1.markdown('<div class="codex-card"><h3>✦ Creators</h3><p>Draft captions and replies in your style.</p></div>', unsafe_allow_html=True)
+    _c2.markdown('<div class="codex-card"><h3>♫ Voice Studio</h3><p>Emotion, warmth, voice notes.</p></div>', unsafe_allow_html=True)
+    _c3.markdown('<div class="codex-card"><h3>⌁ Everyday</h3><p>Plan, write, remember, convince clients.</p></div>', unsafe_allow_html=True)
     st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
     if not st.session_state.get("show_auth"):
         if st.button("Get started ↗", type="primary", use_container_width=True):
