@@ -207,6 +207,13 @@ with backup_tab:
             else: st.error("Wrong admin password or ADMIN_PASSWORD not set in Secrets.")
     else:
         st.markdown("#### Admin controls (Musk)")
+        st.write("**Users** — manage in Supabase Auth dashboard; disable/delete/roles there until service key connected.")
+        if st.button("👁️ View as customer"):
+            st.session_state.view_as_customer=True; st.rerun()
+        if st.session_state.get("view_as_customer"):
+            st.info("Customer preview: AI + Voice only, no admin/provider.")
+            if st.button("Exit customer preview"):
+                st.session_state.view_as_customer=False; st.rerun()
     st.caption(f"Provider: {assistant.provider.name} · Model: {assistant.config.model}") if st.session_state.get("admin_ok") else None
     st.markdown("### 👤 Profile & Account")
     st.caption("Profile, credentials/account, backup, export and import live here.")
