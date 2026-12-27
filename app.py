@@ -128,13 +128,60 @@ if "user" not in st.session_state:
     .stButton>button:hover{transform:translateY(-2px)}
     .stButton>button[kind="primary"]{background:linear-gradient(95deg,#f6c177,#ff8fb3,#7c4dff)!important;border:none!important;color:#1c0b33!important;box-shadow:0 12px 30px rgba(246,193,119,.35)!important;padding:.8rem 1.4rem!important;font-size:1.05rem!important}
     [data-testid="stCaptionContainer"]{color:rgba(255,248,236,.85)!important}
-    @media(max-width:640px){.landing-hero{padding:24px 20px;border-radius:24px}.landing-hero:after{width:170px;height:170px;right:-95px;top:-95px;opacity:.55}.landing-title{font-size:2.25rem}.landing-sub{font-size:1rem}.easy-step{flex-basis:100%}.block-container{padding:1rem .8rem!important}h1{font-size:2rem!important}}
+    /* Dropdown buttons/menus (pure CSS details/summary — no JS) */
+    .landing-nav{position:relative;z-index:30;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 14px;animation:fadeUp .7s ease both}
+    .nav-brand{font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:.14em;color:#ffe9c7;margin-right:auto}
+    .dropdown{position:relative}
+    .dropdown summary{list-style:none;cursor:pointer;user-select:none}
+    .dropdown summary::-webkit-details-marker{display:none}
+    .drop-btn{display:inline-flex;align-items:center;gap:6px;padding:.55rem 1.05rem;border-radius:999px;font-weight:800;font-size:.92rem;color:#fff8ec;
+      background:rgba(255,255,255,.10);border:1px solid rgba(255,233,199,.40);backdrop-filter:blur(10px);transition:transform .2s ease,background .2s ease,border-color .2s ease}
+    .drop-btn:hover{transform:translateY(-2px);background:rgba(255,255,255,.18);border-color:rgba(246,193,119,.8)}
+    .dropdown[open] .drop-btn{background:linear-gradient(95deg,#f6c177,#ff8fb3);color:#241040;border-color:transparent}
+    .drop-arrow{display:inline-block;transition:transform .25s ease}
+    .dropdown[open] .drop-arrow{transform:rotate(180deg)}
+    .drop-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:40;min-width:248px;padding:10px;border-radius:20px;
+      background:rgba(28,11,51,.96);border:1px solid rgba(255,233,199,.35);box-shadow:0 22px 50px rgba(0,0,0,.55);backdrop-filter:blur(16px);
+      animation:dropIn .28s ease both}
+    @keyframes dropIn{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
+    .drop-item{padding:10px 12px;border-radius:14px;transition:background .2s ease}
+    .drop-item:hover{background:rgba(255,255,255,.09)}
+    .drop-item b{display:block;color:#fff8ec;font-size:.95rem}
+    .drop-item small{color:rgba(255,248,236,.78);line-height:1.45}
+    /* Heading layout + motion font: staggered words, flowing gradient, weight pulse, sweep line */
+    .motion-font .word{display:inline-block;background:linear-gradient(95deg,#fff8ec,#f6c177 40%,#ff8fb3 70%,#d9c7ff);background-size:220% 100%;
+      -webkit-background-clip:text;background-clip:text;color:transparent;animation:wordRise .85s ease both,gradientFlow 7s ease-in-out infinite alternate}
+    .motion-font em.word{font-style:italic}
+    @keyframes wordRise{from{opacity:0;transform:translateY(26px) rotate(1.5deg)}to{opacity:1;transform:none}}
+    @keyframes gradientFlow{from{background-position:0% 50%}to{background-position:100% 50%}}
+    .main-heading{font-family:Fraunces,serif;font-weight:700;font-size:3rem;line-height:1.08;text-align:center;margin:22px 0 8px;letter-spacing:-.01em;
+      animation:fadeUp .9s ease both}
+    .heading-line{display:block;width:180px;height:4px;margin:14px auto 0;border-radius:999px;
+      background:linear-gradient(90deg,transparent,#f6c177,#ff8fb3,#7c4dff,transparent);background-size:200% 100%;animation:gradientFlow 4s ease-in-out infinite alternate}
+    .template-preview{animation:fadeUp .6s ease both}
+    [data-testid="stSelectbox"] label{color:#ffe9c7!important;font-weight:800}
+    @media(max-width:640px){.landing-hero{padding:24px 20px;border-radius:24px}.landing-hero:after{width:170px;height:170px;right:-95px;top:-95px;opacity:.55}.landing-title{font-size:2.25rem}.landing-sub{font-size:1rem}.easy-step{flex-basis:100%}.block-container{padding:1rem .8rem!important}h1{font-size:2rem!important}.main-heading{font-size:2rem}.nav-brand{width:100%;margin-bottom:2px}.drop-menu{right:auto;left:0;min-width:min(248px,82vw)}}
     @media(min-width:641px) and (max-width:1024px){.landing-hero{padding:32px}.landing-title{font-size:3rem}.block-container{max-width:860px}h1{font-size:2.7rem!important}}
     @media(min-width:1025px){.block-container{max-width:1020px}.landing-title{font-size:3.9rem}h1{font-size:3.4rem!important}}
     @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
     </style>""", unsafe_allow_html=True)
-    st.markdown('<div class="landing-hero"><div class="landing-kicker">● AN AI THAT LEARNS YOU</div><div class="landing-title"><span class="motion-text">An AI that gets to know <em>your voice.</em></span></div><p class="landing-sub">Chat, memory that learns how you chat, and Voice Studio voice notes with emotion — simple to start, beautiful to use.</p><div class="easy-steps"><div class="easy-step"><b>1</b><span>Tap Get started</span><small>One tap below — no confusion.</small></div><div class="easy-step"><b>2</b><span>Sign in or sign up</span><small>Your own private dashboard.</small></div><div class="easy-step"><b>3</b><span>Chat &amp; create</span><small>Replies, plans and voice notes.</small></div></div></div>', unsafe_allow_html=True)
-    st.markdown("# Musk's Personal AI Assistant")
+    st.markdown('''<nav class="landing-nav" aria-label="Landing menu">
+    <div class="nav-brand">✦ PERSONAL AI</div>
+    <details class="dropdown"><summary class="drop-btn">Explore <span class="drop-arrow">▾</span></summary><div class="drop-menu">
+      <div class="drop-item"><b>🤖 AI Chat</b><small>Ask anything, plan, write and remember.</small></div>
+      <div class="drop-item"><b>🎙️ Voice Studio</b><small>Emotion tags and natural voice notes.</small></div>
+      <div class="drop-item"><b>💬 Reply for me</b><small>Paste-ready replies in your style.</small></div></div></details>
+    <details class="dropdown"><summary class="drop-btn">Templates <span class="drop-arrow">▾</span></summary><div class="drop-menu">
+      <div class="drop-item"><b>✦ Creators</b><small>Captions and replies in your style.</small></div>
+      <div class="drop-item"><b>♫ Voice notes</b><small>Warm, expressive voice-note templates.</small></div>
+      <div class="drop-item"><b>⌁ Everyday</b><small>Plans, writing and client replies.</small></div></div></details>
+    <details class="dropdown"><summary class="drop-btn">Help <span class="drop-arrow">▾</span></summary><div class="drop-menu">
+      <div class="drop-item"><b>1 · Tap Get started</b><small>One tap below — no confusion.</small></div>
+      <div class="drop-item"><b>2 · Sign in or sign up</b><small>Your own private dashboard.</small></div>
+      <div class="drop-item"><b>3 · Chat &amp; create</b><small>Replies, plans and voice notes.</small></div></div></details>
+    </nav>''', unsafe_allow_html=True)
+    st.markdown('<div class="landing-hero"><div class="landing-kicker">● AN AI THAT LEARNS YOU</div><div class="landing-title motion-font"><span class="word" style="animation-delay:.05s">An</span> <span class="word" style="animation-delay:.14s">AI</span> <span class="word" style="animation-delay:.23s">that</span> <span class="word" style="animation-delay:.32s">gets</span> <span class="word" style="animation-delay:.41s">to</span> <span class="word" style="animation-delay:.50s">know</span> <em class="word" style="animation-delay:.62s">your</em> <em class="word" style="animation-delay:.74s">voice.</em></div><p class="landing-sub">Chat, memory that learns how you chat, and Voice Studio voice notes with emotion — simple to start, beautiful to use.</p><div class="easy-steps"><div class="easy-step"><b>1</b><span>Tap Get started</span><small>One tap below — no confusion.</small></div><div class="easy-step"><b>2</b><span>Sign in or sign up</span><small>Your own private dashboard.</small></div><div class="easy-step"><b>3</b><span>Chat &amp; create</span><small>Replies, plans and voice notes.</small></div></div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="main-heading motion-font" role="heading" aria-level="1"><span class="word" style="animation-delay:.05s">Musk\'s</span> <span class="word" style="animation-delay:.18s">Personal</span> <span class="word" style="animation-delay:.31s">AI</span> <span class="word" style="animation-delay:.44s">Assistant</span><span class="heading-line"></span></div>', unsafe_allow_html=True)
     import base64 as _b64
     try:
         _vid=_b64.b64encode(open("website/tywise-welcome.mp4","rb").read()).decode()
@@ -148,6 +195,14 @@ if "user" not in st.session_state:
     _c2.markdown('<div class="codex-card"><h3>♫ Voice Studio</h3><p>Emotion, warmth, voice notes.</p></div>', unsafe_allow_html=True)
     _c3.markdown('<div class="codex-card"><h3>⌁ Everyday</h3><p>Plan, write, remember, convince clients.</p></div>', unsafe_allow_html=True)
     st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
+    _templates={
+        "✦ Creators — captions & replies": "Draft captions and paste-ready replies in your own style, ready to post.",
+        "♫ Voice Studio — voice notes": "Paste a sentence, add emotion tags, generate a natural voice note to share.",
+        "⌁ Everyday — plan & write": "Plan your day, write clearly, and remember what matters to you.",
+        "💬 Clients — convincing replies": "Warm, persuasive replies that show a client exactly how your offer helps them.",
+    }
+    _picked=st.selectbox("🎨 Choose a template to preview ▾", list(_templates), key="landing_template")
+    st.markdown(f'<div class="codex-card template-preview"><h3>{_picked}</h3><p>{_templates[_picked]}</p><p><small>Tap Get started to use it in your dashboard.</small></p></div>', unsafe_allow_html=True)
     if not st.session_state.get("show_auth"):
         if st.button("Get started ↗", type="primary", use_container_width=True):
             st.session_state.show_auth=True; st.rerun()
