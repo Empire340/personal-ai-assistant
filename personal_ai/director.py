@@ -36,7 +36,7 @@ def direct(text, provider=None):
         try:
             reply=provider.reply(f"{SPEC}\n\nTEXT:\n{text}",[],[])
             tagged=reply.text.strip()
-            if tagged and preserves(text,tagged):
+            if tagged and "[" in tagged and preserves(text,tagged):
                 return tagged
         except Exception:
             pass
