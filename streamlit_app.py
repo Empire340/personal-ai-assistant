@@ -214,7 +214,7 @@ with backup_tab:
             st.info("Customer preview: AI + Voice only, no admin/provider.")
             if st.button("Exit customer preview"):
                 st.session_state.view_as_customer=False; st.rerun()
-    st.caption(f"Provider: {assistant.provider.name} · Model: {assistant.config.model}") if st.session_state.get("admin_ok") else None
+    st.caption(f"Provider: {assistant.provider.name} · Model: {assistant.config.model}") if st.session_state.get("admin_ok") else st.caption("")
     st.markdown("### 👤 Profile & Account")
     st.caption("Profile, credentials/account, backup, export and import live here.")
     st.markdown("### 🛡️ Backup")
