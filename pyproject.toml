@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "personal-ai-assistant"
+version = "0.7.0"
+description = "Local-first personal AI assistant with owner-controlled memory and learning"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+ui = ["streamlit>=1.37"]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools]
+packages = ["personal_ai"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
