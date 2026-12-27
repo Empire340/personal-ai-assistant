@@ -77,6 +77,12 @@ if "user" not in st.session_state:
     st.write("Created, developed and owned by Musk.")
     st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
     st.write("Sign up or sign in to enter your customer dashboard.")
+    try:
+        st.video("website/tywise-welcome.mp4", autoplay=True, muted=True, loop=True)
+    except Exception:
+        try: st.video("website/tywise-welcome.mp4")
+        except Exception: pass
+    st.caption("Meet TYWISE — your personal AI assistant.")
     _mode=st.radio("Account",["Sign In","Sign Up"],horizontal=True)
     _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
     if st.button("Enter Dashboard",type="primary"):
