@@ -91,7 +91,10 @@ def fish_tts(text, reference_id=None):
     with urllib.request.urlopen(req,timeout=60) as r:
         return r.read()
 
-chat_tab, voice_tab, backup_tab = st.tabs(["Chat", "🎙️ Voice Studio", "⚙️ Settings"])
+_d1,_d2=st.columns(2)
+_d1.markdown("### 🤖 AI\nChat with Empire's Personal AI")
+_d2.markdown("### 🎙️ Voice\nVoice Studio, emotion tags, voice notes")
+chat_tab, voice_tab, backup_tab = st.tabs(["🤖 AI", "🎙️ Voice", "⚙️ Settings"])
 with chat_tab:
     if st.button("🔊 Speak latest reply"):
         _msgs=[m for m in store.recent_messages(limit=50) if m["role"]=="assistant"]
