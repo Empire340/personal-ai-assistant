@@ -18,7 +18,7 @@ from personal_ai.providers import ProviderNotConfigured
 st.set_page_config(page_title="Empire's Personal AI", page_icon="🧠")
 
 # Streamlit Cloud secrets -> environment for the provider config.
-for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY"):
+for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY", "ADMIN_EMAIL"):
     try:
         if _key in st.secrets and not os.environ.get(_key):
             os.environ[_key] = str(st.secrets[_key])
@@ -55,6 +55,24 @@ except ProviderNotConfigured as exc:
         language="bash",
     )
     st.caption("The key is read from the environment and is never shown in this page.")
+    st.stop()
+
+
+# Landing + auth gate (preview approved flow; bypass if Supabase not configured yet for Musk testing)
+from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin
+if "user" not in st.session_state:
+    st.markdown("## Welcome to Empire's Personal AI")
+    st.write("Chat, memory, Voice Studio with emotion tags and voice-note sharing.")
+    _mode=st.radio("Account",["Sign In","Sign Up"],horizontal=True)
+    _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
+    if st.button("Enter Dashboard",type="primary"):
+        if not _auth_configured():
+            st.session_state.user={"email":_email or "musk@local","admin":True}; st.rerun()
+        else:
+            try:
+                _res=_sign_up(_email,_pw) if _mode=="Sign Up" else _sign_in(_email,_pw)
+                st.session_state.user={"email":_email,"admin":_is_admin(_email),"token":_res.get("access_token","")}; st.rerun()
+            except Exception as e: st.error(f"Auth error: {e}")
     st.stop()
 
 assistant: Assistant = st.session_state.assistant
