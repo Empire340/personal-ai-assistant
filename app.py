@@ -144,6 +144,12 @@ with voice_tab:
                 if _audio:
                     st.success("Voice ready"); st.audio(_audio,format="audio/mp3")
                     st.download_button("⬇️ Download MP3",_audio,file_name="empire-voice.mp3",mime="audio/mpeg")
+                    try:
+                        import subprocess as _sp
+                        _ogg=_sp.run(["ffmpeg","-y","-i","pipe:0","-c:a","libopus","-b:a","32k","-f","ogg","pipe:1"],input=_audio,capture_output=True,timeout=60).stdout
+                        if _ogg: st.download_button("🎙️ Share as voice note (OGG/Opus)",_ogg,file_name="empire-voice-note.ogg",mime="audio/ogg")
+                    except Exception: pass
+                    st.caption("WhatsApp/Telegram: share the OGG/Opus as voice note where supported; some apps may still show it as a file.")
                 else: st.info('Add FISH_API_KEY = "your key" in Streamlit Secrets, then reboot.')
             except Exception as e: st.error(f"Fish Audio error: {e}")
 
