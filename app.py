@@ -73,16 +73,17 @@ if st.query_params.get("admin")=="1" and not st.session_state.get("admin_ok"):
 # Landing + auth gate (preview approved flow; bypass if Supabase not configured yet for Musk testing)
 from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin
 if "user" not in st.session_state:
-    st.markdown("## Empire's Personal AI")
-    st.write("Created, developed and owned by Musk.")
-    st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
-    st.write("Sign up or sign in to enter your customer dashboard.")
-    try:
-        st.video("website/tywise-welcome.mp4", autoplay=True, muted=True, loop=True)
+    st.markdown("# Meet TYWISE ✨")
+    st.markdown("### Empire's Personal AI — created, developed and owned by Musk")
+    try: st.image("website/tywise-welcome-poster.jpg", use_container_width=True)
+    except Exception: pass
+    try: st.video("website/tywise-welcome.mp4", autoplay=True, muted=True, loop=True)
     except Exception:
         try: st.video("website/tywise-welcome.mp4")
         except Exception: pass
-    st.caption("Meet TYWISE — your personal AI assistant.")
+    st.caption("Hello, I'm Tywise, your personal AI assistant. I can help you with basically anything — just ask!")
+    st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
+    st.write("Sign up or sign in to enter your customer dashboard.")
     _mode=st.radio("Account",["Sign In","Sign Up"],horizontal=True)
     _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
     if st.button("Enter Dashboard",type="primary"):
