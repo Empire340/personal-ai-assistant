@@ -19,10 +19,15 @@ class Config:
     @classmethod
     def from_env(cls) -> "Config":
         db = os.environ.get("PA_DB_PATH") or str(BASE_DIR / "data" / "personal_ai.db")
+        provider = (os.environ.get("PA_PROVIDER") or "mock").strip().lower()
+        model = os.environ.get("PA_MODEL") or os.environ.get("OPENAI_MODEL")
+        if provider == "openrouter" and not model:
+            model = "openrouter/free"
         return cls(
             db_path=Path(db),
-            provider=(os.environ.get("PA_PROVIDER") or "mock").strip().lower(),
-            model=os.environ.get("PA_MODEL") or os.environ.get("OPENAI_MODEL"),
+            provider=provider,
+            model=model,
+            api_key_env="OPENROUTER_API_KEY" if provider == "openrouter" else "OPENAI_API_KEY",
         )
 
     def api_key(self) -> str | None:

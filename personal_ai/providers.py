@@ -1,7 +1,7 @@
 """Provider abstraction. Mock is the default and works fully offline.
 
-OpenAI is selected with PA_PROVIDER=openai, a model in PA_MODEL, and a key
-in the environment. Uses only the standard library, so no SDK is required.
+OpenAI (PA_PROVIDER=openai) or OpenRouter (PA_PROVIDER=openrouter,
+default model openrouter/free) with a key in the environment. Uses only the standard library, so no SDK is required.
 """
 
 from __future__ import annotations
@@ -54,16 +54,17 @@ class MockProvider:
 class OpenAIProvider:
     name = "openai"
     endpoint = "https://api.openai.com/v1/chat/completions"
+    key_env = "OPENAI_API_KEY"
 
     def __init__(self, config: Config):
         self.config = config
         if not config.model:
             raise ProviderNotConfigured(
-                "PA_PROVIDER=openai but no model set. Set PA_MODEL (owner's choice) first."
+                f"PA_PROVIDER={config.provider} but no model set. Set PA_MODEL first."
             )
         if not config.api_key():
             raise ProviderNotConfigured(
-                "PA_PROVIDER=openai but no API key in environment."
+                f"PA_PROVIDER={config.provider} but no API key in {self.key_env}."
             )
 
     def reply(self, user_text: str, memories: list[str], history: list[dict]) -> ProviderReply:
@@ -97,9 +98,15 @@ class OpenAIProvider:
             with urllib.request.urlopen(request, timeout=60) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:  # surface status, never the key
-            raise ProviderNotConfigured(f"OpenAI request failed: HTTP {exc.code}") from exc
+            raise ProviderNotConfigured(f"{self.name} request failed: HTTP {exc.code}") from exc
         text = data["choices"][0]["message"]["content"]
         return ProviderReply(text=text, provider=self.name, model=self.config.model)
+
+
+class OpenRouterProvider(OpenAIProvider):
+    name = "openrouter"
+    endpoint = "https://openrouter.ai/api/v1/chat/completions"
+    key_env = "OPENROUTER_API_KEY"
 
 
 def get_provider(config: Config):
@@ -107,4 +114,8 @@ def get_provider(config: Config):
         return MockProvider()
     if config.provider == "openai":
         return OpenAIProvider(config)
-    raise ProviderNotConfigured(f"Unknown PA_PROVIDER: {config.provider!r} (use mock or openai)")
+    if config.provider == "openrouter":
+        return OpenRouterProvider(config)
+    raise ProviderNotConfigured(
+        f"Unknown PA_PROVIDER: {config.provider!r} (use mock, openai or openrouter)"
+    )
