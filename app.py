@@ -149,7 +149,19 @@ with voice_tab:
                         _ogg=_sp.run(["ffmpeg","-y","-i","pipe:0","-c:a","libopus","-b:a","32k","-f","ogg","pipe:1"],input=_audio,capture_output=True,timeout=60).stdout
                         if _ogg: st.download_button("🎙️ Share as voice note (OGG/Opus)",_ogg,file_name="empire-voice-note.ogg",mime="audio/ogg")
                     except Exception: pass
-                    st.caption("WhatsApp/Telegram: share the OGG/Opus as voice note where supported; some apps may still show it as a file.")
+                    st.write("**Share as voice note**")
+                    import subprocess as _sp
+                    def _conv(args):
+                        try: return _sp.run(["ffmpeg","-y","-i","pipe:0"]+args+["pipe:1"],input=_audio,capture_output=True,timeout=60).stdout
+                        except Exception: return b""
+                    _opus=_conv(["-ac","1","-c:a","libopus","-b:a","32k","-f","ogg"])
+                    _m4a=_conv(["-ac","1","-c:a","aac","-b:a","64k","-f","ipod"])
+                    if _opus:
+                        st.download_button("WhatsApp voice note (.opus)",_opus,file_name="voice-note.opus",mime="audio/ogg")
+                        st.download_button("Telegram / Discord voice note (.ogg)",_opus,file_name="voice-note.ogg",mime="audio/ogg")
+                    if _m4a:
+                        st.download_button("Signal / iMessage / Messenger (.m4a)",_m4a,file_name="voice-note.m4a",mime="audio/mp4")
+                    st.caption("Instagram, Facebook, X: no external voice-note import — share via app recording or waveform video/file. Messenger may show audio clip/file.")
                 else: st.info('Add FISH_API_KEY = "your key" in Streamlit Secrets, then reboot.')
             except Exception as e: st.error(f"Fish Audio error: {e}")
 
