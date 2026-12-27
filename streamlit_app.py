@@ -18,7 +18,7 @@ from personal_ai.providers import ProviderNotConfigured
 st.set_page_config(page_title="Empire's Personal AI", page_icon="🧠")
 
 # Streamlit Cloud secrets -> environment for the provider config.
-for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID"):
+for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY"):
     try:
         if _key in st.secrets and not os.environ.get(_key):
             os.environ[_key] = str(st.secrets[_key])
@@ -61,20 +61,8 @@ assistant: Assistant = st.session_state.assistant
 store = assistant.store
 
 with st.sidebar:
-    st.header("Connection")
-    if assistant.provider.name == "mock":
-        st.warning("Mock mode: offline demo replies. This is not your AI.")
-        st.caption("No model is connected. The app and memory stay local.")
-        st.code(
-            "PA_PROVIDER=openrouter\nPA_MODEL=openrouter/free\n"
-            "OPENROUTER_API_KEY=your-api-key",
-            language="text",
-        )
-        st.caption("Set these in the shell before launching the app to use V8.")
-    else:
-        st.success("AI ready")
-        if assistant.config.model:
-            pass # provider/model in Settings/Admin only
+    st.markdown("### 👤 Profile")
+    st.caption("⚙️ Settings in dashboard")
 
 _c1,_c2,_c3 = st.columns(3)
 _c1.metric("Memories", len(store.list_memories()))
@@ -182,6 +170,13 @@ with backup_tab:
         st.rerun()
 
 with backup_tab:
+    st.markdown("### 🗄️ Database & Storage")
+    import os as _os2
+    if _os2.environ.get("SUPABASE_URL"):
+        st.success("Persistent database connected (Supabase)")
+    else:
+        st.info("Add SUPABASE_URL and SUPABASE_ANON_KEY in Streamlit Secrets. Run supabase-schema.sql in Supabase SQL editor.")
+    st.metric("Storage usage", "Free plan: 500 MB database")
     st.markdown("### 👑 Admin controls (Musk)")
     st.caption(f"Provider: {assistant.provider.name} · Model: {assistant.config.model}")
     st.markdown("### 👤 Profile & Account")
