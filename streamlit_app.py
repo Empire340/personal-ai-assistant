@@ -93,9 +93,9 @@ if "user" not in st.session_state:
     @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,700;1,9..144,600&family=Manrope:wght@400;700;800&display=swap');
     .stApp{background:#f7f5f0;color:#1c1c1c;font-family:Manrope,sans-serif}
     h1,h2,h3{font-family:Fraunces,serif!important}
-    .codex-card{background:#fff;border-radius:24px;padding:22px;margin:12px 0;box-shadow:0 10px 30px rgba(0,0,0,.06)} @media(max-width:640px){.codex-card{padding:16px;border-radius:18px} h1{font-size:2rem!important}} .skeleton{height:18px;border-radius:999px;background:linear-gradient(90deg,#eee,#fff,#eee);background-size:200% 100%;animation:shimmer 1.4s infinite;margin:8px 0} @keyframes shimmer{to{background-position:-200% 0}}
+    .codex-card{background:#fff;border-radius:24px;padding:22px;margin:12px 0;box-shadow:0 10px 30px rgba(0,0,0,.06)} @media(max-width:640px){.codex-card{padding:16px;border-radius:18px} h1{font-size:2rem!important}} .skeleton{height:18px;border-radius:999px;background:linear-gradient(90deg,#eee,#fff,#eee);background-size:200% 100%;animation:shimmer 1.4s infinite;margin:8px 0} @keyframes shimmer{to{background-position:-200% 0}} @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}} @keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}} .codex-card{animation:fadeUp .9s ease both} .motion-text{display:inline-block;animation:floaty 3s ease-in-out infinite}
     </style>""", unsafe_allow_html=True)
-    st.markdown('<div class="codex-card"><small>● AN AI THAT LEARNS YOU</small><h1>An AI that gets to know <em>your voice.</em></h1><p>Chat, memory that learns how you chat, and Voice Studio voice notes with emotion.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="codex-card"><small>● AN AI THAT LEARNS YOU</small><h1><span class="motion-text">An AI that gets to know <em>your voice.</em></span></h1><p>Chat, memory that learns how you chat, and Voice Studio voice notes with emotion.</p></div>', unsafe_allow_html=True)
     st.markdown("# Musk's Personal AI Assistant")
     import base64 as _b64
     try:
@@ -111,7 +111,6 @@ if "user" not in st.session_state:
     _c3.markdown("### ⌁ Everyday\nPlan, write, remember, convince clients.")
     st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
     if not st.session_state.get("show_auth"):
-        st.caption("Created, developed and owned by Musk")
         if st.button("Get started ↗", type="primary", use_container_width=True):
             st.session_state.show_auth=True; st.rerun()
         st.stop()
