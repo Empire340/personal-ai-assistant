@@ -100,12 +100,11 @@ if "user" not in st.session_state:
     st.markdown("# Personal AI Assistant")
     st.markdown("## Model: T-Wise ✨")
     st.markdown("### Created, developed and owned by Musk")
-    try: st.image("website/tywise-welcome-poster.jpg", use_container_width=True)
+    import base64 as _b64
+    try:
+        _vid=_b64.b64encode(open("website/tywise-welcome.mp4","rb").read()).decode()
+        st.markdown(f'<video autoplay muted loop playsinline style="width:100%;border-radius:24px" src="data:video/mp4;base64,{_vid}"></video>', unsafe_allow_html=True)
     except Exception: pass
-    try: st.video("website/tywise-welcome.mp4", autoplay=True, muted=True, loop=True)
-    except Exception:
-        try: st.video("website/tywise-welcome.mp4")
-        except Exception: pass
     st.caption("Hello, I'm Tywise, your personal AI assistant. I can help you with basically anything — just ask!")
     st.markdown("## Recommended for you")
     _c1,_c2,_c3=st.columns(3)
