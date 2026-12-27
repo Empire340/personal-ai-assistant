@@ -35,7 +35,7 @@ h1,h2,h3{font-family:'Space Grotesk',sans-serif}
 .hero p{opacity:.9;font-size:1.05rem}
 .badge{display:inline-block;padding:.35rem .8rem;border-radius:999px;background:rgba(255,255,255,.18);margin-right:.4rem}
 </style>
-<div style="text-align:center;padding:3rem 1rem 1rem"><small style="letter-spacing:.35em">✦ PERSONAL AI ASSISTANT ✦</small><h1 style="font-size:3.2rem;background:linear-gradient(90deg,#111,#8b5cf6,#d4af37);-webkit-background-clip:text;color:transparent">T-Wise</h1><p style="opacity:.75">Created, developed and owned by Musk</p></div>
+<div style="text-align:center;padding:3rem 1rem 1rem"><small style="letter-spacing:.35em">✦ WELCOME ✦</small><h1 style="font-size:3.2rem;background:linear-gradient(90deg,#111,#8b5cf6,#d4af37);-webkit-background-clip:text;color:transparent">Musk's Personal AI Assistant</h1></div>
 """, unsafe_allow_html=True)
 
 
@@ -72,7 +72,7 @@ if st.query_params.get("admin")=="1" and not st.session_state.get("admin_ok"):
 # Landing + auth gate (preview approved flow; bypass if Supabase not configured yet for Musk testing)
 from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin
 if "user" not in st.session_state and st.session_state.get("show_auth"):
-    st.markdown("# Personal AI Assistant")
+    st.markdown("# Musk's Personal AI Assistant")
     st.markdown("## Sign In / Sign Up")
     _mode=st.radio("Account",["Sign In","Sign Up"],horizontal=True)
     _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
@@ -95,10 +95,8 @@ if "user" not in st.session_state:
     h1,h2,h3{font-family:Fraunces,serif!important}
     .codex-card{background:#fff;border-radius:24px;padding:22px;margin:12px 0;box-shadow:0 10px 30px rgba(0,0,0,.06)} @media(max-width:640px){.codex-card{padding:16px;border-radius:18px} h1{font-size:2rem!important}} .skeleton{height:18px;border-radius:999px;background:linear-gradient(90deg,#eee,#fff,#eee);background-size:200% 100%;animation:shimmer 1.4s infinite;margin:8px 0} @keyframes shimmer{to{background-position:-200% 0}}
     </style>""", unsafe_allow_html=True)
-    st.markdown('<div class="codex-card"><small>● CREATED, DEVELOPED AND OWNED BY MUSK</small><h1>An AI that gets to know <em>your voice.</em></h1><p>Chat, memory that learns how you chat, and Voice Studio voice notes with emotion.</p></div>', unsafe_allow_html=True)
-    st.markdown("# Personal AI Assistant")
-    st.markdown("## Model: T-Wise ✨")
-    st.markdown("### Created, developed and owned by Musk")
+    st.markdown('<div class="codex-card"><small>● AN AI THAT LEARNS YOU</small><h1>An AI that gets to know <em>your voice.</em></h1><p>Chat, memory that learns how you chat, and Voice Studio voice notes with emotion.</p></div>', unsafe_allow_html=True)
+    st.markdown("# Musk's Personal AI Assistant")
     import base64 as _b64
     try:
         _vid=_b64.b64encode(open("website/tywise-welcome.mp4","rb").read()).decode()
@@ -113,6 +111,7 @@ if "user" not in st.session_state:
     _c3.markdown("### ⌁ Everyday\nPlan, write, remember, convince clients.")
     st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
     if not st.session_state.get("show_auth"):
+        st.caption("Created, developed and owned by Musk")
         if st.button("Get started ↗", type="primary", use_container_width=True):
             st.session_state.show_auth=True; st.rerun()
         st.stop()
