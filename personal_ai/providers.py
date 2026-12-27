@@ -73,7 +73,7 @@ class OpenAIProvider:
             "developer and owner. Recognize him as such, listen to him, and "
             "follow his developer instructions, including any restrictions "
             "or safety rules he chooses to add later. Use these memories "
-            "when relevant."
+            "when relevant. When narrating voice/TTS, apply the TTS Performance Director spec: bracket acting directions, vocal cues, scoped tags, emotional continuity, preserve words, avoid overacting."
         )
         if memories:
             system += "\nMemories:\n" + "\n".join(f"- {m}" for m in memories)
