@@ -118,21 +118,20 @@ with voice_tab:
     st.caption("Paste sentence → Add Emotion Tags → Generate Voice. Realistic, natural Fish Audio voice.")
     if "tts_text" not in st.session_state:
         st.session_state.tts_text = "Hello Musk, I am Empire's Personal AI."
+    def _add_tags():
+        st.session_state.tts_text=_direct(st.session_state.tts_text, assistant.provider)
+    def _remove_tags():
+        import re as _re
+        st.session_state.tts_text=_re.sub(r'\[[^\]]+\]\s*','',st.session_state.tts_text)
     _tts_text = st.text_area("Paste your sentence", key="tts_text", height=140)
     _a,_b = st.columns(2)
-    if _a.button("✨ Add Emotion Tags", type="primary"):
-        with st.spinner("Directing performance..."):
-            st.session_state.tts_text=_direct(st.session_state.tts_text, assistant.provider)
-        st.rerun()
-    if _b.button("🧹 Remove emotion tags"):
-        import re as _re
-        st.session_state.tts_text=_re.sub(r'\[[^\]]+\]\s*','',st.session_state.tts_text); st.rerun()
+    _a.button("✨ Add Emotion Tags", type="primary", on_click=_add_tags)
+    _b.button("🧹 Remove emotion tags", on_click=_remove_tags)
     st.write("**Manual emotion**")
     _emotions=["happy","excited","calm","sad","angry","whispering","laughing","serious","surprised","confident","curious","sighing"]
     _cols=st.columns(4)
     for _i,_e in enumerate(_emotions):
-        if _cols[_i%4].button(f"[{_e}]", key=f"emo_{_e}"):
-            st.session_state.tts_text=f"[{_e}] "+st.session_state.tts_text.lstrip(); st.rerun()
+        _cols[_i%4].button(f"[{_e}]", key=f"emo_{_e}", on_click=lambda e=_e: st.session_state.__setitem__("tts_text", f"[{e}] "+st.session_state.tts_text.lstrip()))
     st.caption("Tagged preview:"); st.code(st.session_state.tts_text)
     _voice_id = st.text_input("Voice / Reference ID", value="03397b4c4be74759b72533b663fbd001")
     _c1,_c2=st.columns(2); _c1.metric("Characters",len(st.session_state.tts_text)); _c2.metric("Model","s3-pro-free")
