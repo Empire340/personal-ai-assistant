@@ -132,14 +132,61 @@ if "user" not in st.session_state:
 assistant: Assistant = st.session_state.assistant
 store = assistant.store
 
-with st.sidebar:
-    st.markdown("### 👤 Profile")
-    st.caption("⚙️ Settings in dashboard")
+# ===== Customer dashboard (Canva-style) — landing/auth above unchanged =====
+import html as _html
+_user_email = str(st.session_state.get("user", {}).get("email", "friend"))
+_user_name = _html.escape(_user_email.split("@")[0].replace(".", " ").replace("_", " ").title() or "Friend")
+_initial = _html.escape((_user_name[:1] or "M").upper())
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,700;1,9..144,600&family=Manrope:wght@400;600;700;800&display=swap');
+.stApp{background:linear-gradient(180deg,#f7f5f0 0%,#fdf8ef 55%,#f3efff 100%);color:#1c1c1c;font-family:Manrope,sans-serif}
+.block-container{max-width:1080px;padding-top:1.2rem}
+h1,h2,h3{font-family:Fraunces,serif!important}
+.dash-hero{position:relative;overflow:hidden;border-radius:28px;padding:30px 32px;margin:6px 0 18px;color:#fff;
+ background:linear-gradient(120deg,#2b1055 0%,#7597de 55%,#f6c177 130%);box-shadow:0 18px 40px rgba(43,16,85,.28);animation:fadeUp .8s ease both}
+.dash-hero:before,.dash-hero:after{content:"";position:absolute;border-radius:50%;background:rgba(255,255,255,.22)}
+.dash-hero:before{width:260px;height:260px;right:-70px;top:-110px}.dash-hero:after{width:150px;height:150px;right:110px;bottom:-90px}
+.dash-hero small{letter-spacing:.22em;font-weight:800;opacity:.92}.dash-hero h1{color:#fff!important;margin:.25rem 0;font-size:2.5rem;line-height:1.05}
+.dash-hero p{margin:0;opacity:.95;font-size:1.02rem;max-width:620px}
+.avatar{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.5rem;font-weight:800;color:#2b1055;
+ background:linear-gradient(135deg,#ffe9c7,#f6c177);border:3px solid rgba(255,255,255,.85);margin-bottom:12px;position:relative;z-index:1}
+.stat-card,.feature-card,.soft-card{background:#fff;border-radius:22px;padding:20px 22px;box-shadow:0 10px 30px rgba(28,28,28,.07);border:1px solid rgba(43,16,85,.06);animation:fadeUp .8s ease both;height:100%}
+.stat-card .num{font-family:Fraunces,serif;font-size:2rem;font-weight:700;line-height:1}
+.stat-card .lbl{color:#6b6478;font-weight:700;margin-top:6px}
+.feature-card h3{margin:.2rem 0}.feature-card p{color:#5c556e;margin:0}
+.pill{display:inline-block;padding:5px 12px;border-radius:999px;background:#efe9ff;color:#4c2a85;font-weight:800;font-size:.8rem;margin-bottom:10px}
+.pill.gold{background:#fff1d6;color:#8a5a00}.pill.mint{background:#dff7ec;color:#0c6b4f}
+div[data-testid="stTabs"] button{font-weight:800;font-size:1rem}
+.stButton>button{border-radius:999px!important;font-weight:800!important;padding:.55rem 1.2rem!important}
+.stButton>button[kind="primary"]{background:linear-gradient(120deg,#2b1055,#7c4dff)!important;border:none!important;color:#fff!important;box-shadow:0 8px 20px rgba(76,42,133,.3)}
+div[data-testid="stChatMessage"]{background:#fff;border-radius:20px;box-shadow:0 6px 18px rgba(28,28,28,.05);margin-bottom:10px}
+textarea,input{border-radius:16px!important}
+@keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@media(max-width:640px){.dash-hero{padding:22px;border-radius:22px}.dash-hero h1{font-size:1.9rem}.block-container{padding:1rem .8rem}}
+</style>""", unsafe_allow_html=True)
 
-_c1,_c2,_c3 = st.columns(3)
-_c1.metric("Memories", len(store.list_memories()))
-_c2.metric("Messages", len(store.recent_messages(limit=500)))
-_c3.metric("Voice", "Ready")
+with st.sidebar:
+    st.markdown(f'<div class="avatar">{_initial}</div>', unsafe_allow_html=True)
+    st.markdown(f"### {_user_name}")
+    st.caption(_user_email)
+    st.markdown("🤖 **AI** · 🎙️ **Voice** · ⚙️ **Settings**")
+    st.caption("Your memories, backup and account live in Settings.")
+    if st.button("Sign out", use_container_width=True):
+        for _k in ("user", "admin_ok", "view_as_customer"):
+            st.session_state.pop(_k, None)
+        st.session_state.show_auth = False
+        st.rerun()
+
+st.markdown(f"""<div class="dash-hero"><div class="avatar">{_initial}</div>
+<small>✦ YOUR PERSONAL AI</small><h1>Welcome back, {_user_name}.</h1>
+<p>Chat with TYWISE, draft replies in your voice, and turn any sentence into a warm voice note.</p></div>""", unsafe_allow_html=True)
+
+_s1, _s2, _s3 = st.columns(3)
+_s1.markdown(f'<div class="stat-card"><span class="pill">🧠 MEMORY</span><div class="num">{len(store.list_memories())}</div><div class="lbl">Memories saved</div></div>', unsafe_allow_html=True)
+_s2.markdown(f'<div class="stat-card"><span class="pill gold">💬 CHAT</span><div class="num">{len(store.recent_messages(limit=500))}</div><div class="lbl">Messages so far</div></div>', unsafe_allow_html=True)
+_s3.markdown('<div class="stat-card"><span class="pill mint">🎙️ VOICE</span><div class="num">Ready</div><div class="lbl">Voice Studio is on</div></div>', unsafe_allow_html=True)
+st.write("")
 
 def fish_tts(text, reference_id=None):
     import os, urllib.request, json
@@ -152,10 +199,17 @@ def fish_tts(text, reference_id=None):
         return r.read()
 
 _d1,_d2=st.columns(2)
-_d1.markdown("### 🤖 AI\nChat with Empire's Personal AI")
-_d2.markdown("### 🎙️ Voice\nVoice Studio, emotion tags, voice notes")
+_d1.markdown('<div class="feature-card"><span class="pill">START HERE</span><h3>🤖 Chat with TYWISE</h3><p>Ask anything, plan your day, or say “remember that…” and it learns you.</p></div>', unsafe_allow_html=True)
+_d2.markdown('<div class="feature-card"><span class="pill gold">VOICE NOTES</span><h3>🎙️ Voice Studio</h3><p>Add emotion tags, generate a natural voice, share it as a voice note.</p></div>', unsafe_allow_html=True)
+st.write("")
 chat_tab, voice_tab, backup_tab = st.tabs(["🤖 AI", "🎙️ Voice", "⚙️ Settings"])
 with chat_tab:
+    st.markdown("#### ✨ Try one tap")
+    _suggestions=["Plan my day in 5 steps","Write a caption in my style","Convince a client why my offer helps them","Remember that I like short, warm replies"]
+    _sc=st.columns(2)
+    for _i,_sg in enumerate(_suggestions):
+        if _sc[_i%2].button(_sg, key=f"suggest_{_i}", use_container_width=True):
+            assistant.chat(_sg); st.rerun()
     with st.popover("💬 Reply for me — TYWISE"):
         _incoming=st.text_area("Paste the last few messages from them", height=120, key="reply_incoming")
         _tone=st.selectbox("Tone", ["Like me", "Warm", "Funny", "Short", "Professional"], key="reply_tone")
@@ -188,8 +242,8 @@ with chat_tab:
         st.rerun()
 
 with voice_tab:
-    st.markdown("### 🎙️ Empire Voice Studio")
-    st.caption("Paste sentence → Add Emotion Tags → Generate Voice. Realistic, natural Fish Audio voice.")
+    st.markdown('<div class="soft-card"><span class="pill gold">🎙️ VOICE STUDIO</span><h3>Turn words into a voice note</h3><p><b>1</b> Paste your sentence &nbsp;→&nbsp; <b>2</b> Add emotion tags &nbsp;→&nbsp; <b>3</b> Generate &amp; share. Realistic, natural voice.</p></div>', unsafe_allow_html=True)
+    st.write("")
     if "tts_text" not in st.session_state:
         st.session_state.tts_text = "Hello Musk, I am Empire's Personal AI."
     def _add_tags():
@@ -240,10 +294,15 @@ with voice_tab:
             except Exception as e: st.error(f"Fish Audio error: {e}")
 
 with backup_tab:
+    st.markdown('<div class="soft-card"><span class="pill">⚙️ SETTINGS</span><h3>Your memory, account &amp; backup</h3><p>Everything personal lives here — your dashboard stays clean with just AI and Voice.</p></div>', unsafe_allow_html=True)
+    st.write("")
     st.markdown("### 🧠 Memory")
     memories = store.list_memories()
+    _mem_q = st.text_input("🔎 Search memories", key="mem_search")
+    if _mem_q:
+        memories = [m for m in memories if _mem_q.lower() in m.text.lower()]
     if not memories:
-        st.info("No memories yet.")
+        st.info("No memories yet. In AI chat, say: remember that …")
     for memory in memories:
         st.write(f"**#{memory.id}** [{memory.status}] {memory.text}")
     query = st.text_input("Forget memories matching")
