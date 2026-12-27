@@ -73,8 +73,9 @@ if st.query_params.get("admin")=="1" and not st.session_state.get("admin_ok"):
 # Landing + auth gate (preview approved flow; bypass if Supabase not configured yet for Musk testing)
 from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin
 if "user" not in st.session_state:
-    st.markdown("# Meet TYWISE ✨")
-    st.markdown("### Empire's Personal AI — created, developed and owned by Musk")
+    st.markdown("# Personal AI Assistant")
+    st.markdown("## Model: T-Wise ✨")
+    st.markdown("### Created, developed and owned by Musk")
     try: st.image("website/tywise-welcome-poster.jpg", use_container_width=True)
     except Exception: pass
     try: st.video("website/tywise-welcome.mp4", autoplay=True, muted=True, loop=True)
