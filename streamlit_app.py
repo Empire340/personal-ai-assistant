@@ -58,6 +58,18 @@ except ProviderNotConfigured as exc:
     st.stop()
 
 
+
+# Separate Admin Sign In page: ?admin=1 (sign-in only, no sign-up)
+if st.query_params.get("admin")=="1" and not st.session_state.get("admin_ok"):
+    st.markdown("## 👑 Admin Sign In")
+    _ae=st.text_input("Admin email"); _apw=st.text_input("Admin password",type="password")
+    if st.button("Sign In as Admin",type="primary"):
+        import os as _osA, hashlib as _hlA
+        if _ae.lower()==_osA.environ.get("ADMIN_EMAIL","muskbillboard@gmail.com").lower() and ((_osA.environ.get("ADMIN_PASSWORD_HASH") and _hlA.sha256(_apw.encode()).hexdigest()==_osA.environ.get("ADMIN_PASSWORD_HASH")) or (_osA.environ.get("ADMIN_PASSWORD") and _apw==_osA.environ.get("ADMIN_PASSWORD"))):
+            st.session_state.admin_ok=True; st.session_state.user={"email":_ae,"admin":True}; st.rerun()
+        else: st.error("Wrong admin credentials.")
+    st.stop()
+
 # Landing + auth gate (preview approved flow; bypass if Supabase not configured yet for Musk testing)
 from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin
 if "user" not in st.session_state:
