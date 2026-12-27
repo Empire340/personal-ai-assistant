@@ -91,7 +91,7 @@ def fish_tts(text, reference_id=None):
     with urllib.request.urlopen(req,timeout=60) as r:
         return r.read()
 
-chat_tab, voice_tab, memory_tab, backup_tab = st.tabs(["Chat", "🎙️ Voice Studio", "Memory", "⚙️ Settings"])
+chat_tab, voice_tab, backup_tab = st.tabs(["Chat", "🎙️ Voice Studio", "⚙️ Settings"])
 with chat_tab:
     if st.button("🔊 Speak latest reply"):
         _msgs=[m for m in store.recent_messages(limit=50) if m["role"]=="assistant"]
@@ -165,7 +165,8 @@ with voice_tab:
                 else: st.info('Add FISH_API_KEY = "your key" in Streamlit Secrets, then reboot.')
             except Exception as e: st.error(f"Fish Audio error: {e}")
 
-with memory_tab:
+with backup_tab:
+    st.markdown("### 🧠 Memory")
     memories = store.list_memories()
     if not memories:
         st.info("No memories yet.")
