@@ -160,13 +160,32 @@ if "user" not in st.session_state:
       background:linear-gradient(90deg,transparent,#f6c177,#ff8fb3,#7c4dff,transparent);background-size:200% 100%;animation:gradientFlow 4s ease-in-out infinite alternate}
     .template-preview{animation:fadeUp .6s ease both}
     [data-testid="stSelectbox"] label{color:#ffe9c7!important;font-weight:800}
+
+    .info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:14px 0}
+    .info-card{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.18);border-radius:24px;padding:22px;box-shadow:0 14px 36px rgba(0,0,0,.35);backdrop-filter:blur(12px);animation:fadeUp .9s ease both;transition:transform .25s ease,border-color .25s ease}
+    .info-card:hover{transform:translateY(-4px);border-color:rgba(246,193,119,.7)}
+    .info-card h3{margin:.2rem 0}.info-card p,.info-card li{color:rgba(255,248,236,.9);line-height:1.55}
+    .info-card ul{padding-left:1.1rem;margin:.5rem 0 0}
+    .section-lead{color:rgba(255,248,236,.92);line-height:1.65;max-width:760px;font-size:1.05rem}
+    .faq{margin:10px 0;border-radius:20px;background:rgba(255,255,255,.09);border:1px solid rgba(255,233,199,.30);backdrop-filter:blur(12px);overflow:hidden;animation:fadeUp .8s ease both}
+    .faq summary{list-style:none;cursor:pointer;user-select:none;padding:18px 20px;font-weight:800;display:flex;justify-content:space-between;gap:12px}
+    .faq summary::-webkit-details-marker{display:none}
+    .faq .faq-arrow{transition:transform .25s ease;color:#ffe9c7}
+    .faq[open] .faq-arrow{transform:rotate(180deg)}
+    .faq[open] summary{background:linear-gradient(95deg,rgba(246,193,119,.28),rgba(255,143,179,.20))}
+    .faq-body{padding:0 20px 18px;color:rgba(255,248,236,.92);line-height:1.65}
+    .example-chip{display:inline-block;margin:4px;padding:.5rem .9rem;border-radius:999px;background:rgba(18,7,31,.45);border:1px solid rgba(255,255,255,.22);font-weight:700}
+    .brand-logo{display:inline-flex;align-items:center;gap:10px}
+    .logo-mark{width:42px;height:42px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;font-size:1.35rem;color:#241040;background:linear-gradient(135deg,#ffe9c7,#f6c177 45%,#ff8fb3);box-shadow:0 8px 22px rgba(246,193,119,.45),inset 0 1px 0 rgba(255,255,255,.7);animation:floaty 4s ease-in-out infinite}
+    .logo-word{font-family:Fraunces,serif;font-size:1.25rem;font-weight:700;background:linear-gradient(95deg,#fff8ec,#f6c177,#ff8fb3);-webkit-background-clip:text;background-clip:text;color:transparent}
+    .logo-sub{display:block;font-family:'Space Grotesk',sans-serif;font-size:.62rem;letter-spacing:.28em;color:rgba(255,233,199,.9)}
     @media(max-width:640px){.landing-hero{padding:24px 20px;border-radius:24px}.landing-hero:after{width:170px;height:170px;right:-95px;top:-95px;opacity:.55}.landing-title{font-size:2.25rem}.landing-sub{font-size:1rem}.easy-step{flex-basis:100%}.block-container{padding:1rem .8rem!important}h1{font-size:2rem!important}.main-heading{font-size:2rem}.nav-brand{width:100%;margin-bottom:2px}.drop-menu{right:auto;left:0;min-width:min(248px,82vw)}}
     @media(min-width:641px) and (max-width:1024px){.landing-hero{padding:32px}.landing-title{font-size:3rem}.block-container{max-width:860px}h1{font-size:2.7rem!important}}
     @media(min-width:1025px){.block-container{max-width:1020px}.landing-title{font-size:3.9rem}h1{font-size:3.4rem!important}}
     @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
     </style>""", unsafe_allow_html=True)
     st.markdown('''<nav class="landing-nav" aria-label="Landing menu">
-    <div class="nav-brand">✦ PERSONAL AI</div>
+    <div class="nav-brand brand-logo"><span class="logo-mark">✦</span><span><span class="logo-word">Personal AI</span><span class="logo-sub">BY MUSK</span></span></div>
     <details class="dropdown"><summary class="drop-btn">Explore <span class="drop-arrow">▾</span></summary><div class="drop-menu">
       <div class="drop-item"><b>🤖 AI Chat</b><small>Ask anything, plan, write and remember.</small></div>
       <div class="drop-item"><b>🎙️ Voice Studio</b><small>Emotion tags and natural voice notes.</small></div>
@@ -175,7 +194,19 @@ if "user" not in st.session_state:
       <div class="drop-item"><b>✦ Creators</b><small>Captions and replies in your style.</small></div>
       <div class="drop-item"><b>♫ Voice notes</b><small>Warm, expressive voice-note templates.</small></div>
       <div class="drop-item"><b>⌁ Everyday</b><small>Plans, writing and client replies.</small></div></div></details>
-    <details class="dropdown"><summary class="drop-btn">Help <span class="drop-arrow">▾</span></summary><div class="drop-menu">
+    <details class="dropdown"><summary class="drop-btn">Features <span class="drop-arrow">▾</span></summary><div class="drop-menu">
+      <div class="drop-item"><b>🤖 AI Chat</b><small>Warm, human answers, plans and writing.</small></div>
+      <div class="drop-item"><b>🧠 Memory</b><small>Say remember that… it learns your style.</small></div>
+      <div class="drop-item"><b>✨ Persuasive replies</b><small>Convince customers and clients.</small></div></div></details>
+    <details class="dropdown"><summary class="drop-btn">Voice <span class="drop-arrow">▾</span></summary><div class="drop-menu">
+      <div class="drop-item"><b>🎙️ Voice Studio</b><small>Emotion tags, natural voice notes.</small></div>
+      <div class="drop-item"><b>♫ Share as voice note</b><small>WhatsApp, Telegram, Signal, iMessage.</small></div>
+      <div class="drop-item"><b>🔊 Speak latest reply</b><small>Hear any answer in voice.</small></div></div></details>
+    <details class="dropdown"><summary class="drop-btn">Who it's for <span class="drop-arrow">▾</span></summary><div class="drop-menu">
+      <div class="drop-item"><b>✦ Creators</b><small>Captions and replies in your voice.</small></div>
+      <div class="drop-item"><b>💼 Business</b><small>Client replies that convince.</small></div>
+      <div class="drop-item"><b>⌁ Everyday</b><small>Plans, writing, memory.</small></div></div></details>
+        <details class="dropdown"><summary class="drop-btn">Help <span class="drop-arrow">▾</span></summary><div class="drop-menu">
       <div class="drop-item"><b>1 · Tap Get started</b><small>One tap below — no confusion.</small></div>
       <div class="drop-item"><b>2 · Sign in or sign up</b><small>Your own private dashboard.</small></div>
       <div class="drop-item"><b>3 · Chat &amp; create</b><small>Replies, plans and voice notes.</small></div></div></details>
@@ -203,6 +234,45 @@ if "user" not in st.session_state:
     }
     _picked=st.selectbox("🎨 Choose a template to preview ▾", list(_templates), key="landing_template")
     st.markdown(f'<div class="codex-card template-preview"><h3>{_picked}</h3><p>{_templates[_picked]}</p><p><small>Tap Get started to use it in your dashboard.</small></p></div>', unsafe_allow_html=True)
+    st.markdown("## What this app does")
+    st.markdown('<p class="section-lead">Your own AI that learns how <em>you</em> talk. Chat with it, let it remember what matters, get replies ready to paste in your style, and turn any sentence into a natural, emotional voice note. One simple dashboard: <b>AI</b> and <b>Voice</b>, with memory and account in Settings.</p>', unsafe_allow_html=True)
+    st.markdown("""<div class="info-grid">
+    <div class="info-card"><h3>🤖 AI Chat</h3><p>Ask anything, get a warm human answer.</p><ul><li>Plan your day in clear steps</li><li>Write, rewrite, explain anything</li><li>Ideas for posts, business, life</li></ul></div>
+    <div class="info-card"><h3>🎙️ Voice Studio</h3><p>Words into a voice note that sounds alive.</p><ul><li>Paste, tap Add Emotion Tags</li><li>Happy, calm, whispering, laughing</li><li>Share on WhatsApp, Telegram, more</li></ul></div>
+    <div class="info-card"><h3>💬 Reply for me</h3><p>A reply ready to paste, in your style.</p><ul><li>Paste their last few messages</li><li>Tone: like you, warm, funny, short, professional</li><li>Copy, paste, send as yourself</li></ul></div>
+    <div class="info-card"><h3>🧠 Memory</h3><p>Say remember that… it keeps it.</p><ul><li>Your style and preferences</li><li>Search memories in Settings</li><li>Forget anything, any time</li></ul></div>
+    <div class="info-card"><h3>✨ Persuasive help</h3><p>Convince customers and clients.</p><ul><li>How your offer helps them</li><li>Answers objections warmly</li><li>Customers, clients, friends, new chats</li></ul></div>
+    <div class="info-card"><h3>🎨 Templates</h3><p>Start fast, ready-made.</p><ul><li>Creators: captions, replies</li><li>Voice notes with emotion</li><li>Everyday: plans, writing</li></ul></div>
+    </div>""", unsafe_allow_html=True)
+    st.markdown("## How it works")
+    st.markdown("""<div class="easy-steps">
+    <div class="easy-step"><b>1</b><span>Tap Get started</span><small>Button below → sign in / sign up.</small></div>
+    <div class="easy-step"><b>2</b><span>Create account</span><small>Email + password, private dashboard.</small></div>
+    <div class="easy-step"><b>3</b><span>Chat &amp; teach it</span><small>Say remember that… it learns you.</small></div>
+    <div class="easy-step"><b>4</b><span>Create &amp; share</span><small>Replies to paste, voice notes to send.</small></div>
+    </div>""", unsafe_allow_html=True)
+    st.markdown("### Try saying…")
+    st.markdown('<span class="example-chip">Plan my day in 5 steps</span><span class="example-chip">Write a caption in my style</span><span class="example-chip">Remember that I like short, warm replies</span><span class="example-chip">Convince a client why my offer helps</span>', unsafe_allow_html=True)
+    st.markdown("## Who is it for?")
+    st.markdown("""<div class="info-grid">
+    <div class="info-card"><h3>✦ Creators</h3><p>Captions, replies, ideas in your voice.</p></div>
+    <div class="info-card"><h3>💼 Business</h3><p>Persuasive client replies.</p></div>
+    <div class="info-card"><h3>⌁ Everyday</h3><p>Plans, writing, memory.</p></div>
+    <div class="info-card"><h3>🎙️ Voice lovers</h3><p>Expressive voice notes, not plain text.</p></div>
+    </div>""", unsafe_allow_html=True)
+    st.markdown("## Questions? Tap to open ▾")
+    for _q,_a in [
+        ("What is this app?","Your personal AI: chat, memory, paste-ready replies, Voice Studio voice notes — one simple dashboard."),
+        ("How do I start?","Tap Get started below, sign up, dashboard opens. Chat or tap a suggestion."),
+        ("How does memory work?","Say remember that… in AI chat. Search/forget in Settings."),
+        ("How do voice notes work?","Voice Studio: paste, Add Emotion Tags, Generate Voice, share in the right format."),
+        ("What is Reply for me?","Paste their messages, pick tone, copy a reply in your style, send as yourself."),
+        ("Can it convince a client?","Yes — explains how your offer helps, answers objections warmly and honestly."),
+        ("Is my dashboard private?","Yes, your own account. Memory/backup/account in Settings."),
+        ("Which templates?","Creators, Voice Studio, Everyday, Clients — preview above."),
+    ]:
+        st.markdown(f'<details class="faq"><summary>{_q}<span class="faq-arrow">▾</span></summary><div class="faq-body">{_a}</div></details>', unsafe_allow_html=True)
+    st.markdown('<p class="section-lead" style="text-align:center;margin:18px auto 4px">Ready when you are — one tap and your personal AI is yours.</p>', unsafe_allow_html=True)
     if not st.session_state.get("show_auth"):
         if st.button("Get started ↗", type="primary", use_container_width=True):
             st.session_state.show_auth=True; st.rerun()
@@ -261,10 +331,12 @@ div[data-testid="stTabs"] button{font-weight:800;font-size:1rem}
 div[data-testid="stChatMessage"]{background:#fff;border-radius:20px;box-shadow:0 6px 18px rgba(28,28,28,.05);margin-bottom:10px}
 textarea,input{border-radius:16px!important}
 @keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.dash-logo{display:flex;align-items:center;gap:12px;margin-bottom:14px;position:relative;z-index:1}.dash-logo-mark{width:54px;height:54px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:1.7rem;color:#241040;background:linear-gradient(135deg,#ffe9c7,#f6c177 45%,#ff8fb3);box-shadow:0 10px 26px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.7);animation:floaty 4s ease-in-out infinite}.dash-logo-word{font-family:Fraunces,serif;font-size:1.45rem;font-weight:700;line-height:1}.dash-logo-sub{font-size:.65rem;letter-spacing:.28em;font-weight:800;opacity:.85}@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 @media(max-width:640px){.dash-hero{padding:22px;border-radius:22px}.dash-hero h1{font-size:1.9rem}.block-container{padding:1rem .8rem}}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
+    st.markdown('<div class="dash-logo"><span class="dash-logo-mark">✦</span><span><span class="dash-logo-word">Personal AI</span><br><span class="dash-logo-sub">BY MUSK</span></span></div>', unsafe_allow_html=True)
     st.markdown(f'<div class="avatar">{_initial}</div>', unsafe_allow_html=True)
     st.markdown(f"### {_user_name}")
     st.caption(_user_email)
@@ -277,7 +349,7 @@ with st.sidebar:
         st.rerun()
 
 st.markdown(f"""<div class="dash-hero"><div class="avatar">{_initial}</div>
-<small>✦ YOUR PERSONAL AI</small><h1>Welcome back, {_user_name}.</h1>
+<div class="dash-logo"><span class="dash-logo-mark">✦</span><span><span class="dash-logo-word">Personal AI</span><br><span class="dash-logo-sub">BY MUSK · YOUR PERSONAL AI</span></span></div><h1>Welcome back, {_user_name}.</h1>
 <p>Chat with TYWISE, draft replies in your voice, and turn any sentence into a warm voice note.</p></div>""", unsafe_allow_html=True)
 
 _s1, _s2, _s3 = st.columns(3)
