@@ -7,6 +7,7 @@ is labeled as a demo; V8 uses the configured OpenAI provider.
 from __future__ import annotations
 
 import json
+import os
 
 import streamlit as st
 
@@ -14,19 +15,27 @@ from personal_ai.assistant import Assistant
 from personal_ai.providers import ProviderNotConfigured
 
 st.set_page_config(page_title="Personal AI Assistant", page_icon="🧠")
+
+# Streamlit Cloud secrets -> environment for the provider config.
+for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
+    try:
+        if _key in st.secrets and not os.environ.get(_key):
+            os.environ[_key] = str(st.secrets[_key])
+    except Exception:
+        pass
 st.title("Personal AI Assistant")
 
 try:
     if "assistant" not in st.session_state:
         st.session_state.assistant = Assistant.from_env()
 except ProviderNotConfigured as exc:
-    st.error("The OpenAI provider is selected but is not configured yet.")
+    st.error("The selected provider is not configured yet.")
     st.write(str(exc))
     st.markdown("Set these values in the shell where you start the app:")
     st.code(
-        "export PA_PROVIDER=openai\n"
-        "export PA_MODEL=your-model-name\n"
-        "export OPENAI_API_KEY=your-api-key\n"
+        "export PA_PROVIDER=openrouter\n"
+        "export PA_MODEL=openrouter/free\n"
+        "export OPENROUTER_API_KEY=your-api-key\n"
         "streamlit run app.py",
         language="bash",
     )
@@ -42,8 +51,8 @@ with st.sidebar:
         st.warning("Mock mode: offline demo replies. This is not your AI.")
         st.caption("No model is connected. The app and memory stay local.")
         st.code(
-            "PA_PROVIDER=openai\nPA_MODEL=your-model-name\n"
-            "OPENAI_API_KEY=your-api-key",
+            "PA_PROVIDER=openrouter\nPA_MODEL=openrouter/free\n"
+            "OPENROUTER_API_KEY=your-api-key",
             language="text",
         )
         st.caption("Set these in the shell before launching the app to use V8.")
