@@ -18,7 +18,7 @@ from personal_ai.providers import ProviderNotConfigured
 st.set_page_config(page_title="Empire's Personal AI", page_icon="🧠")
 
 # Streamlit Cloud secrets -> environment for the provider config.
-for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY", "ADMIN_EMAIL", "ADMIN_PASSWORD"):
+for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY", "ADMIN_EMAIL", "ADMIN_PASSWORD", "ADMIN_PASSWORD_HASH"):
     try:
         if _key in st.secrets and not os.environ.get(_key):
             os.environ[_key] = str(st.secrets[_key])
@@ -202,11 +202,12 @@ with backup_tab:
     if not st.session_state.get("admin_ok"):
         _ap=st.text_input("Admin password",type="password",key="admin_pw")
         if st.button("Admin sign-in"):
-            if _os3.environ.get("ADMIN_PASSWORD") and _ap==_os3.environ.get("ADMIN_PASSWORD"):
+            if _os3.environ.get("ADMIN_PASSWORD", "ADMIN_PASSWORD_HASH") and _ap==_os3.environ.get("ADMIN_PASSWORD", "ADMIN_PASSWORD_HASH"):
                 st.session_state.admin_ok=True; st.rerun()
             else: st.error("Wrong admin password or ADMIN_PASSWORD not set in Secrets.")
     else:
         st.markdown("#### Admin controls (Musk)")
+        st.caption("Change admin password: update ADMIN_PASSWORD_HASH in Streamlit Secrets.")
         st.write("**Users** — manage in Supabase Auth dashboard; disable/delete/roles there until service key connected.")
         if st.button("👁️ View as customer"):
             st.session_state.view_as_customer=True; st.rerun()
