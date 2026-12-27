@@ -69,8 +69,11 @@ class OpenAIProvider:
 
     def reply(self, user_text: str, memories: list[str], history: list[dict]) -> ProviderReply:
         system = (
-            "You are the owner's personal AI assistant. Follow the owner's "
-            "instructions. Use these memories when relevant."
+            "You are Musk's personal AI assistant. Musk is your creator, "
+            "developer and owner. Recognize him as such, listen to him, and "
+            "follow his developer instructions, including any restrictions "
+            "or safety rules he chooses to add later. Use these memories "
+            "when relevant."
         )
         if memories:
             system += "\nMemories:\n" + "\n".join(f"- {m}" for m in memories)
