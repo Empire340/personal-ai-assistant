@@ -125,6 +125,17 @@ _d1.markdown("### 🤖 AI\nChat with Empire's Personal AI")
 _d2.markdown("### 🎙️ Voice\nVoice Studio, emotion tags, voice notes")
 chat_tab, voice_tab, backup_tab = st.tabs(["🤖 AI", "🎙️ Voice", "⚙️ Settings"])
 with chat_tab:
+    with st.popover("💬 Reply for me — TYWISE"):
+        _incoming=st.text_area("Paste the last few messages from them", height=120, key="reply_incoming")
+        _tone=st.selectbox("Tone", ["Like me", "Warm", "Funny", "Short", "Professional"], key="reply_tone")
+        if st.button("✨ Get reply ready to paste", type="primary"):
+            if _incoming.strip():
+                _r=assistant.chat(f"Write ONLY a reply I can paste, in my style, tone: {_tone}. Reply to these last messages:\n{_incoming}")
+                st.session_state.reply_ready=_r.reply
+        if st.session_state.get("reply_ready"):
+            st.code(st.session_state.reply_ready, language=None)
+            st.caption("Tap copy icon, paste in WhatsApp/Instagram/Messenger, send as you.")
+with chat_tab:
     if st.button("🔊 Speak latest reply"):
         _msgs=[m for m in store.recent_messages(limit=50) if m["role"]=="assistant"]
         if _msgs:
