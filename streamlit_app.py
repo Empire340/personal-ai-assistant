@@ -112,6 +112,51 @@ with chat_tab:
             st.write(result.reply)
         st.rerun()
 
+with voice_tab:
+    st.markdown("### 🎙️ Empire Voice Studio")
+    st.caption("Paste sentence → Add Emotion Tags → Generate Voice. Realistic, natural Fish Audio voice.")
+    if "tts_text" not in st.session_state:
+        st.session_state.tts_text = "Hello Musk, I am Empire's Personal AI."
+    _tts_text = st.text_area("Paste your sentence", key="tts_text", height=140)
+    _a,_b = st.columns(2)
+    if _a.button("✨ Add Emotion Tags", type="primary"):
+        import re as _re
+        _sentences=_re.split(r'(?<=[.!?])\s+', st.session_state.tts_text.strip())
+        _tagged=[]
+        for _sent in _sentences:
+            if not _sent: continue
+            _low=_sent.lower(); _tag="calm"
+            if any(w in _low for w in ("wow","amazing","great","yes","win","celebrat","love")): _tag="excited"
+            elif any(w in _low for w in ("sorry","sad","lost","miss")): _tag="sad"
+            elif any(w in _low for w in ("secret","quiet","listen closely")): _tag="whispering"
+            elif "?" in _sent: _tag="curious"
+            elif "!" in _sent: _tag="happy"
+            _tagged.append(_sent if _sent.startswith("[") else f"[{_tag}] {_sent}")
+        st.session_state.tts_text=" ".join(_tagged); st.rerun()
+    if _b.button("🧹 Remove emotion tags"):
+        import re as _re
+        st.session_state.tts_text=_re.sub(r'\[[^\]]+\]\s*','',st.session_state.tts_text); st.rerun()
+    st.write("**Manual emotion**")
+    _emotions=["happy","excited","calm","sad","angry","whispering","laughing","serious","surprised","confident","curious","sighing"]
+    _cols=st.columns(4)
+    for _i,_e in enumerate(_emotions):
+        if _cols[_i%4].button(f"[{_e}]", key=f"emo_{_e}"):
+            st.session_state.tts_text=f"[{_e}] "+st.session_state.tts_text.lstrip(); st.rerun()
+    st.caption("Tagged preview:"); st.code(st.session_state.tts_text)
+    _voice_id = st.text_input("Voice / Reference ID", value="03397b4c4be74759b72533b663fbd001")
+    _c1,_c2=st.columns(2); _c1.metric("Characters",len(st.session_state.tts_text)); _c2.metric("Model","s3-pro-free")
+    if st.button("🎧 Generate Voice", type="primary"):
+        if not st.session_state.tts_text.strip(): st.warning("Enter text first.")
+        else:
+            try:
+                with st.spinner("Generating voice..."):
+                    _audio=fish_tts(st.session_state.tts_text.strip(), _voice_id.strip())
+                if _audio:
+                    st.success("Voice ready"); st.audio(_audio,format="audio/mp3")
+                    st.download_button("⬇️ Download MP3",_audio,file_name="empire-voice.mp3",mime="audio/mpeg")
+                else: st.info('Add FISH_API_KEY = "your key" in Streamlit Secrets, then reboot.')
+            except Exception as e: st.error(f"Fish Audio error: {e}")
+
 with memory_tab:
     memories = store.list_memories()
     if not memories:
