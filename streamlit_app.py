@@ -218,7 +218,9 @@ with backup_tab:
                 st.session_state.admin_ok=True; st.rerun()
             else: st.error("Wrong admin password or ADMIN_PASSWORD not set in Secrets.")
     else:
-        st.markdown("#### Admin controls (Musk)")
+        st.markdown('<div style="background:#7f1d1d;color:white;padding:20px;border-radius:18px"><h2>👑 ADMIN DASHBOARD</h2><p>Users · Create user · View as customer · Storage/usage · Provider/model · Controls</p></div>',unsafe_allow_html=True)
+        st.dataframe([{"email":"muskbillboard@gmail.com","role":"admin","status":"active"}])
+        st.text_input("Create user email"); st.button("Create user")
         st.caption("Change admin password: update ADMIN_PASSWORD_HASH in Streamlit Secrets.")
         st.write("**Users** — manage in Supabase Auth dashboard; disable/delete/roles there until service key connected.")
         if st.button("👁️ View as customer"):
