@@ -66,8 +66,10 @@ if "user" not in st.session_state:
     _mode=st.radio("Account",["Sign In","Sign Up"],horizontal=True)
     _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
     if st.button("Enter Dashboard",type="primary"):
-        if not _auth_configured():
-            st.session_state.user={"email":_email or "musk@local","admin":True}; st.rerun()
+        if not _email or not _pw:
+            st.error("Enter email and password.")
+        elif not _auth_configured():
+            st.session_state.user={"email":_email,"admin":True}; st.rerun()
         else:
             try:
                 _res=_sign_up(_email,_pw) if _mode=="Sign Up" else _sign_in(_email,_pw)
