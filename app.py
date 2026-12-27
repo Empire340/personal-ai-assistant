@@ -14,7 +14,7 @@ import streamlit as st
 from personal_ai.assistant import Assistant
 from personal_ai.providers import ProviderNotConfigured
 
-st.set_page_config(page_title="Personal AI Assistant", page_icon="🧠")
+st.set_page_config(page_title="Empire's Personal AI", page_icon="🧠")
 
 # Streamlit Cloud secrets -> environment for the provider config.
 for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
@@ -23,7 +23,21 @@ for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
             os.environ[_key] = str(st.secrets[_key])
     except Exception:
         pass
-st.title("Personal AI Assistant")
+
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Space+Grotesk:wght@500;700&display=swap');
+html,body,[class*="css"]{font-family:'Inter',sans-serif}
+h1,h2,h3{font-family:'Space Grotesk',sans-serif}
+.hero{padding:2rem;border-radius:24px;background:linear-gradient(135deg,#111827,#312e81,#0ea5e9);color:white;margin-bottom:1rem}
+.hero h1{font-size:2.6rem;margin:0}
+.hero p{opacity:.9;font-size:1.05rem}
+.badge{display:inline-block;padding:.35rem .8rem;border-radius:999px;background:rgba(255,255,255,.18);margin-right:.4rem}
+</style>
+<div class="hero"><span class="badge">✓ Verified Creator: Musk</span><span class="badge">Personal AI</span>
+<h1>Empire's Personal AI</h1><p>Created, developed and owned by Musk. Chat, memory, and your developer instructions in one beautiful dashboard.</p></div>
+""", unsafe_allow_html=True)
+
 
 try:
     if "assistant" not in st.session_state:
@@ -61,6 +75,10 @@ with st.sidebar:
         if assistant.config.model:
             st.caption(f"Model: {assistant.config.model}")
 
+_c1,_c2,_c3 = st.columns(3)
+_c1.metric("Memories", len(store.list_memories()))
+_c2.metric("Messages", len(store.recent_messages(limit=500)))
+_c3.metric("Provider", assistant.provider.name)
 chat_tab, memory_tab, backup_tab = st.tabs(["Chat", "Memory", "Backup"])
 
 with chat_tab:
