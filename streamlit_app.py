@@ -12,6 +12,7 @@ import os
 import streamlit as st
 
 from personal_ai.assistant import Assistant
+from personal_ai.director import direct as _direct
 from personal_ai.providers import ProviderNotConfigured
 
 st.set_page_config(page_title="Empire's Personal AI", page_icon="🧠")
@@ -95,7 +96,7 @@ with chat_tab:
     if st.button("🔊 Speak latest reply"):
         _msgs=[m for m in store.recent_messages(limit=50) if m["role"]=="assistant"]
         if _msgs:
-            _audio=fish_tts(_msgs[0]["content"])
+            _audio=fish_tts(_direct(_msgs[0]["content"], assistant.provider))
             if _audio: st.audio(_audio, format="audio/mp3")
             else: st.info("Add FISH_API_KEY in Streamlit Secrets first.")
 
@@ -120,19 +121,9 @@ with voice_tab:
     _tts_text = st.text_area("Paste your sentence", key="tts_text", height=140)
     _a,_b = st.columns(2)
     if _a.button("✨ Add Emotion Tags", type="primary"):
-        import re as _re
-        _sentences=_re.split(r'(?<=[.!?])\s+', st.session_state.tts_text.strip())
-        _tagged=[]
-        for _sent in _sentences:
-            if not _sent: continue
-            _low=_sent.lower(); _tag="calm"
-            if any(w in _low for w in ("wow","amazing","great","yes","win","celebrat","love")): _tag="excited"
-            elif any(w in _low for w in ("sorry","sad","lost","miss")): _tag="sad"
-            elif any(w in _low for w in ("secret","quiet","listen closely")): _tag="whispering"
-            elif "?" in _sent: _tag="curious"
-            elif "!" in _sent: _tag="happy"
-            _tagged.append(_sent if _sent.startswith("[") else f"[{_tag}] {_sent}")
-        st.session_state.tts_text=" ".join(_tagged); st.rerun()
+        with st.spinner("Directing performance..."):
+            st.session_state.tts_text=_direct(st.session_state.tts_text, assistant.provider)
+        st.rerun()
     if _b.button("🧹 Remove emotion tags"):
         import re as _re
         st.session_state.tts_text=_re.sub(r'\[[^\]]+\]\s*','',st.session_state.tts_text); st.rerun()
