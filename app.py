@@ -129,18 +129,21 @@ if "user" not in st.session_state:
     .stButton>button[kind="primary"]{background:linear-gradient(95deg,#f6c177,#ff8fb3,#7c4dff)!important;border:none!important;color:#1c0b33!important;box-shadow:0 12px 30px rgba(246,193,119,.35)!important;padding:.8rem 1.4rem!important;font-size:1.05rem!important}
     [data-testid="stCaptionContainer"]{color:rgba(255,248,236,.85)!important}
     /* Dropdown buttons/menus (pure CSS details/summary — no JS) */
-    .landing-nav{position:relative;z-index:30;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 14px;animation:fadeUp .7s ease both}
-    .nav-brand{font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:.14em;color:#ffe9c7;margin-right:auto}
-    .dropdown{position:relative}
+    .landing-nav{position:relative;z-index:80;overflow:visible;display:flex;align-items:center;column-gap:8px;row-gap:10px;flex-wrap:wrap;margin:2px 0 16px;animation:fadeUp .7s ease both}
+    div[data-testid="stMarkdownContainer"]:has(.landing-nav){position:relative;z-index:80;overflow:visible}
+    div[data-testid="stElementContainer"]:has(.landing-nav){position:relative;z-index:80;overflow:visible}
+    .nav-brand{font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:.14em;color:#ffe9c7;margin-right:auto;flex:1 1 190px;min-width:170px}
+    .dropdown{position:relative;flex:0 0 auto;z-index:1}
+    .dropdown[open]{z-index:90}
     .dropdown summary{list-style:none;cursor:pointer;user-select:none}
     .dropdown summary::-webkit-details-marker{display:none}
-    .drop-btn{display:inline-flex;align-items:center;gap:6px;padding:.55rem 1.05rem;border-radius:999px;font-weight:800;font-size:.92rem;color:#fff8ec;
+    .drop-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;box-sizing:border-box;padding:.55rem .9rem;border-radius:999px;font-weight:800;font-size:.92rem;color:#fff8ec;
       background:rgba(255,255,255,.10);border:1px solid rgba(255,233,199,.40);backdrop-filter:blur(10px);transition:transform .2s ease,background .2s ease,border-color .2s ease}
     .drop-btn:hover{transform:translateY(-2px);background:rgba(255,255,255,.18);border-color:rgba(246,193,119,.8)}
     .dropdown[open] .drop-btn{background:linear-gradient(95deg,#f6c177,#ff8fb3);color:#241040;border-color:transparent}
     .drop-arrow{display:inline-block;transition:transform .25s ease}
     .dropdown[open] .drop-arrow{transform:rotate(180deg)}
-    .drop-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:40;min-width:248px;padding:10px;border-radius:20px;
+    .drop-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:100;width:min(272px,calc(100vw - 32px));box-sizing:border-box;padding:10px;border-radius:20px;
       background:rgba(28,11,51,.96);border:1px solid rgba(255,233,199,.35);box-shadow:0 22px 50px rgba(0,0,0,.55);backdrop-filter:blur(16px);
       animation:dropIn .28s ease both}
     @keyframes dropIn{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
@@ -179,13 +182,13 @@ if "user" not in st.session_state:
     .logo-mark{width:42px;height:42px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;font-size:1.35rem;color:#241040;background:linear-gradient(135deg,#ffe9c7,#f6c177 45%,#ff8fb3);box-shadow:0 8px 22px rgba(246,193,119,.45),inset 0 1px 0 rgba(255,255,255,.7);animation:floaty 4s ease-in-out infinite}
     .logo-word{font-family:Fraunces,serif;font-size:1.25rem;font-weight:700;background:linear-gradient(95deg,#fff8ec,#f6c177,#ff8fb3);-webkit-background-clip:text;background-clip:text;color:transparent}
     .logo-sub{display:block;font-family:'Space Grotesk',sans-serif;font-size:.62rem;letter-spacing:.28em;color:rgba(255,233,199,.9)}
-    @media(max-width:640px){.landing-hero{padding:24px 20px;border-radius:24px}.landing-hero:after{width:170px;height:170px;right:-95px;top:-95px;opacity:.55}.landing-title{font-size:2.25rem}.landing-sub{font-size:1rem}.easy-step{flex-basis:100%}.block-container{padding:1rem .8rem!important}h1{font-size:2rem!important}.main-heading{font-size:2rem}.nav-brand{width:100%;margin-bottom:2px}.drop-menu{right:auto;left:0;min-width:min(248px,82vw)}}
+    @media(max-width:640px){.landing-hero{padding:24px 20px;border-radius:24px}.landing-hero:after{width:170px;height:170px;right:-95px;top:-95px;opacity:.55}.landing-title{font-size:2.25rem}.landing-sub{font-size:1rem}.easy-step{flex-basis:100%}.block-container{padding:1rem .8rem!important}h1{font-size:2rem!important}.main-heading{font-size:2rem}.landing-nav{column-gap:8px;row-gap:8px}.nav-brand{flex:1 1 100%;width:100%;margin:0 0 2px}.dropdown{flex:1 1 calc(50% - 8px);min-width:0}.drop-btn{width:100%;padding:.6rem .5rem;font-size:.88rem}.drop-menu{right:auto;left:0;width:min(280px,calc(100vw - 28px))}.landing-nav .dropdown:nth-child(odd) .drop-menu{right:0;left:auto}}
     @media(min-width:641px) and (max-width:1024px){.landing-hero{padding:32px}.landing-title{font-size:3rem}.block-container{max-width:860px}h1{font-size:2.7rem!important}}
     @media(min-width:1025px){.block-container{max-width:1020px}.landing-title{font-size:3.9rem}h1{font-size:3.4rem!important}}
     @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
     </style>""", unsafe_allow_html=True)
     st.markdown('''<nav class="landing-nav" aria-label="Landing menu">
-    <div class="nav-brand brand-logo"><span class="logo-mark">✦</span><span><span class="logo-word">Personal AI</span><span class="logo-sub">BY MUSK</span></span></div>
+    <div class="nav-brand brand-logo"><span class="logo-mark">✦</span><span><span class="logo-word">Personal AI</span><span class="logo-sub">BY TYWISE</span></span></div>
     <details class="dropdown"><summary class="drop-btn">Explore <span class="drop-arrow">▾</span></summary><div class="drop-menu">
       <div class="drop-item"><b>🤖 AI Chat</b><small>Ask anything, plan, write and remember.</small></div>
       <div class="drop-item"><b>🎙️ Voice Studio</b><small>Emotion tags and natural voice notes.</small></div>
@@ -336,7 +339,7 @@ textarea,input{border-radius:16px!important}
 </style>""", unsafe_allow_html=True)
 
 with st.sidebar:
-    st.markdown('<div class="dash-logo"><span class="dash-logo-mark">✦</span><span><span class="dash-logo-word">Personal AI</span><br><span class="dash-logo-sub">BY MUSK</span></span></div>', unsafe_allow_html=True)
+    st.markdown('<div class="dash-logo"><span class="dash-logo-mark">✦</span><span><span class="dash-logo-word">Personal AI</span><br><span class="dash-logo-sub">BY TYWISE</span></span></div>', unsafe_allow_html=True)
     st.markdown(f'<div class="avatar">{_initial}</div>', unsafe_allow_html=True)
     st.markdown(f"### {_user_name}")
     st.caption(_user_email)
@@ -349,7 +352,7 @@ with st.sidebar:
         st.rerun()
 
 st.markdown(f"""<div class="dash-hero"><div class="avatar">{_initial}</div>
-<div class="dash-logo"><span class="dash-logo-mark">✦</span><span><span class="dash-logo-word">Personal AI</span><br><span class="dash-logo-sub">BY MUSK · YOUR PERSONAL AI</span></span></div><h1>Welcome back, {_user_name}.</h1>
+<div class="dash-logo"><span class="dash-logo-mark">✦</span><span><span class="dash-logo-word">Personal AI</span><br><span class="dash-logo-sub">BY TYWISE · YOUR PERSONAL AI</span></span></div><h1>Welcome back, {_user_name}.</h1>
 <p>Chat with TYWISE, draft replies in your voice, and turn any sentence into a warm voice note.</p></div>""", unsafe_allow_html=True)
 
 _s1, _s2, _s3 = st.columns(3)
