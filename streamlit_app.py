@@ -35,7 +35,6 @@ h1,h2,h3{font-family:'Space Grotesk',sans-serif}
 .hero p{opacity:.9;font-size:1.05rem}
 .badge{display:inline-block;padding:.35rem .8rem;border-radius:999px;background:rgba(255,255,255,.18);margin-right:.4rem}
 </style>
-<div style="text-align:center;padding:3rem 1rem 1rem"><small style="letter-spacing:.35em">✦ WELCOME ✦</small><h1 style="font-size:3.2rem;background:linear-gradient(90deg,#111,#8b5cf6,#d4af37);-webkit-background-clip:text;color:transparent">Musk's Personal AI Assistant</h1></div>
 """, unsafe_allow_html=True)
 
 
