@@ -72,6 +72,22 @@ if st.query_params.get("admin")=="1" and not st.session_state.get("admin_ok"):
 
 # Landing + auth gate (preview approved flow; bypass if Supabase not configured yet for Musk testing)
 from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin
+if "user" not in st.session_state and st.session_state.get("show_auth"):
+    st.markdown("# Personal AI Assistant")
+    st.markdown("## Sign In / Sign Up")
+    _mode=st.radio("Account",["Sign In","Sign Up"],horizontal=True)
+    _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
+    if st.button("Enter Dashboard",type="primary"):
+        if not _email or not _pw: st.error("Enter email and password.")
+        elif not _auth_configured(): st.session_state.user={"email":_email,"admin":True}; st.rerun()
+        else:
+            try:
+                _res=_sign_up(_email,_pw) if _mode=="Sign Up" else _sign_in(_email,_pw)
+                st.session_state.user={"email":_email,"admin":_is_admin(_email),"token":_res.get("access_token","")}; st.rerun()
+            except Exception as e: st.error(f"Auth error: {e}")
+    if st.button("← Back to landing"):
+        st.session_state.show_auth=False; st.rerun()
+    st.stop()
 if "user" not in st.session_state:
 
     st.markdown("""<style>
@@ -97,6 +113,11 @@ if "user" not in st.session_state:
     _c2.markdown("### ♫ Voice Studio\nEmotion, warmth, voice notes.")
     _c3.markdown("### ⌁ Everyday\nPlan, write, remember, convince clients.")
     st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
+    if not st.session_state.get("show_auth"):
+        if st.button("Get started ↗", type="primary", use_container_width=True):
+            st.session_state.show_auth=True; st.rerun()
+        st.stop()
+    st.markdown("## Sign In / Sign Up")
     st.write("Sign up or sign in to enter your customer dashboard.")
     _mode=st.radio("Account",["Sign In","Sign Up"],horizontal=True)
     _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
