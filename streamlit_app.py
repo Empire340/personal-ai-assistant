@@ -94,7 +94,7 @@ if "user" not in st.session_state:
     @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,700;1,9..144,600&family=Manrope:wght@400;700;800&display=swap');
     .stApp{background:#f7f5f0;color:#1c1c1c;font-family:Manrope,sans-serif}
     h1,h2,h3{font-family:Fraunces,serif!important}
-    .codex-card{background:#fff;border-radius:24px;padding:22px;margin:12px 0;box-shadow:0 10px 30px rgba(0,0,0,.06)}
+    .codex-card{background:#fff;border-radius:24px;padding:22px;margin:12px 0;box-shadow:0 10px 30px rgba(0,0,0,.06)} @media(max-width:640px){.codex-card{padding:16px;border-radius:18px} h1{font-size:2rem!important}} .skeleton{height:18px;border-radius:999px;background:linear-gradient(90deg,#eee,#fff,#eee);background-size:200% 100%;animation:shimmer 1.4s infinite;margin:8px 0} @keyframes shimmer{to{background-position:-200% 0}}
     </style>""", unsafe_allow_html=True)
     st.markdown('<div class="codex-card"><small>● CREATED, DEVELOPED AND OWNED BY MUSK</small><h1>An AI that gets to know <em>your voice.</em></h1><p>Chat, memory that learns how you chat, and Voice Studio voice notes with emotion.</p></div>', unsafe_allow_html=True)
     st.markdown("# Personal AI Assistant")
@@ -106,6 +106,7 @@ if "user" not in st.session_state:
         st.markdown(f'<video autoplay muted loop playsinline style="width:100%;border-radius:24px" src="data:video/mp4;base64,{_vid}"></video>', unsafe_allow_html=True)
     except Exception: pass
     st.caption("Hello, I'm Tywise, your personal AI assistant. I can help you with basically anything — just ask!")
+    st.markdown('<div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:85%"></div>', unsafe_allow_html=True)
     st.markdown("## Recommended for you")
     _c1,_c2,_c3=st.columns(3)
     _c1.markdown("### ✦ Creators\nDraft captions and replies in your style.")
