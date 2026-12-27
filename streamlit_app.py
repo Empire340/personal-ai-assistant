@@ -35,8 +35,7 @@ h1,h2,h3{font-family:'Space Grotesk',sans-serif}
 .hero p{opacity:.9;font-size:1.05rem}
 .badge{display:inline-block;padding:.35rem .8rem;border-radius:999px;background:rgba(255,255,255,.18);margin-right:.4rem}
 </style>
-<div class="hero"><span class="badge">✓ Verified Creator: Musk</span><span class="badge">Personal AI</span>
-<h1>Empire's Personal AI</h1><p>Created, developed and owned by Musk. Chat, memory, and your developer instructions in one beautiful dashboard.</p></div>
+<div style="text-align:center;padding:3rem 1rem 1rem"><small style="letter-spacing:.35em">✦ PERSONAL AI ASSISTANT ✦</small><h1 style="font-size:3.2rem;background:linear-gradient(90deg,#111,#8b5cf6,#d4af37);-webkit-background-clip:text;color:transparent">T-Wise</h1><p style="opacity:.75">Created, developed and owned by Musk</p></div>
 """, unsafe_allow_html=True)
 
 
