@@ -18,7 +18,7 @@ from personal_ai.providers import ProviderNotConfigured
 st.set_page_config(page_title="Empire's Personal AI", page_icon="🧠")
 
 # Streamlit Cloud secrets -> environment for the provider config.
-for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY", "ADMIN_EMAIL"):
+for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY", "ADMIN_EMAIL", "ADMIN_PASSWORD"):
     try:
         if _key in st.secrets and not os.environ.get(_key):
             os.environ[_key] = str(st.secrets[_key])
@@ -197,8 +197,17 @@ with backup_tab:
     else:
         st.info("Add SUPABASE_URL and SUPABASE_ANON_KEY in Streamlit Secrets. Run supabase-schema.sql in Supabase SQL editor.")
     st.metric("Storage usage", "Free plan: 500 MB database")
-    st.markdown("### 👑 Admin controls (Musk)")
-    st.caption(f"Provider: {assistant.provider.name} · Model: {assistant.config.model}")
+    st.markdown("### 👑 Admin")
+    import os as _os3
+    if not st.session_state.get("admin_ok"):
+        _ap=st.text_input("Admin password",type="password",key="admin_pw")
+        if st.button("Admin sign-in"):
+            if _os3.environ.get("ADMIN_PASSWORD") and _ap==_os3.environ.get("ADMIN_PASSWORD"):
+                st.session_state.admin_ok=True; st.rerun()
+            else: st.error("Wrong admin password or ADMIN_PASSWORD not set in Secrets.")
+    else:
+        st.markdown("#### Admin controls (Musk)")
+    st.caption(f"Provider: {assistant.provider.name} · Model: {assistant.config.model}") if st.session_state.get("admin_ok") else None
     st.markdown("### 👤 Profile & Account")
     st.caption("Profile, credentials/account, backup, export and import live here.")
     st.markdown("### 🛡️ Backup")
