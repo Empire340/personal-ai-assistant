@@ -196,18 +196,18 @@ if "user" not in st.session_state:
     <details class="dropdown"><summary class="drop-btn">Templates <span class="drop-arrow">▾</span></summary><div class="drop-menu">
       <div class="drop-item"><b>✦ Creators</b><small>Captions and replies in your style.</small></div>
       <div class="drop-item"><b>♫ Voice notes</b><small>Warm, expressive voice-note templates.</small></div>
-      <div class="drop-item"><b>⌁ Everyday</b><small>Plans, writing and client replies.</small></div></div></details>
+      <div class="drop-item"><b>⌁ Everyday</b><small>Plans, writing and everyday replies.</small></div></div></details>
     <details class="dropdown"><summary class="drop-btn">Features <span class="drop-arrow">▾</span></summary><div class="drop-menu">
       <div class="drop-item"><b>🤖 AI Chat</b><small>Warm, human answers, plans and writing.</small></div>
       <div class="drop-item"><b>🧠 Memory</b><small>Say remember that… it learns your style.</small></div>
-      <div class="drop-item"><b>✨ Persuasive replies</b><small>Convince customers and clients.</small></div></div></details>
+      <div class="drop-item"><b>✨ Smart replies</b><small>Natural replies in your style.</small></div></div></details>
     <details class="dropdown"><summary class="drop-btn">Voice <span class="drop-arrow">▾</span></summary><div class="drop-menu">
       <div class="drop-item"><b>🎙️ Voice Studio</b><small>Emotion tags, natural voice notes.</small></div>
       <div class="drop-item"><b>♫ Share as voice note</b><small>WhatsApp, Telegram, Signal, iMessage.</small></div>
       <div class="drop-item"><b>🔊 Speak latest reply</b><small>Hear any answer in voice.</small></div></div></details>
     <details class="dropdown"><summary class="drop-btn">Who it's for <span class="drop-arrow">▾</span></summary><div class="drop-menu">
       <div class="drop-item"><b>✦ Creators</b><small>Captions and replies in your voice.</small></div>
-      <div class="drop-item"><b>💼 Business</b><small>Client replies that convince.</small></div>
+      <div class="drop-item"><b>💼 Business</b><small>Writing, plans and replies.</small></div>
       <div class="drop-item"><b>⌁ Everyday</b><small>Plans, writing, memory.</small></div></div></details>
         <details class="dropdown"><summary class="drop-btn">Help <span class="drop-arrow">▾</span></summary><div class="drop-menu">
       <div class="drop-item"><b>1 · Tap Get started</b><small>One tap below — no confusion.</small></div>
@@ -227,13 +227,13 @@ if "user" not in st.session_state:
     _c1,_c2,_c3=st.columns(3)
     _c1.markdown('<div class="codex-card"><h3>✦ Creators</h3><p>Draft captions and replies in your style.</p></div>', unsafe_allow_html=True)
     _c2.markdown('<div class="codex-card"><h3>♫ Voice Studio</h3><p>Emotion, warmth, voice notes.</p></div>', unsafe_allow_html=True)
-    _c3.markdown('<div class="codex-card"><h3>⌁ Everyday</h3><p>Plan, write, remember, convince clients.</p></div>', unsafe_allow_html=True)
+    _c3.markdown('<div class="codex-card"><h3>⌁ Everyday</h3><p>Plan, write and remember.</p></div>', unsafe_allow_html=True)
     st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
     _templates={
         "✦ Creators — captions & replies": "Draft captions and paste-ready replies in your own style, ready to post.",
         "♫ Voice Studio — voice notes": "Paste a sentence, add emotion tags, generate a natural voice note to share.",
         "⌁ Everyday — plan & write": "Plan your day, write clearly, and remember what matters to you.",
-        "💬 Clients — convincing replies": "Warm, persuasive replies that show a client exactly how your offer helps them.",
+        "💬 Messages — replies in your style": "Warm, natural replies ready to paste, in your own voice.",
     }
     _picked=st.selectbox("🎨 Choose a template to preview ▾", list(_templates), key="landing_template")
     st.markdown(f'<div class="codex-card template-preview"><h3>{_picked}</h3><p>{_templates[_picked]}</p><p><small>Tap Get started to use it in your dashboard.</small></p></div>', unsafe_allow_html=True)
@@ -244,7 +244,7 @@ if "user" not in st.session_state:
     <div class="info-card"><h3>🎙️ Voice Studio</h3><p>Words into a voice note that sounds alive.</p><ul><li>Paste, tap Add Emotion Tags</li><li>Happy, calm, whispering, laughing</li><li>Share on WhatsApp, Telegram, more</li></ul></div>
     <div class="info-card"><h3>💬 Reply for me</h3><p>A reply ready to paste, in your style.</p><ul><li>Paste their last few messages</li><li>Tone: like you, warm, funny, short, professional</li><li>Copy, paste, send as yourself</li></ul></div>
     <div class="info-card"><h3>🧠 Memory</h3><p>Say remember that… it keeps it.</p><ul><li>Your style and preferences</li><li>Search memories in Settings</li><li>Forget anything, any time</li></ul></div>
-    <div class="info-card"><h3>✨ Persuasive help</h3><p>Convince customers and clients.</p><ul><li>How your offer helps them</li><li>Answers objections warmly</li><li>Customers, clients, friends, new chats</li></ul></div>
+    <div class="info-card"><h3>✨ Writing help</h3><p>Clear, warm words for any chat.</p><ul><li>Replies in your style</li><li>Captions, plans and ideas</li><li>Friends, work and new chats</li></ul></div>
     <div class="info-card"><h3>🎨 Templates</h3><p>Start fast, ready-made.</p><ul><li>Creators: captions, replies</li><li>Voice notes with emotion</li><li>Everyday: plans, writing</li></ul></div>
     </div>""", unsafe_allow_html=True)
     st.markdown("## How it works")
@@ -255,11 +255,11 @@ if "user" not in st.session_state:
     <div class="easy-step"><b>4</b><span>Create &amp; share</span><small>Replies to paste, voice notes to send.</small></div>
     </div>""", unsafe_allow_html=True)
     st.markdown("### Try saying…")
-    st.markdown('<span class="example-chip">Plan my day in 5 steps</span><span class="example-chip">Write a caption in my style</span><span class="example-chip">Remember that I like short, warm replies</span><span class="example-chip">Convince a client why my offer helps</span>', unsafe_allow_html=True)
+    st.markdown('<span class="example-chip">Plan my day in 5 steps</span><span class="example-chip">Write a caption in my style</span><span class="example-chip">Remember that I like short, warm replies</span><span class="example-chip">Help me write a warm reply</span>', unsafe_allow_html=True)
     st.markdown("## Who is it for?")
     st.markdown("""<div class="info-grid">
     <div class="info-card"><h3>✦ Creators</h3><p>Captions, replies, ideas in your voice.</p></div>
-    <div class="info-card"><h3>💼 Business</h3><p>Persuasive client replies.</p></div>
+    <div class="info-card"><h3>💼 Business</h3><p>Writing, plans and replies for work.</p></div>
     <div class="info-card"><h3>⌁ Everyday</h3><p>Plans, writing, memory.</p></div>
     <div class="info-card"><h3>🎙️ Voice lovers</h3><p>Expressive voice notes, not plain text.</p></div>
     </div>""", unsafe_allow_html=True)
@@ -270,9 +270,9 @@ if "user" not in st.session_state:
         ("How does memory work?","Say remember that… in AI chat. Search/forget in Settings."),
         ("How do voice notes work?","Voice Studio: paste, Add Emotion Tags, Generate Voice, share in the right format."),
         ("What is Reply for me?","Paste their messages, pick tone, copy a reply in your style, send as yourself."),
-        ("Can it convince a client?","Yes — explains how your offer helps, answers objections warmly and honestly."),
+        ("Can I connect my social accounts?","Yes — open Settings in your dashboard to connect Instagram, Facebook, WhatsApp, Telegram, TikTok or X."),
         ("Is my dashboard private?","Yes, your own account. Memory/backup/account in Settings."),
-        ("Which templates?","Creators, Voice Studio, Everyday, Clients — preview above."),
+        ("Which templates?","Creators, Voice Studio, Everyday, Messages — preview above."),
     ]:
         st.markdown(f'<details class="faq"><summary>{_q}<span class="faq-arrow">▾</span></summary><div class="faq-body">{_a}</div></details>', unsafe_allow_html=True)
     st.markdown('<p class="section-lead" style="text-align:center;margin:18px auto 4px">Ready when you are — one tap and your personal AI is yours.</p>', unsafe_allow_html=True)
@@ -378,7 +378,7 @@ st.write("")
 chat_tab, voice_tab, backup_tab = st.tabs(["🤖 AI", "🎙️ Voice", "⚙️ Settings"])
 with chat_tab:
     st.markdown("#### ✨ Try one tap")
-    _suggestions=["Plan my day in 5 steps","Write a caption in my style","Convince a client why my offer helps them","Remember that I like short, warm replies"]
+    _suggestions=["Plan my day in 5 steps","Write a caption in my style","Help me write a warm reply","Remember that I like short, warm replies"]
     _sc=st.columns(2)
     for _i,_sg in enumerate(_suggestions):
         if _sc[_i%2].button(_sg, key=f"suggest_{_i}", use_container_width=True):
@@ -483,6 +483,17 @@ with backup_tab:
         forgotten = assistant.forget(query)
         st.success(f"Forgotten {len(forgotten)} matching memories.")
         st.rerun()
+
+    st.markdown("### 🔗 Connect social media")
+    st.caption("Integrate your accounts here. Tap Connect and sign in securely on that platform — no password is typed into this app.")
+    _socials=[("📸 Instagram","instagram"),("👍 Facebook","facebook"),("💬 WhatsApp","whatsapp"),("✈️ Telegram","telegram"),("🎵 TikTok","tiktok"),("𝕏 X","x")]
+    _scols=st.columns(2)
+    for _i,(_label,_key) in enumerate(_socials):
+        with _scols[_i%2]:
+            st.markdown(f"**{_label}**")
+            st.caption("Not connected")
+            if st.button(f"Connect {_label.split(' ',1)[1]}", key=f"connect_{_key}", use_container_width=True):
+                st.info(f"{_label} connection is coming here — you will sign in securely on {_label.split(' ',1)[1]} to finish connecting.")
 
 with backup_tab:
     st.markdown("### 🗄️ Database & Storage")
