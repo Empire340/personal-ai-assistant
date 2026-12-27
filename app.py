@@ -73,8 +73,10 @@ if st.query_params.get("admin")=="1" and not st.session_state.get("admin_ok"):
 # Landing + auth gate (preview approved flow; bypass if Supabase not configured yet for Musk testing)
 from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin
 if "user" not in st.session_state:
-    st.markdown("## Welcome to Empire's Personal AI")
-    st.write("Chat, memory, Voice Studio with emotion tags and voice-note sharing.")
+    st.markdown("## Empire's Personal AI")
+    st.write("Created, developed and owned by Musk.")
+    st.write("🤖 AI chat with memory · 🎙️ Voice Studio with emotion tags and voice-note sharing")
+    st.write("Sign up or sign in to enter your customer dashboard.")
     _mode=st.radio("Account",["Sign In","Sign Up"],horizontal=True)
     _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
     if st.button("Enter Dashboard",type="primary"):
