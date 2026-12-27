@@ -91,7 +91,7 @@ def fish_tts(text, reference_id=None):
     with urllib.request.urlopen(req,timeout=60) as r:
         return r.read()
 
-chat_tab, voice_tab, memory_tab, backup_tab = st.tabs(["Chat", "🎙️ Voice Studio", "Memory", "Backup"])
+chat_tab, voice_tab, memory_tab, backup_tab = st.tabs(["Chat", "🎙️ Voice Studio", "Memory", "⚙️ Settings"])
 with chat_tab:
     if st.button("🔊 Speak latest reply"):
         _msgs=[m for m in store.recent_messages(limit=50) if m["role"]=="assistant"]
@@ -178,6 +178,9 @@ with memory_tab:
         st.rerun()
 
 with backup_tab:
+    st.markdown("### 👤 Profile & Account")
+    st.caption("Profile, credentials/account, backup, export and import live here.")
+    st.markdown("### 🛡️ Backup")
     if st.button("Back up database"):
         st.success(f"Backup written: {store.backup_db('data/backups')}")
     st.download_button(
