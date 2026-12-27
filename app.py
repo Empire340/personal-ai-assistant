@@ -154,6 +154,10 @@ h1,h2,h3{font-family:Fraunces,serif!important}
 .stat-card,.feature-card,.soft-card{background:#fff;border-radius:22px;padding:20px 22px;box-shadow:0 10px 30px rgba(28,28,28,.07);border:1px solid rgba(43,16,85,.06);animation:fadeUp .8s ease both;height:100%}
 .stat-card .num{font-family:Fraunces,serif;font-size:2rem;font-weight:700;line-height:1}
 .stat-card .lbl{color:#6b6478;font-weight:700;margin-top:6px}
+.stat-card h3{margin:.2rem 0}.stat-card p{color:#5c556e;margin:0 0 12px}
+.placeholder-line{height:14px;border-radius:999px;margin:9px 0;background:linear-gradient(90deg,#efe9ff,#fff6e0,#dff7ec,#efe9ff);background-size:220% 100%;animation:shimmer 2.2s ease-in-out infinite}
+.placeholder-line.short{width:58%}.placeholder-line.mid{width:82%}
+@keyframes shimmer{0%{background-position:0% 0}50%{background-position:100% 0}100%{background-position:0% 0}}
 .feature-card h3{margin:.2rem 0}.feature-card p{color:#5c556e;margin:0}
 .pill{display:inline-block;padding:5px 12px;border-radius:999px;background:#efe9ff;color:#4c2a85;font-weight:800;font-size:.8rem;margin-bottom:10px}
 .pill.gold{background:#fff1d6;color:#8a5a00}.pill.mint{background:#dff7ec;color:#0c6b4f}
@@ -183,9 +187,9 @@ st.markdown(f"""<div class="dash-hero"><div class="avatar">{_initial}</div>
 <p>Chat with TYWISE, draft replies in your voice, and turn any sentence into a warm voice note.</p></div>""", unsafe_allow_html=True)
 
 _s1, _s2, _s3 = st.columns(3)
-_s1.markdown(f'<div class="stat-card"><span class="pill">🧠 MEMORY</span><div class="num">{len(store.list_memories())}</div><div class="lbl">Memories saved</div></div>', unsafe_allow_html=True)
-_s2.markdown(f'<div class="stat-card"><span class="pill gold">💬 CHAT</span><div class="num">{len(store.recent_messages(limit=500))}</div><div class="lbl">Messages so far</div></div>', unsafe_allow_html=True)
-_s3.markdown('<div class="stat-card"><span class="pill mint">🎙️ VOICE</span><div class="num">Ready</div><div class="lbl">Voice Studio is on</div></div>', unsafe_allow_html=True)
+_s1.markdown('<div class="stat-card"><span class="pill">🕘 HISTORY</span><h3>Your history</h3><p>Generated responses, messages and voices will appear here — pick up right where you left off.</p><div class="placeholder-line"></div><div class="placeholder-line mid"></div><div class="placeholder-line short"></div></div>', unsafe_allow_html=True)
+_s2.markdown('<div class="stat-card"><span class="pill gold">🎙️ VOICES</span><h3>Voice notes</h3><p>Your generated voices, ready to replay and share as voice notes.</p><div class="placeholder-line mid"></div><div class="placeholder-line"></div><div class="placeholder-line short"></div></div>', unsafe_allow_html=True)
+_s3.markdown('<div class="stat-card"><span class="pill mint">✨ FOR YOU</span><h3>Fresh ideas</h3><p>Captions, replies and plans in your style — new suggestions as T-Wise learns you.</p><div class="placeholder-line short"></div><div class="placeholder-line"></div><div class="placeholder-line mid"></div></div>', unsafe_allow_html=True)
 st.write("")
 
 def fish_tts(text, reference_id=None):
