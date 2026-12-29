@@ -1152,3 +1152,35 @@ input,textarea,select{font-family:Arial,Helvetica,sans-serif;font-size:16px}
  .home-scene{opacity:0}.home-scene-1{opacity:1;position:relative}
  .home-progress span{width:100%}
 }
+
+/* Homepage dropdown menu close to the Musk AI logo (2026-12-29):
+   Preview/Features/FAQ/Sign in no longer sit in a row under the logo. */
+.home-letterhead{justify-content:flex-start}
+.home-letterhead-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.home-nav-menu{position:relative;z-index:40}
+.home-nav-button{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:9px 16px;border-radius:999px;
+ border:1px solid rgba(201,164,92,.55);background:rgba(255,255,255,.82);backdrop-filter:blur(14px) saturate(1.2);
+ color:#191919;font:700 12px Arial,Helvetica,sans-serif;cursor:pointer;box-shadow:0 12px 30px rgba(160,60,20,.10)}
+.home-nav-button:hover{color:#c40000;border-color:rgba(225,6,0,.45)}
+.home-nav-button:focus-visible{outline:2px solid #e10600;outline-offset:2px}
+.home-nav-chevron{font-size:13px;line-height:1;transition:transform .18s ease}
+.home-nav-button[aria-expanded="true"] .home-nav-chevron{transform:rotate(180deg)}
+.home-nav-dropdown{position:absolute;top:calc(100% + 10px);left:0;min-width:190px;display:grid;gap:2px;padding:8px;
+ border-radius:16px;border:1px solid rgba(201,164,92,.5);background:rgba(255,255,255,.94);
+ backdrop-filter:blur(18px) saturate(1.25);box-shadow:0 26px 60px rgba(120,35,15,.18)}
+.home-nav-dropdown a{display:block;padding:11px 13px;border-radius:10px;color:#333;text-decoration:none;font-weight:700}
+.home-nav-dropdown a:hover,.home-nav-dropdown a:focus-visible{background:#fff0ef;color:#c40000;outline:none}
+@media(max-width:760px){
+ .home-letterhead{justify-content:flex-start}
+ .home-letterhead-row{gap:10px}
+ .home-lockup .home-orb{width:56px}
+ .home-lockup .home-name{width:min(190px,52vw)}
+ .home-nav-dropdown{left:auto;right:0}
+}
+@media(prefers-reduced-motion:reduce){.home-nav-chevron{transition:none}}
+
+/* Full preview first on landing visit, above the fold (2026-12-29). */
+.home-preview-section{padding-top:10px}
+.home-preview-section h2{margin:6px 0 16px}
+.home-letterhead{padding-top:14px}
+@media(max-width:760px){.home-preview-section{padding-top:6px}.home-preview-section h2{font-size:26px}}

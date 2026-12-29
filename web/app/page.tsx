@@ -1,3 +1,5 @@
+import HomeNavMenu from "@/components/HomeNavMenu";
+
 const rows = [
   ["01", "AI Chat", "Talk or type. Live voice listens, answers out loud, and history stays yours until you delete it."],
   ["02", "Voice Studio", "Write it, preview the voice note first, then send only the format your app needs."],
@@ -23,26 +25,14 @@ export default function Landing() {
 
       {/* The ONE letter-heading: transparent orb pops, name merges beside it. No card, no second logo. */}
       <header className="home-letterhead wrap">
-        <a className="home-lockup" href="/" aria-label="Musk AI — home">
-          <img className="home-orb" src="/musk-ai-orb.webp" alt="" width={547} height={485} decoding="async" fetchPriority="high" />
-          <img className="home-name" src="/musk-ai-name.webp" alt="Musk AI" width={1305} height={255} decoding="async" fetchPriority="high" />
-        </a>
-        <nav aria-label="Primary">
-          <a href="#preview">Preview</a><a href="#features">Features</a><a href="#faq">FAQ</a>
-          <a className="home-signin-link" href="/sign-in">Sign in ↗</a>
-        </nav>
+        <div className="home-letterhead-row">
+          <a className="home-lockup" href="/" aria-label="Musk AI — home">
+            <img className="home-orb" src="/musk-ai-orb.webp" alt="" width={547} height={485} decoding="async" fetchPriority="high" />
+            <img className="home-name" src="/musk-ai-name.webp" alt="Musk AI" width={1305} height={255} decoding="async" fetchPriority="high" />
+          </a>
+          <HomeNavMenu />
+        </div>
       </header>
-
-      <section className="home-hero wrap" aria-labelledby="hero-heading">
-        <p className="eyebrow">YOUR PERSONAL AI</p>
-        <h1 id="hero-heading">TALK. THINK.<br /><em>YOUR WAY.</em></h1>
-        <p className="home-sub">Talk. Think. Reply. Send — in your own voice.</p>
-        <form className="home-prompt" action="/sign-in" method="get">
-          <label className="sr-only" htmlFor="landing-prompt">Ask anything</label>
-          <input id="landing-prompt" name="prompt" placeholder="Ask anything…" />
-          <button type="submit" aria-label="Continue to sign in">↗</button>
-        </form>
-      </section>
 
       {/* Big playing preview ON the landing page: iPhone 17-style titanium
           glass phone, Dynamic Island, animated demo loop inside the screen. */}
@@ -116,6 +106,17 @@ export default function Landing() {
             <a className="home-text-link" href="/preview">Open full preview ↗</a>
           </div>
         </div>
+      </section>
+
+      <section className="home-hero wrap" aria-labelledby="hero-heading">
+        <p className="eyebrow">YOUR PERSONAL AI</p>
+        <h1 id="hero-heading">TALK. THINK.<br /><em>YOUR WAY.</em></h1>
+        <p className="home-sub">Talk. Think. Reply. Send — in your own voice.</p>
+        <form className="home-prompt" action="/sign-in" method="get">
+          <label className="sr-only" htmlFor="landing-prompt">Ask anything</label>
+          <input id="landing-prompt" name="prompt" placeholder="Ask anything…" />
+          <button type="submit" aria-label="Continue to sign in">↗</button>
+        </form>
       </section>
 
       {/* Sign-in / sign-up: the one form card, below the preview. No logo here. */}
