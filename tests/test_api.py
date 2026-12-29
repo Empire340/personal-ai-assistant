@@ -946,19 +946,25 @@ class PreviewFirstSingleFormatTests(unittest.TestCase):
             self.assertEqual(preview["pitch"], 3.0)
             import base64 as _b64
             self.assertEqual(_b64.b64decode(preview["audio_base64"]), b"sped")
-            self.assertTrue(any("rubberband=pitch=1.189207:tempo=1.5000" in a
+            # Subtle natural pitch: half shift + formant preserved.
+            self.assertTrue(any("rubberband=pitch=1.090508:tempo=1.5000:formant=preserved" in a
                                 for _, args in seen for a in args))
+            # Fish steers the rest via bracket direction (higher/brighter).
+            self.assertIn("higher-pitched", fish.call_args[0][0])
             # Share format converts from the sped audio, Fish not re-called.
             out = core.voice_formats_for(self.user, preview["voice_id"],
                                          format="ogg")
             self.assertTrue(out["formats"]["ogg"])
             self.assertEqual(seen[-1][0], b"sped")
-            # Different pace reuses cached raw synthesis, no new Fish call.
+            # Pitched raw was Fish-directed, so plain pace synthesizes
+            # once more, then its raw is cached for other paces.
             slow = core.voice(self.user, "Hello", preview=True, speed=0.75)
             self.assertEqual(slow["speed"], 0.75)
             self.assertNotEqual(slow["voice_id"], preview["voice_id"])
-            self.assertEqual(fish.call_count, 1)
-            for bad_pitch in (-7, 7, "high"):
+            self.assertEqual(fish.call_count, 2)
+            core.voice(self.user, "Hello", preview=True, speed=1.25)
+            self.assertEqual(fish.call_count, 2)
+            for bad_pitch in (-4, 4, "high"):
                 with self.assertRaises(core.ApiError) as ctx:
                     core.voice(self.user, "Hello", pitch=bad_pitch)
                 self.assertEqual(ctx.exception.status, 422)
@@ -987,7 +993,7 @@ class VoiceSpeedTests(unittest.TestCase):
                         for i in range(30))
         chunks = core._split_voice_chunks(text)
         self.assertGreater(len(chunks), 1)
-        self.assertTrue(all(len(c) <= 240 for c in chunks))
+        self.assertTrue(all(len(c) <= 160 for c in chunks))
         self.assertEqual(core._split_voice_chunks("Hi."), ["Hi."])
 
     def test_long_note_synthesizes_in_parallel(self):
@@ -1020,9 +1026,39 @@ class VoiceSpeedTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"FISH_API_KEY": "test"}), \
              mock.patch.object(core, "open_request", side_effect=fake_open):
             self.assertEqual(core._fish_tts_one("Hello"), b"audio")
-        self.assertEqual(seen["latency"], "balanced")
+        self.assertEqual(seen["latency"], "balanced")  # s3-pro-free locks balanced
+        self.assertEqual(seen["chunk_length"], 100)
         self.assertEqual(seen["mp3_bitrate"], 64)
         self.assertEqual(seen["timeout"], 30.0)
+
+    def test_pitch_direction_calmer_left_higher_right(self):
+        self.assertIn("calm", core._fish_pitch_direction("Hi", -1.5))
+        self.assertIn("lower-pitched", core._fish_pitch_direction("Hi", -3))
+        self.assertIn("higher-pitched", core._fish_pitch_direction("Hi", 1.5))
+        self.assertEqual(core._fish_pitch_direction("Hi", 0), "Hi")
+        self.assertEqual(core._validate_voice_pitch(1.24), 1.0)
+        self.assertEqual(core._validate_voice_pitch(-2.76), -3.0)
+
+    def test_preview_stream_yields_first_chunk_and_caches(self):
+        import time as _t
+        text = " ".join(f"Sentence number {i} is here now today."
+                        for i in range(20))
+        def fake(chunk, ref=None):
+            _t.sleep(0.2); return b"mp3:" + chunk[:4].encode()
+        with mock.patch.object(core, "_fish_tts_one", side_effect=fake), \
+             mock.patch.object(core, "_concat_mp3",
+                               side_effect=lambda parts: b"|".join(parts)):
+            voice_id, stream = core.voice_preview_stream("stream-user", text)
+            start = _t.time(); first = next(stream)
+            first_at = _t.time() - start
+            rest = b"".join(stream)
+        self.assertTrue(first.startswith(b"mp3:"))
+        self.assertLess(first_at, 0.45)  # first chunk, not whole note
+        self.assertIn(b"mp3:", rest)
+        entry = core._voice_cache_get(voice_id)
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry["user_id"], "stream-user")
+
 
 
 if __name__ == "__main__":
