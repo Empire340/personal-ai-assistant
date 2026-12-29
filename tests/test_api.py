@@ -543,12 +543,40 @@ class ProviderStreamAndCapTests(unittest.TestCase):
         self.assertEqual(payload["provider"]["sort"], "latency")
         self.assertEqual(payload["reasoning"],
                          {"effort": "minimal", "exclude": True})
-        self.assertEqual(payload["max_tokens"], 800)
+        self.assertEqual(payload["max_tokens"], 500)
         # Paid fallback entries are dropped: never silently paid.
         self.assertEqual(payload["models"],
                          ["a/fast:free", "openrouter/free"])
         total = sum(len(m["content"]) for m in payload["messages"])
         self.assertLess(total, 5200)  # was ~6900 before trimming
+
+    def test_slow_model_fails_over_to_next_fast_free(self):
+        import io
+        import json as _json
+        models = []
+
+        class FakeResponse(io.BytesIO):
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(request, timeout=None):
+            payload = _json.loads(request.data.decode())
+            models.append(payload["model"])
+            self.assertLessEqual(timeout, 20)
+            if len(models) == 1:
+                raise TimeoutError("queued")
+            return FakeResponse(_json.dumps({"choices": [{"message": {
+                "content": "second model"}}]}).encode())
+
+        with mock.patch.dict(os.environ, {
+                "PA_FAST_MODELS": "a/slow:free,b/fast:free"}), \
+                mock.patch("personal_ai.providers.open_request",
+                           side_effect=fake_open):
+            reply = self._provider().reply("failover-unique", [], [])
+        self.assertEqual(reply.text, "second model")
+        self.assertEqual(models, ["a/slow:free", "b/fast:free"])
 
     def test_exact_repeat_cache_replays_without_network(self):
         import io
