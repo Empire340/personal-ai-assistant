@@ -13,7 +13,7 @@ const faqs = [
 ];
 const demoSteps = [
   ["Write it", "Type the message in your own words."],
-  ["Generate voice", "Pick a voice — Musk AI creates the voice note."],
+  ["Generate voice", "Musk AI creates the voice note in your chosen voice."],
   ["Preview first", "Listen before anything is sent."],
   ["Send your way", "Tap WhatsApp, Telegram, Signal or Discord."],
 ];
@@ -22,6 +22,7 @@ export default function Landing() {
   return (
     <main id="main-content" tabIndex={-1} className="landing home-neat">
       <a className="skip-link" href="#main-content">Skip to content</a>
+
 
       {/* The ONE letter-heading: transparent orb pops, name merges beside it. No card, no second logo. */}
       <header className="home-letterhead wrap">
@@ -51,7 +52,7 @@ export default function Landing() {
                   <span className="home-island" aria-hidden="true"><i /></span>
                   <span className="home-phone-icons" aria-hidden="true">▰▰▰ ▭</span>
                 </div>
-                <p className="home-phone-live"><i /> Voice Studio · Aria ▾</p>
+                <p className="home-phone-live"><i /> 🎙 Voice Studio</p>
 
                 <div className="home-demo" aria-hidden="true">
                   <div className="home-scene home-scene-1">
@@ -99,7 +100,7 @@ export default function Landing() {
             </ol>
             <h3>AI chat model</h3>
             <ol>
-              <li>Open <b>AI</b> — voice dropdown, History beside it.</li>
+              <li>Open <b>🤖 AI</b> — History dropdown sits under AI; voices live in Settings.</li>
               <li>Talk or type; replies play out loud. Interrupt anytime.</li>
               <li>Every conversation saved until you delete it.</li>
             </ol>
