@@ -28,8 +28,8 @@ _origins = [o.strip() for o in os.environ.get(
 app.add_middleware(
     CORSMiddleware, allow_origins=_origins, allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization",
-                                                  "Content-Type"])
+    allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["X-Voice-Id"])
 
 
 @app.exception_handler(core.ApiError)
@@ -162,6 +162,21 @@ def voice(body: VoiceRequest, user: dict = Depends(current_user)):
                       preview=body.preview, format=body.format,
                       speed=body.speed, pitch=body.pitch)
 
+
+
+@app.post("/voice/preview-stream")
+def voice_preview_stream(body: VoiceRequest,
+                         user: dict = Depends(current_user)):
+    """Streaming MP3 preview: first chunk plays while the rest of a
+    long note is still generating. X-Voice-Id identifies the cached
+    full note for later format/share requests."""
+    voice_id, chunks = core.voice_preview_stream(
+        user["id"], body.text, body.reference_id,
+        speed=body.speed, pitch=body.pitch)
+    return StreamingResponse(
+        chunks, media_type="audio/mpeg",
+        headers={"Cache-Control": "no-store", "X-Voice-Id": voice_id,
+                 "X-Accel-Buffering": "no"})
 
 @app.get("/voice/formats/{voice_id}")
 def voice_formats(voice_id: str, format: str | None = None,

@@ -567,7 +567,9 @@ def _fish_tts_one(text: str, reference_id: str | None = None) -> bytes:
     payload = {"text": text[:1000], "reference_id": ref,
                "format": "mp3", "mp3_bitrate": 64,
                "latency": os.environ.get("PA_FISH_LATENCY") or "balanced",
-               "chunk_length": 120}
+               "chunk_length": 100,
+               "min_chunk_length": 0,
+               "condition_on_previous_chunks": False}
     last = None
     for _attempt in range(2):
         req = urllib.request.Request(
@@ -587,7 +589,7 @@ def _fish_tts_one(text: str, reference_id: str | None = None) -> bytes:
     raise ApiError(502, "Could not reach Fish Audio. Try again.") from last
 
 
-def _split_voice_chunks(text: str, limit: int = 240) -> list[str]:
+def _split_voice_chunks(text: str, limit: int = 160) -> list[str]:
     """Sentence chunks for parallel synthesis of long notes."""
     import re as _re
     parts = _re.split(r"(?<=[.!?…])\s+", text.strip())
@@ -633,13 +635,13 @@ def _concat_mp3(parts: list[bytes]) -> bytes:
 
 
 def _fish_tts_raw(text: str, reference_id: str | None = None) -> bytes:
-    """Long notes synthesize sentence chunks in parallel (up to 4
+    """Long notes synthesize sentence chunks in parallel (up to 6
     Fish calls at once) instead of one slow whole-text request."""
     chunks = _split_voice_chunks(text[:1000])
     if len(chunks) == 1:
         return _fish_tts_one(chunks[0], reference_id)
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+    with ThreadPoolExecutor(max_workers=min(6, len(chunks))) as pool:
         parts = list(pool.map(
             lambda c: _fish_tts_one(c, reference_id), chunks))
     return _concat_mp3(parts)
@@ -724,6 +726,24 @@ _voice_cache_lock = _threading.Lock()
 _voice_flights: dict[str, _threading.Lock] = {}
 
 
+def _fish_pitch_direction(text: str, pitch: float) -> str:
+    """Fish has no pitch parameter (prosody = speed/volume only, locked
+    on s3-pro-free), so steer delivery with a bracket direction:
+    left = calmer/lower, right = higher/brighter. A subtle
+    formant-preserved shift in _apply_voice_speed adds the rest."""
+    if pitch == 0:
+        return text
+    if pitch < 0:
+        cue = ("[calm, relaxed, slightly lower-pitched delivery]"
+               if pitch > -2 else
+               "[very calm, soft, lower-pitched, unhurried delivery]")
+    else:
+        cue = ("[bright, slightly higher-pitched, lively delivery]"
+               if pitch < 2 else
+               "[bright, higher-pitched, energetic delivery]")
+    return f"{cue} {text}"
+
+
 def _validate_voice_speed(speed) -> float:
     """Pacing for one voice note: 0.5x (half) .. 2.0x (double)."""
     if speed is None:
@@ -738,17 +758,16 @@ def _validate_voice_speed(speed) -> float:
 
 
 def _validate_voice_pitch(pitch) -> float:
-    """Pitch shift for one voice note, in semitones: -6 .. +6."""
+    """Subtle pitch for one voice note: -3 (calmer) .. +3 (higher)."""
     if pitch is None:
         return 0.0
     try:
         value = float(pitch)
     except (TypeError, ValueError):
-        raise ApiError(422, "pitch must be a number between -6 and 6 "
-                            "semitones.")
-    if not -6.0 <= value <= 6.0:
-        raise ApiError(422, "pitch must be between -6 and 6 semitones.")
-    return round(value, 1)
+        raise ApiError(422, "pitch must be a number between -3 and 3.")
+    if not -3.0 <= value <= 3.0:
+        raise ApiError(422, "pitch must be between -3 and 3.")
+    return round(value * 2) / 2  # half-semitone steps, subtle
 
 
 def _apply_voice_speed(audio: bytes, speed: float,
@@ -760,10 +779,10 @@ def _apply_voice_speed(audio: bytes, speed: float,
     returns unadjusted audio for an adjustment request."""
     if speed == 1.0 and pitch == 0.0:
         return audio
-    ratio = 2 ** (pitch / 12.0)
+    ratio = 2 ** ((pitch * 0.5) / 12.0)  # subtle: Fish direction + half shift
     filters = []
     if pitch != 0.0:
-        filters.append(f"rubberband=pitch={ratio:.6f}:tempo={speed:.4f}")
+        filters.append(f"rubberband=pitch={ratio:.6f}:tempo={speed:.4f}:formant=preserved:pitchq=quality:smoothing=on:transients=smooth:detector=soft:phase=laminar:channels=together")
     else:
         factors, remaining = [], speed
         while remaining > 2.0:
@@ -788,7 +807,7 @@ def _apply_voice_speed(audio: bytes, speed: float,
             + ",".join(f"atempo={f:.4f}" for f in factors))
     for tempo in filters:
         out = _convert(audio, ["-filter:a", tempo, "-ac", "1",
-                               "-c:a", "libmp3lame", "-b:a", "96k",
+                               "-c:a", "libmp3lame", "-b:a", "128k", "-ar", "44100",
                                "-f", "mp3"])
         if out:
             return out
@@ -870,11 +889,13 @@ def _tts_cached(user_id: str, text: str,
 def _tts_cached_locked(user_id, text, reference_id, speed, pitch, key):
     # Reuse the normal-speed synthesis for the same text+voice when it
     # is cached, so changing only the pacing does not re-call Fish.
-    raw_entry = _voice_cache_get(
+    # Pitch is steered inside Fish by direction, so a plain cached
+    # synthesis cannot be reused for a pitched note (or vice versa).
+    raw_entry = None if pitch != 0 else _voice_cache_get(
         _voice_cache_key(user_id, text, reference_id, 1.0))
     raw = raw_entry["audio"] if raw_entry else _fish_tts_raw(
-        text.strip(), reference_id)
-    if raw_entry is None and (speed != 1.0 or pitch != 0.0):
+        _fish_pitch_direction(text.strip(), pitch), reference_id)
+    if raw_entry is None and pitch == 0 and speed != 1.0:
         _voice_cache_put(_voice_cache_key(user_id, text, reference_id, 1.0),
                          raw, user_id)
     audio = _apply_voice_speed(raw, speed, pitch)
@@ -997,6 +1018,64 @@ def voice(user_id: str, text: str,
     payload["pitch"] = pitch
     payload["pending_formats"] = []
     return payload
+
+
+def voice_preview_stream(user_id: str, text: str,
+                         reference_id: str | None = None,
+                         speed: float | None = None,
+                         pitch: float | None = None):
+    """(voice_id, byte iterator) streaming MP3 preview.
+
+    First sentence chunk synthesizes first and is yielded as soon as
+    Fish returns it while the remaining chunks run in parallel, so
+    playback can start long before a long note finishes. The full
+    audio is cached under voice_id when the stream completes, so
+    download/share formats work exactly as with /voice. Pitch/speed
+    adjustments need the complete audio, so those yield after the
+    (parallel) synthesis + one ffmpeg pass. Permission gate is
+    checked before streaming starts."""
+    if not text.strip():
+        raise ApiError(422, "Enter text first.")
+    speed = _validate_voice_speed(speed)
+    pitch = _validate_voice_pitch(pitch)
+    ref = (reference_id or "").strip() or None
+    key = _voice_cache_key(user_id, text, ref, speed, pitch)
+    assistant = assistant_for(user_id)
+    try:
+        _run_voice_gated(assistant, lambda: None)
+    finally:
+        assistant.store.close()
+
+    def generate():
+        entry = _voice_cache_get(key)
+        if entry is not None:
+            audio = entry["audio"]
+            for i in range(0, len(audio), 32768):
+                yield audio[i:i + 32768]
+            return
+        if pitch != 0 or speed != 1.0:
+            _, done = _tts_cached(user_id, text, ref, speed, pitch)
+            audio = done["audio"]
+            for i in range(0, len(audio), 32768):
+                yield audio[i:i + 32768]
+            return
+        chunks = _split_voice_chunks(text.strip()[:1000])
+        if len(chunks) == 1:
+            audio = _fish_tts_one(chunks[0], ref)
+            _voice_cache_put(key, audio, user_id)
+            yield audio
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        parts: list[bytes] = []
+        with ThreadPoolExecutor(max_workers=min(6, len(chunks))) as pool:
+            futures = [pool.submit(_fish_tts_one, c, ref) for c in chunks]
+            for future in futures:  # in order; first chunk lands first
+                part = future.result()
+                parts.append(part)
+                yield part
+        _voice_cache_put(key, _concat_mp3(parts), user_id)
+
+    return key, generate()
 
 
 def voice_formats_for(user_id: str, voice_id: str,
