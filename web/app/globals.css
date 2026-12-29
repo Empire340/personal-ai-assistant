@@ -1184,3 +1184,50 @@ input,textarea,select{font-family:Arial,Helvetica,sans-serif;font-size:16px}
 .home-preview-section h2{margin:6px 0 16px}
 .home-letterhead{padding-top:14px}
 @media(max-width:760px){.home-preview-section{padding-top:6px}.home-preview-section h2{font-size:26px}}
+
+/* Plain full-screen AI chat, like Muse (2026-12-29): NO cards.
+   Messages flow directly on the page, composer pinned at the bottom,
+   history only in the slide sidebar. Georgia headings / Arial 12 body. */
+.plain-chat{display:flex;flex-direction:column;min-height:calc(100dvh - 190px);background:transparent;border:0;box-shadow:none}
+.plain-chat-top{display:flex;align-items:center;gap:12px;padding:2px 0 10px;background:transparent;border:0}
+.plain-chat .muse-hamburger{position:static;width:44px;height:44px;flex:0 0 44px;border:0;background:transparent;box-shadow:none;backdrop-filter:none}
+.plain-chat .muse-hamburger:hover{background:rgba(225,6,0,.07)}
+.plain-chat-title{display:inline-flex;align-items:center;gap:8px;font-family:Georgia,'Times New Roman',serif;font-size:17px;font-weight:700;color:#191919}
+.plain-chat-title img{width:30px;height:30px;object-fit:contain;background:transparent}
+.plain-chat-controls{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.plain-control{border:0!important;background:transparent!important;box-shadow:none!important;min-height:44px;padding:8px 10px;border-radius:99px;cursor:pointer;color:#444}
+.plain-control:hover{background:rgba(225,6,0,.07)!important;color:#c40000}
+.plain-voice-strip{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 2px;background:transparent;border:0;box-shadow:none;color:#666}
+.plain-text-button{border:0;background:transparent;padding:8px 2px;min-height:44px;cursor:pointer;font-weight:700;color:#c40000}
+.plain-voice-strip a{color:#c40000;font-weight:700}
+.plain-thread{flex:1;display:flex;flex-direction:column;width:100%;background:transparent;border:0;box-shadow:none}
+.plain-welcome{flex:1}
+.plain-suggestions{display:grid;gap:2px;width:min(520px,100%);margin-top:20px;text-align:left}
+.plain-suggestions button{border:0;border-bottom:1px solid rgba(201,164,92,.35);background:transparent;box-shadow:none;padding:14px 4px;min-height:48px;text-align:left;cursor:pointer;color:#444;font-size:13px}
+.plain-suggestions button:hover{color:#c40000}
+.plain-messages{width:min(820px,100%);margin:0 auto;padding:10px 2px 24px;display:flex;flex-direction:column}
+.plain-message{display:block;width:100%;max-width:100%;margin:0;padding:10px 0;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0}
+.plain-message p{font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.7;color:#222;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.plain-message.user{display:flex;justify-content:flex-end}
+.plain-message.user p{max-width:min(78%,560px);background:rgba(225,6,0,.07);border-radius:20px 20px 6px 20px;padding:10px 16px}
+.plain-message.assistant p{max-width:100%}
+.plain-message .voice-turn-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.plain-message .voice-turn-controls button{border:0;background:transparent;box-shadow:none;padding:8px 2px;min-height:40px;cursor:pointer;color:#c40000;font-weight:700}
+.plain-error{width:min(820px,100%);margin:0 auto;padding:8px 2px;color:#c40000;background:transparent;border:0;overflow-wrap:anywhere}
+.plain-composer{position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));z-index:30;width:min(820px,100%);margin:8px auto 0;display:flex;align-items:flex-end;gap:6px;padding:8px 8px 8px 12px;background:rgba(255,255,255,.94);backdrop-filter:blur(16px) saturate(1.2);border:1px solid rgba(201,164,92,.45);border-radius:26px;box-shadow:0 14px 38px rgba(160,60,20,.10)}
+.plain-composer textarea{flex:1;min-width:0;border:0!important;background:transparent!important;box-shadow:none!important;outline:none;resize:none;min-height:44px;max-height:140px;padding:11px 4px;font-size:16px;line-height:1.45;color:#191919}
+.plain-composer .muse-plus,.plain-composer .muse-mic{width:44px;height:44px;flex:0 0 44px;border:0;background:transparent;box-shadow:none}
+.plain-composer .muse-plus:hover,.plain-composer .muse-mic:hover{background:rgba(225,6,0,.07)}
+.plain-composer .muse-mic.listening{background:#e10600;color:#fff}
+.plain-send{width:44px;height:44px;flex:0 0 44px;border-radius:50%;border:0;background:linear-gradient(135deg,#ff2a22,#c40000);color:#fff;font-size:18px;cursor:pointer;box-shadow:none}
+.plain-send:disabled{opacity:.35;cursor:default}
+.plain-chat .muse-side-chat{background:transparent;border:0;border-radius:10px}
+.plain-chat .muse-side-chat:hover{background:rgba(225,6,0,.06)}
+@media(min-width:861px){.plain-composer{bottom:18px}}
+@media(max-width:640px){
+ .plain-chat{min-height:calc(100dvh - 210px)}
+ .plain-chat-title{font-size:15px}
+ .plain-message.user p{max-width:88%}
+ .plain-composer{border-radius:24px}
+}
+@media(prefers-reduced-transparency:reduce){.plain-composer{background:#fff;backdrop-filter:none}}
