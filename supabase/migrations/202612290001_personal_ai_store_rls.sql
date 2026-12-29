@@ -1,6 +1,86 @@
 -- Additive data-store migration for Personal AI Assistant.
 -- Existing rows keep user_id NULL and remain unassigned. RLS hides them from
 -- authenticated users; this migration does not claim or delete legacy data.
+-- First statement inventories policies on all target tables. Review its result
+-- before proceeding. The following guard raises before any DDL if it finds an
+-- unknown permissive policy; do not work around that error by dropping a policy.
+
+select schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
+from pg_policies
+where schemaname = 'public'
+  and tablename in ('memories', 'messages', 'app_learning_events', 'app_settings')
+order by tablename, policyname;
+
+do $policy_preflight$
+declare
+  p record;
+  using_expr text;
+  check_expr text;
+  policy_scope text;
+  expected_cmd text;
+begin
+  for p in
+    select tablename, policyname, permissive, roles, cmd, qual, with_check
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in ('memories', 'messages', 'app_learning_events', 'app_settings')
+      and permissive = 'PERMISSIVE'
+  loop
+    using_expr := regexp_replace(lower(coalesce(p.qual, '')), '[[:space:]()]', '', 'g');
+    check_expr := regexp_replace(lower(coalesce(p.with_check, '')), '[[:space:]()]', '', 'g');
+
+    -- The old checked-in schema used these two exact policies. They are safe
+    -- only with this exact predicate; they are dropped and replaced below.
+    if p.tablename = 'memories'
+       and p.policyname = 'own memories'
+       and p.cmd = 'ALL'
+       and p.roles = array['public']::name[]
+       and using_expr = 'auth.uid()=user_id'
+       and (p.with_check is null or check_expr = 'auth.uid()=user_id') then
+      continue;
+    end if;
+    if p.tablename = 'messages'
+       and p.policyname = 'own messages'
+       and p.cmd = 'ALL'
+       and p.roles = array['public']::name[]
+       and using_expr = 'auth.uid()=user_id'
+       and (p.with_check is null or check_expr = 'auth.uid()=user_id') then
+      continue;
+    end if;
+
+    policy_scope := case p.tablename
+      when 'app_learning_events' then 'learning'
+      when 'app_settings' then 'settings'
+      else p.tablename
+    end;
+    expected_cmd := case
+      when p.policyname = format('personal_ai_%s_select_own', policy_scope) then 'SELECT'
+      when p.policyname = format('personal_ai_%s_insert_own', policy_scope) then 'INSERT'
+      when p.policyname = format('personal_ai_%s_update_own', policy_scope) then 'UPDATE'
+      when p.policyname = format('personal_ai_%s_delete_own', policy_scope) then 'DELETE'
+      else null
+    end;
+
+    if expected_cmd is not null
+       and p.cmd = expected_cmd
+       and p.roles = array['authenticated']::name[]
+       and (
+         (expected_cmd = 'SELECT' and using_expr in ('auth.uid()=user_id', 'selectauth.uid()=user_id', 'selectauth.uid()asuid=user_id') and p.with_check is null)
+         or (expected_cmd = 'INSERT' and p.qual is null and check_expr in ('auth.uid()=user_id', 'selectauth.uid()=user_id', 'selectauth.uid()asuid=user_id'))
+         or (expected_cmd = 'UPDATE'
+             and using_expr in ('auth.uid()=user_id', 'selectauth.uid()=user_id', 'selectauth.uid()asuid=user_id')
+             and check_expr in ('auth.uid()=user_id', 'selectauth.uid()=user_id', 'selectauth.uid()asuid=user_id'))
+         or (expected_cmd = 'DELETE' and using_expr in ('auth.uid()=user_id', 'selectauth.uid()=user_id', 'selectauth.uid()asuid=user_id') and p.with_check is null)
+       ) then
+      continue;
+    end if;
+
+    raise exception
+      'Unknown or unsafe permissive RLS policy "%" on public.%. Migration blocked before schema changes; inspect pg_policies and explicitly review it.',
+      p.policyname, p.tablename;
+  end loop;
+end
+$policy_preflight$;
 
 alter table public.memories
   add column if not exists user_id uuid references auth.users(id) on delete cascade,
@@ -54,6 +134,10 @@ grant select, insert, update, delete on public.memories, public.messages,
 grant usage, select on sequence public.memories_id_seq,
   public.messages_id_seq,
   public.app_learning_events_id_seq to authenticated;
+
+-- Remove the two exact, audited legacy policies allowed by the preflight.
+drop policy if exists "own memories" on public.memories;
+drop policy if exists "own messages" on public.messages;
 
 drop policy if exists personal_ai_memories_select_own on public.memories;
 drop policy if exists personal_ai_memories_insert_own on public.memories;
