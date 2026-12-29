@@ -19,6 +19,7 @@ type ImageResult = {
   provider: string;
   size: string;
   cached: boolean;
+  primary_diagnostic?: string;
 };
 
 export default function ImageStudioPage() {
@@ -149,8 +150,11 @@ export default function ImageStudioPage() {
       </div>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt={prompt} style={{ width: "100%", height: "auto" }} />
-      {result.provider !== "cloudflare" &&
-        <p className="studio-notice">Made in slow free mode.</p>}
+      {result.provider.includes("pollinations") && <>
+        <p className="studio-notice">Made in slow free mode.</p>
+        {result.primary_diagnostic &&
+          <p className="studio-notice">{result.primary_diagnostic}</p>}
+      </>}
       {result.cached &&
         <p className="studio-notice">Same description as before — shown instantly, no allowance used.</p>}
     </section>}
