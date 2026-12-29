@@ -189,7 +189,7 @@ export default function AIPage() {
   {sidebarOpen&&<><button type="button" className="muse-scrim" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}/>
   <aside className="muse-sidebar" aria-label="Chat menu">
     <div className="muse-side-brand"><span aria-hidden="true">🤖</span><b>Musk AI</b><button type="button" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}>×</button></div>
-    <div className="muse-side-scroll">
+    <div className="muse-side-search muse-side-search-top"><input value={sideSearch} onChange={e=>setSideSearch(e.target.value)} placeholder="Search" aria-label="Search chats and menu"/><button type="button" aria-label="New chat" title="New chat" onClick={()=>{setMessages([]);setInput("");setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}>✎</button></div><div className="muse-side-scroll">
       <div className="muse-side-label">TABS</div>
       <nav className="muse-side-nav">
         <a className="active" href="/dashboard/ai">🤖 Main chat</a>
@@ -199,7 +199,7 @@ export default function AIPage() {
       </nav>
       <div className="muse-side-label">MORE</div>
       <nav className="muse-side-nav">
-        <a href="/dashboard/studio">🎙 Studio</a>
+        <a href="/dashboard">⌂ Home</a><a href="/dashboard/studio">🎙 Studio</a><a href="/dashboard/studio/reply">↗ Reply Studio</a><a href="/dashboard/settings#memory">✦ Library / Memory</a>
         <a href="/dashboard/settings">🔌 Connectors</a>
         <a href="/dashboard">🤖 Personal AI Assistant</a>
         <a href="/preview">⊞ Create a space</a>
@@ -211,7 +211,7 @@ export default function AIPage() {
       <div className="muse-side-chats">{sideChats.map((m,i)=><div key={m.id??i} className="muse-side-chat"><button type="button" onClick={()=>{setInput(m.content);setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}>{m.content}</button>{m.id!=null&&<button type="button" aria-label="Delete history" onClick={()=>void deleteHistoryEntry(m.id)}>×</button>}</div>)}</div>}
       {history.length>0&&<button type="button" className="muse-clear" onClick={()=>void clearHistory()}>Delete all history</button>}
     </div>
-    <div className="muse-side-search"><input value={sideSearch} onChange={e=>setSideSearch(e.target.value)} placeholder="Search" aria-label="Search history"/><a href="/dashboard/ai" aria-label="New chat">✎</a></div>
+    <div className="muse-settings-bar"><a href="/dashboard/settings">⚙ Settings</a><a href="/dashboard/settings#voices">🎙 Voices</a><a href="/dashboard/settings#profile">👤 Profile</a><a href="/dashboard/settings#privacy">🔒 Privacy</a></div>
   </aside></>}
   {voiceOn && <div className="plain-voice-strip">
       {!live.live
