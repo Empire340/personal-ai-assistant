@@ -1,10 +1,48 @@
+import DropdownSection from "@/components/DropdownSection";
+import styles from "@/components/DropdownSection.module.css";
+
 const tools = [
-  { n: "01", icon: "🎙", title: "Voice Studio", text: "Find a voice that sounds like you, and bring your words to life.", state: "AVAILABLE", href: "/dashboard/studio/voice" },
-  { n: "02", icon: "↗", title: "Reply Studio", text: "Get a thoughtful first draft for the message you need to send.", state: "AVAILABLE", href: "/dashboard/studio/reply" },
-  { n: "03", icon: "Aa", title: "Writing Studio", text: "Shape a thought into words that feel clear and considered.", state: "COMING SOON" },
-  { n: "04", icon: "▧", title: "Image Studio", text: "Describe it in your own words and turn a spark into a scene.", state: "AVAILABLE", href: "/dashboard/studio/image" },
-  { n: "05", icon: "▷", title: "Video Studio", text: "Bring stories and concepts into motion.", state: "COMING SOON" },
-  { n: "06", icon: "⌕", title: "Research Studio", text: "Make space for deeper questions and clearer takeaways.", state: "COMING SOON" },
-  { n: "07", icon: "☷", title: "Planning Studio", text: "Turn what’s on your mind into a path forward.", state: "COMING SOON" },
+  { icon: "🎙", title: "Voice Studio", text: "Find a voice that sounds like you, and bring your words to life.", state: "AVAILABLE", href: "/dashboard/studio/voice" },
+  { icon: "↗", title: "Reply Studio", text: "Get a thoughtful first draft for the message you need to send.", state: "AVAILABLE", href: "/dashboard/studio/reply" },
+  { icon: "▧", title: "Image Studio", text: "Create an image, or upload a photo and change its background.", state: "AVAILABLE", href: "/dashboard/studio/image" },
+  { icon: "Aa", title: "Writing Studio", text: "Shape a thought into words that feel clear and considered.", state: "COMING SOON" },
+  { icon: "▷", title: "Video Studio", text: "Bring stories and concepts into motion.", state: "COMING SOON" },
+  { icon: "⌕", title: "Research Studio", text: "Make space for deeper questions and clearer takeaways.", state: "COMING SOON" },
+  { icon: "☷", title: "Planning Studio", text: "Turn what’s on your mind into a path forward.", state: "COMING SOON" },
 ];
-export default function StudioPage() { return <><div className="studio-page-hero"><div><div className="eyebrow">A HOME FOR WHAT YOU’RE MAKING</div><h1>Your ideas,<br/><em>in good company.</em></h1><p>A growing collection of thoughtful tools for the way you create, communicate and get things moving.</p></div><div className="studio-emblem"><div className="emblem-ring"><span>🎙</span></div><i>YOUR STUDIO</i></div></div><div className="studio-tool-head"><div><div className="eyebrow">EXPLORE YOUR STUDIO</div><h2>Tools for your <em>next thing.</em></h2></div><span>03 AVAILABLE &nbsp; · &nbsp; 04 COMING SOON</span></div><div className="studio-tool-grid">{tools.map(t => <article className={`tool-card ${t.href ? "tool-available" : ""}`} key={t.title}><div className="tool-top"><span className="tool-num">{t.n}</span><span className="tool-icon">{t.icon}</span><span className={`tool-state ${t.href ? "state-phase" : ""}`}>{t.state}</span></div><h3>{t.title}</h3><p>{t.text}</p>{t.href ? <a href={t.href}>Open {t.title} <span>↗</span></a> : <div className="tool-coming">A little more room is being made.</div>}</article>)}</div><div className="studio-bottom-note"><span>✦</span><p>More ways to make your thinking useful are on the way.</p></div></>; }
+
+export default function StudioPage() {
+  const available = tools.filter((tool) => tool.href).length;
+  const comingSoon = tools.length - available;
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">🎙 YOUR STUDIO</div>
+          <h1>Your ideas,<br /><em>in good company.</em></h1>
+          <p>Tap a tool to open its dropdown. {available} available · {comingSoon} coming soon.</p>
+        </div>
+      </div>
+
+      {tools.map((tool, index) => (
+        <DropdownSection
+          key={tool.title}
+          icon={tool.icon}
+          title={tool.title}
+          subtitle={tool.text}
+          badge={tool.state}
+          defaultOpen={index === 0}
+        >
+          {tool.href ? (
+            <a className={styles.openLink} href={tool.href}>
+              Open {tool.title} <span aria-hidden="true">↗</span>
+            </a>
+          ) : (
+            <p className={styles.note}>Coming soon — a little more room is being made.</p>
+          )}
+        </DropdownSection>
+      ))}
+    </>
+  );
+}
