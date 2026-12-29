@@ -1,7 +1,15 @@
 # Personal AI Assistant
 
-A direct, local-first browser interface for chat, personal memory, and backups.
-The interface runs on the owner's computer. It does not depend on a Muse VM.
+A Streamlit browser app and command-line interface for chat, personal memory,
+and backups. The same app can run locally or on Streamlit Community Cloud.
+
+## Project continuity
+
+See [docs/PROJECT_MEMORY.md](docs/PROJECT_MEMORY.md) for the durable V1
+architecture, decisions, current implementation boundaries, and instructions
+for running and operating the project without Muse. Hosting and recovery steps
+are in [DEPLOYMENT.md](DEPLOYMENT.md); the two-user Supabase staging checklist
+is in [SUPABASE_STAGING_TEST_PLAN.md](SUPABASE_STAGING_TEST_PLAN.md).
 
 ## Open the interface
 
@@ -12,8 +20,29 @@ python3 -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Open **http://localhost:8501** in a browser. The app creates its local SQLite
-database at `data/personal_ai.db`.
+Open **http://localhost:8501** in a browser. The CLI keeps using
+`data/personal_ai.db`. Authenticated browser accounts each use a separate
+SQLite file under `data/personal_ai.db.users/`, named from a one-way hash of
+the Supabase user ID.
+
+Browser sign-in requires `SUPABASE_URL` and `SUPABASE_ANON_KEY`. If Supabase
+Auth is not configured, account sign-in is disabled instead of accepting an
+unverified email as an identity. A new sign-up that requires email
+confirmation does not get an app session until the person signs in.
+
+The old shared `data/personal_ai.db` file is left untouched and is not copied
+into any account store. It may contain records from multiple people, so do
+not assign or import those records to an account without reviewing ownership.
+This per-account SQLite storage is an isolation step; it is not durable
+production storage on Streamlit Community Cloud. The app still needs an
+approved migration to an authenticated, RLS-protected Supabase data store.
+
+Oracle VM packaging and backup/update instructions are in [DEPLOYMENT.md](DEPLOYMENT.md).
+An opt-in Supabase Store implementation is available with
+`PA_STORE_BACKEND=supabase`; it is off by default and needs the additive SQL
+migration plus the two-user checks in [SUPABASE_STAGING_TEST_PLAN.md](SUPABASE_STAGING_TEST_PLAN.md)
+before it is used outside an isolated staging project. Its Permissions manager
+continues to use a separate local per-user SQLite file.
 
 The default provider is **mock**. It works offline, and its replies are clearly
 labeled in the Connection panel as demo replies. It is not the owner's AI.
@@ -59,9 +88,13 @@ python3 -m unittest discover -s tests -v
 | Variable | Default | Meaning |
 |---|---|---|
 | `PA_DB_PATH` | `data/personal_ai.db` | SQLite database location |
-| `PA_PROVIDER` | `mock` | `mock` or `openai` |
-| `PA_MODEL` | — | Model name for the OpenAI provider |
-| `OPENAI_API_KEY` | — | API key read from the environment |
+| `PA_PROVIDER` | `mock` | `mock`, `openai`, or `openrouter` |
+| `PA_MODEL` | — | Model name; OpenRouter defaults to `openrouter/free` |
+| `OPENAI_API_KEY` | — | OpenAI key, read from the environment |
+| `OPENROUTER_API_KEY` | — | OpenRouter key, read from the environment |
+| `SUPABASE_URL` | — | Supabase project URL for browser authentication |
+| `SUPABASE_ANON_KEY` | — | Public Supabase key for browser authentication |
+| `PA_STORE_BACKEND` | `sqlite` | `sqlite` (default) or staging-only `supabase` |
 
 ## Owner direction 2026-12-26
 Integrate into Musk's apps/social media, learn how he chats there, eventually reply/act in his style in those areas. Phone interface first.

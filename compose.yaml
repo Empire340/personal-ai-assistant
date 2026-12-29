@@ -1,0 +1,45 @@
+services:
+  app:
+    image: ${APP_IMAGE:-personal-ai-assistant}:${APP_VERSION:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: ${PORT:-8501}
+      PA_DB_PATH: /app/data/personal_ai.db
+      PA_STORE_BACKEND: ${PA_STORE_BACKEND:-sqlite}
+    expose:
+      - "${PORT:-8501}"
+    volumes:
+      - app_data:/app/data
+    init: true
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      PORT: ${PORT:-8501}
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    init: true
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  app_data:
+  caddy_data:
+  caddy_config:

@@ -15,19 +15,20 @@ from personal_ai.assistant import Assistant
 from personal_ai.director import direct as _direct
 from personal_ai.providers import ProviderNotConfigured
 from personal_ai.permissions import ApprovalRequired, PermissionDenied, PermissionManager
+from personal_ai.auth import (authenticated_user_id as _authenticated_user_id,
+                              configured as _auth_configured,
+                              sign_up as _sign_up, sign_in as _sign_in,
+                              is_admin as _is_admin,
+                              user_id_from_response as _uid_from_res)
+from personal_ai.supabase_store import SupabaseStoreError
 
 
 def _session_user_id() -> str:
-    """Authenticated identity from the server-side session only.
-
-    Set at sign-in from the Supabase auth response (or admin/local sign-in);
-    never read from a form field, query param, or other client input.
-    """
-    _u = st.session_state.get("user") or {}
-    if _u.get("id"):
-        return str(_u["id"])
-    _e = str(_u.get("email", "")).strip().lower()
-    return "email:" + _e if _e else ""
+    """Identity from an authenticated Supabase session or verified admin login."""
+    return _authenticated_user_id(
+        st.session_state.get("user"),
+        admin_ok=bool(st.session_state.get("admin_ok")),
+    )
 
 st.set_page_config(page_title="Empire's Personal AI", page_icon="🧠")
 
@@ -54,25 +55,6 @@ h1,h2,h3{font-family:'Space Grotesk',sans-serif}
 """, unsafe_allow_html=True)
 
 
-try:
-    if "assistant" not in st.session_state:
-        st.session_state.assistant = Assistant.from_env()
-except ProviderNotConfigured as exc:
-    st.error("The selected provider is not configured yet.")
-    st.write(str(exc))
-    st.markdown("Set these values in the shell where you start the app:")
-    st.code(
-        "export PA_PROVIDER=openrouter\n"
-        "export PA_MODEL=openrouter/free\n"
-        "export OPENROUTER_API_KEY=your-api-key\n"
-        "streamlit run app.py",
-        language="bash",
-    )
-    st.caption("The key is read from the environment and is never shown in this page.")
-    st.stop()
-
-
-
 # Separate Admin Sign In page: ?admin=1 (sign-in only, no sign-up)
 if st.query_params.get("admin")=="1" and not st.session_state.get("admin_ok"):
     st.markdown("## 👑 Admin Sign In")
@@ -84,8 +66,15 @@ if st.query_params.get("admin")=="1" and not st.session_state.get("admin_ok"):
         else: st.error("Wrong admin credentials.")
     st.stop()
 
-# Landing + auth gate (preview approved flow; bypass if Supabase not configured yet for Musk testing)
-from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin, user_id_from_response as _uid_from_res
+# Landing + auth gate. Browser accounts require a real Supabase auth session.
+# Drop stale sessions created by the former email-only local sign-in path.
+if "user" in st.session_state and not _session_user_id():
+    _stale_assistant = st.session_state.pop("assistant", None)
+    if _stale_assistant is not None:
+        _stale_assistant.store.close()
+    st.session_state.pop("assistant_user_id", None)
+    st.session_state.pop("user", None)
+    st.session_state.pop("admin_ok", None)
 if "user" not in st.session_state and st.session_state.get("show_auth"):
     st.markdown("# Musk's Personal AI Assistant")
     st.markdown("## Sign In / Sign Up")
@@ -93,11 +82,22 @@ if "user" not in st.session_state and st.session_state.get("show_auth"):
     _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
     if st.button("Enter Dashboard",type="primary"):
         if not _email or not _pw: st.error("Enter email and password.")
-        elif not _auth_configured(): st.session_state.user={"id":"local:"+_email.strip().lower(),"email":_email,"admin":True}; st.rerun()
+        elif not _auth_configured():
+            st.error("Secure account sign-in is unavailable. The owner must configure Supabase Auth.")
         else:
             try:
                 _res=_sign_up(_email,_pw) if _mode=="Sign Up" else _sign_in(_email,_pw)
-                st.session_state.user={"id":_uid_from_res(_res,_email),"email":_email,"admin":_is_admin(_email),"token":_res.get("access_token","")}; st.rerun()
+                _uid=_uid_from_res(_res)
+                _token=_res.get("access_token","") if isinstance(_res,dict) else ""
+                if not _uid:
+                    st.error("Supabase did not return an authenticated user id. No session was created.")
+                elif not _token:
+                    if _mode == "Sign Up":
+                        st.success("Account created. Confirm your email, then sign in to continue.")
+                    else:
+                        st.error("Supabase did not return an active sign-in session.")
+                else:
+                    st.session_state.user={"id":_uid,"email":_email,"admin":_is_admin(_email),"token":_token,"refresh_token":_res.get("refresh_token", ""),"expires_at":_res.get("expires_at")}; st.rerun()
             except Exception as e: st.error(f"Auth error: {e}")
     if st.button("← Back to landing"):
         st.session_state.show_auth=False; st.rerun()
@@ -295,29 +295,40 @@ if "user" not in st.session_state:
     if not st.session_state.get("show_auth"):
         if st.button("Get started ↗", type="primary", use_container_width=True):
             st.session_state.show_auth=True; st.rerun()
-        st.stop()
-    st.markdown("## Sign In / Sign Up")
-    st.write("Sign up or sign in to enter your customer dashboard.")
-    _mode=st.radio("Account",["Sign In","Sign Up"],horizontal=True)
-    _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
-    if st.button("Enter Dashboard",type="primary"):
-        if not _email or not _pw:
-            st.error("Enter email and password.")
-        elif not _auth_configured():
-            st.session_state.user={"id":"local:"+_email.strip().lower(),"email":_email,"admin":True}; st.rerun()
-        else:
-            try:
-                _res=_sign_up(_email,_pw) if _mode=="Sign Up" else _sign_in(_email,_pw)
-                st.session_state.user={"id":_uid_from_res(_res,_email),"email":_email,"admin":_is_admin(_email),"token":_res.get("access_token","")}; st.rerun()
-            except Exception as e: st.error(f"Auth error: {e}")
+    st.stop()
+
+_auth_uid = _session_user_id()
+if not _auth_uid:
+    st.error("Your session has no trusted user identity. Sign in again to continue.")
+    st.stop()
+
+_existing_assistant = st.session_state.get("assistant")
+if _existing_assistant is not None and st.session_state.get("assistant_user_id") != _auth_uid:
+    _existing_assistant.store.close()
+    st.session_state.pop("assistant", None)
+    st.session_state.pop("assistant_user_id", None)
+
+try:
+    if "assistant" not in st.session_state:
+        st.session_state.assistant = Assistant.from_env(
+            user_id=_auth_uid, session=st.session_state.get("user"))
+        st.session_state.assistant_user_id = _auth_uid
+except (ProviderNotConfigured, SupabaseStoreError, ValueError) as exc:
+    if isinstance(exc, ProviderNotConfigured):
+        st.error("The selected provider is not configured yet.")
+        st.write(str(exc))
+        st.markdown("Set the selected provider and its key in Streamlit Secrets.")
+    else:
+        st.error("Assistant storage could not start.")
+        st.write(str(exc))
+        st.markdown("Check PA_STORE_BACKEND, SUPABASE_URL, SUPABASE_ANON_KEY, and the signed-in session.")
     st.stop()
 
 assistant: Assistant = st.session_state.assistant
 store = assistant.store
-_auth_uid = _session_user_id()
-if _auth_uid and (assistant.permissions is None or assistant.user_id != _auth_uid):
+if assistant.permissions is None:
     assistant.permissions = PermissionManager(store)
-    assistant.user_id = _auth_uid
+assistant.user_id = _auth_uid
 
 
 def _sensitive(action, fn, resource=None):
@@ -383,8 +394,12 @@ with st.sidebar:
     st.markdown("🤖 **AI** · 🎙️ **Voice** · ⚙️ **Settings**")
     st.caption("Your memories, backup and account live in Settings.")
     if st.button("Sign out", use_container_width=True):
+        _old_assistant = st.session_state.pop("assistant", None)
+        if _old_assistant is not None:
+            _old_assistant.store.close()
         for _k in ("user", "admin_ok", "view_as_customer"):
             st.session_state.pop(_k, None)
+        st.session_state.pop("assistant_user_id", None)
         st.session_state.show_auth = False
         st.rerun()
 
@@ -595,7 +610,10 @@ with backup_tab:
     st.markdown("### 👤 Profile & Account")
     st.caption("Profile, credentials/account, backup, export and import live here.")
     st.markdown("### 🛡️ Backup")
-    if st.button("Back up database"):
+    if assistant.config.store_backend == "supabase":
+        st.caption("This creates a private JSON export for your account. Database-level snapshots are managed in Supabase.")
+    _backup_label = "Create account export" if assistant.config.store_backend == "supabase" else "Back up database"
+    if st.button(_backup_label):
         _bp=_sensitive("account.backup", lambda: store.backup_db('data/backups'))
         if _bp: st.success(f"Backup written: {_bp}")
     _export=_sensitive("account.export", lambda: json.dumps(store.export_dict(), indent=2))
