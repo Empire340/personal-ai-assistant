@@ -22,6 +22,7 @@ Feature flag: PA_IMAGE_ENABLED must be "1" or generate_image() refuses
 from __future__ import annotations
 
 import base64
+import io
 import hashlib
 import json
 import os
@@ -41,12 +42,16 @@ from dataclasses import dataclass, field
 #                or @cf/black-forest-labs/flux-2-klein-4b (quality, ~96/day)
 # PA_IMAGE_PER_USER_DAY=5             owner quota per user per UTC day
 # PA_IMAGE_GLOBAL_DAY=90              owner cap under the free allowance
+# PA_IMAGE_EDIT_MODEL=@cf/black-forest-labs/flux-2-klein-4b (editing)
 # PA_IMAGE_OWNER_RULES_JSON={}        e.g. {"blocked_terms":[...],
 #                                          "style_prefix":"...", "max_prompt_chars":500}
 
 DEFAULT_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 SIZES = {"square": (1024, 1024), "portrait": (832, 1216),
          "landscape": (1216, 832)}
+EDIT_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+MAX_UPLOAD_PIXELS = 40_000_000
 
 
 class ImageError(Exception):
@@ -245,6 +250,136 @@ def _pollinations(prompt: str, size: tuple, http=_http) -> bytes:
         raise ImageError(502, "Slow free mode could not make that image. "
                               "Try again in a minute.")
     return data
+
+
+
+def _prepare_reference(image: bytes) -> tuple[bytes, tuple[int, int]]:
+    """Validate + shrink an upload to Cloudflare's <512x512 reference
+    limit. Returns (jpeg_bytes, output_size preserving aspect, max 1024)."""
+    if not image:
+        raise ImageError(422, "Choose a photo first.")
+    if len(image) > MAX_UPLOAD_BYTES:
+        raise ImageError(413, "That photo is too large (8 MB max).")
+    kinds = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"))
+    if not (image.startswith(kinds[0][0]) or image.startswith(kinds[1][0])
+            or (image[:4] == b"RIFF" and image[8:12] == b"WEBP")):
+        raise ImageError(422, "Upload a JPG, PNG, or WebP photo.")
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        raise ImageError(503, "Photo editing is not configured yet "
+                              "(image library missing on the host).")
+    try:
+        with Image.open(io.BytesIO(image)) as opened:
+            if opened.width * opened.height > MAX_UPLOAD_PIXELS:
+                raise ImageError(413, "That photo is too large "
+                                      "(40 megapixels max).")
+            if min(opened.width, opened.height) < 64:
+                raise ImageError(422, "That photo is too small.")
+            img = ImageOps.exif_transpose(opened).convert("RGB")
+    except ImageError:
+        raise
+    except Exception:
+        raise ImageError(422, "That file could not be read as a photo.")
+    scale = min(1024 / img.width, 1024 / img.height)
+    out = (max(256, round(img.width * scale / 16) * 16),
+           max(256, round(img.height * scale / 16) * 16))
+    img.thumbnail((511, 511))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=90)
+    return buf.getvalue(), out
+
+
+def _cloudflare_edit(prompt: str, reference: bytes, size: tuple,
+                     http=_http) -> bytes:
+    account = _env("CLOUDFLARE_ACCOUNT_ID", "CF_ACCOUNT_ID")
+    token = _env("CLOUDFLARE_API_TOKEN", "CF_API_TOKEN",
+                 "WORKERS_AI_TOKEN")
+    if not account or not token:
+        raise ImageError(503, "Image editing is not configured yet "
+                              "(missing Cloudflare account ID or API token).")
+    model = _env("PA_IMAGE_EDIT_MODEL") or EDIT_MODEL
+    if not model.startswith("@"):
+        model = "@cf/" + model.lstrip("/")
+    url = (f"https://api.cloudflare.com/client/v4/accounts/{account}"
+           f"/ai/run/{model}")
+    # FLUX.2 Klein takes multipart form data; reference = input_image_0.
+    boundary = "----musk-ai-" + hashlib.sha256(reference).hexdigest()[:24]
+    parts = []
+    for name, value in (("prompt", prompt), ("width", str(size[0])),
+                        ("height", str(size[1]))):
+        parts.append(f"--{boundary}\r\nContent-Disposition: form-data; "
+                     f'name="{name}"\r\n\r\n{value}\r\n'.encode())
+    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; "
+                 'name="input_image_0"; filename="photo.jpg"\r\n'
+                 "Content-Type: image/jpeg\r\n\r\n".encode()
+                 + reference + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    status, ctype, data = http("POST", url, {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": f"multipart/form-data; boundary={boundary}"},
+        b"".join(parts), timeout=120)
+    if status != 200:
+        raise ImageError(502, "Cloudflare Workers AI could not edit that "
+                              f"photo ({_safe_provider_detail(status, data)}).")
+    if "application/json" in ctype or data.lstrip().startswith(b"{"):
+        try:
+            parsed = json.loads(data)
+            if parsed.get("success") is False:
+                raise ImageError(502, "Cloudflare Workers AI could not edit "
+                                      f"that photo ({_safe_provider_detail(status, data)}).")
+            result = parsed.get("result") or {}
+            encoded = result.get("image") if isinstance(result, dict) else None
+            if not encoded:
+                raise KeyError("image")
+            return base64.b64decode(encoded)
+        except ImageError:
+            raise
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise ImageError(502, "Cloudflare Workers AI returned an "
+                                  "unexpected response "
+                                  f"({_safe_provider_detail(status, data)}).")
+    return data
+
+
+def edit_image_background(user_id: str, background: str, image: bytes,
+                          http=_http) -> dict:
+    """Change only the background of an uploaded photo.
+
+    FLUX.2 Klein 4B reference editing on the same free Workers AI
+    allowance. No text-to-image fallback: Pollinations cannot edit an
+    upload, so failure is reported honestly. Uploads are not cached.
+    """
+    if os.environ.get("PA_IMAGE_ENABLED", "") != "1":
+        raise ImageError(503, "Image Studio is coming soon.")
+    rules = OwnerRules.from_env()
+    wanted = rules.check(background)
+    reference, size = _prepare_reference(image)
+    prompt = ("Edit image 0: keep every person, vehicle, object, face, "
+              "clothing, pose, and foreground subject exactly the same, "
+              "in the same position and scale. Change only the "
+              f"background to: {wanted}. Photorealistic, natural light "
+              "matching the subjects, seamless edges, no new people, "
+              "no text, no watermark.")
+    _quota.take(user_id, rules)
+    try:
+        edited = _cloudflare_edit(prompt, reference, size, http)
+    except BaseException:
+        _quota.refund(user_id)
+        raise
+    if not edited:
+        _quota.refund(user_id)
+        raise ImageError(502, "The image provider returned no image. "
+                              "Try again.")
+    content_type = ("image/png" if edited[:8] == b"\x89PNG\r\n\x1a\n"
+                    else "image/jpeg" if edited[:2] == b"\xff\xd8"
+                    else "image/webp" if edited[:4] == b"RIFF"
+                    else "image/png")
+    return {"image_base64": base64.b64encode(edited).decode(),
+            "content_type": content_type, "provider": "cloudflare",
+            "model": _env("PA_IMAGE_EDIT_MODEL") or EDIT_MODEL,
+            "size": f"{size[0]}x{size[1]}", "cached": False,
+            "primary_diagnostic": ""}
 
 
 def generate_image(user_id: str, prompt: str, size: str = "square",
