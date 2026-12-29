@@ -1521,3 +1521,16 @@ body{background:#fff!important;color:#191919!important}
 .settings-bar-list{display:grid;max-height:42vh;overflow:auto;padding:6px 0}.settings-bar-list a{display:flex;gap:10px;align-items:center;min-height:40px;padding:8px 12px;border-radius:8px;color:#333!important;font-size:13px;text-decoration:none}.settings-bar-list a:hover{background:#eee!important}
 .muse-side-search-top{border-bottom:1px solid #eee}.muse-side-search-top button{width:42px;border:0;border-radius:10px;background:#eee;cursor:pointer}
 .muse-settings-bar{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:10px;border-top:1px solid #e8e8e8;background:#fafafa}.muse-settings-bar a{padding:10px;border-radius:8px;color:#222;text-decoration:none;font-size:13px}.muse-settings-bar a:hover{background:#eee}
+
+/* Voice Studio Tags dropdown: tap Tags, grouped Fish tags expand. */
+.tags-toggle{display:inline-flex;align-items:center;gap:7px;min-height:44px}
+.tags-toggle small{color:#888;font-size:11px}
+.tags-chevron{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#f0f0f0;color:#333;font-size:14px;line-height:1;transition:transform .18s ease}
+.tags-chevron.open{transform:rotate(180deg);background:#333;color:#fff}
+.tags-dropdown{margin:0 0 6px;padding:14px;border:1px solid #e5e5e5;border-radius:12px;background:#fff}
+.tags-dropdown-note{margin:0 0 12px;color:#777;font-size:12px;line-height:1.5}
+.tags-group{margin-top:12px}
+.tags-group:first-of-type{margin-top:0}
+.tags-group>div{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tags-dropdown .tags-group button{min-height:40px;padding:8px 12px;border-radius:99px;font-size:12px}
+@media(max-width:640px){.studio-actions{flex-wrap:wrap}.tags-dropdown{padding:12px}}
