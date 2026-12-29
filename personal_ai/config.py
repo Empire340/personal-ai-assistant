@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ class Config:
     provider: str = "mock"
     model: str | None = None
     api_key_env: str = "OPENAI_API_KEY"
+    store_backend: str = "sqlite"
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -28,7 +30,20 @@ class Config:
             provider=provider,
             model=model,
             api_key_env="OPENROUTER_API_KEY" if provider == "openrouter" else "OPENAI_API_KEY",
+            store_backend=(os.environ.get("PA_STORE_BACKEND") or "sqlite").strip().lower(),
         )
 
     def api_key(self) -> str | None:
         return os.environ.get(self.api_key_env) or None
+
+    def db_path_for_user(self, user_id: str) -> Path:
+        """Return a stable, private SQLite file path for one trusted identity.
+
+        The user's raw identity is never used as a filesystem path. The
+        original ``db_path`` remains available to the CLI and existing
+        single-owner workflows; the web app uses this method after auth.
+        """
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise ValueError("A trusted user_id is required for user storage")
+        digest = hashlib.sha256(user_id.strip().encode("utf-8")).hexdigest()
+        return self.db_path.parent / f"{self.db_path.name}.users" / f"{digest}.db"

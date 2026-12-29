@@ -1,5 +1,6 @@
 """Supabase auth via REST. Keys from env/Secrets only."""
 import os, json, urllib.request
+from uuid import UUID
 def _cfg(): return os.environ.get("SUPABASE_URL","").rstrip("/"), os.environ.get("SUPABASE_ANON_KEY","")
 def configured(): u,k=_cfg(); return bool(u and k)
 def _post(path,payload):
@@ -7,18 +8,66 @@ def _post(path,payload):
     with urllib.request.urlopen(req,timeout=30) as r: return json.loads(r.read() or b"{}")
 def sign_up(email,password): return _post("/auth/v1/signup",{"email":email,"password":password})
 def sign_in(email,password): return _post("/auth/v1/token?grant_type=password",{"email":email,"password":password})
+
+def refresh_session(session):
+    """Refresh a mutable in-memory Supabase session after an expired JWT."""
+    refresh_token = session.get("refresh_token") if isinstance(session, dict) else None
+    if not refresh_token:
+        return False
+    try:
+        result = _post("/auth/v1/token?grant_type=refresh_token",
+                       {"refresh_token": refresh_token})
+    except Exception:
+        return False
+    if not isinstance(result, dict) or not result.get("access_token"):
+        return False
+    returned_user = result.get("user") if isinstance(result.get("user"), dict) else {}
+    returned_id = returned_user.get("id")
+    if returned_id and str(returned_id).lower() != str(session.get("id", "")).lower():
+        return False
+    session["token"] = result["access_token"]
+    if result.get("refresh_token"):
+        session["refresh_token"] = result["refresh_token"]
+    if result.get("expires_at"):
+        session["expires_at"] = result["expires_at"]
+    return True
+
 def is_admin(email): return bool(email) and email.lower()==os.environ.get("ADMIN_EMAIL","").lower()
 
-def user_id_from_response(res, email=""):
-    """Authenticated user id from a Supabase auth response (server-side only).
+def user_id_from_response(res):
+    """Return only the stable id Supabase issued for an authenticated user.
 
-    Never take user_id from client input. Falls back to a namespaced email
-    identity only when Supabase returns no user object (e.g. sign-up pending
-    email confirmation), so permission rows stay isolated per account.
+    An email typed into the sign-in form is not an authenticated identity.
+    In particular, a sign-up response waiting for email confirmation must
+    not be allowed to create an application session.
     """
     if isinstance(res, dict):
         user = res.get("user") if isinstance(res.get("user"), dict) else {}
         uid = user.get("id") or res.get("id")
         if uid:
-            return str(uid)
-    return "email:" + email.strip().lower() if email and email.strip() else ""
+            try:
+                return str(UUID(str(uid)))
+            except (ValueError, TypeError, AttributeError):
+                return ""
+    return ""
+
+def authenticated_user_id(user, *, admin_ok=False):
+    """Accept only an active Supabase session or the separately verified admin.
+
+    Legacy ``local:email`` session ids are deliberately rejected because they
+    were derived from unverified form input by an older fail-open login path.
+    """
+    if not isinstance(user, dict):
+        return ""
+    uid = user.get("id")
+    if not isinstance(uid, str) or not uid.strip():
+        return ""
+    uid = uid.strip()
+    if uid.startswith("admin:"):
+        return uid if admin_ok else ""
+    if not user.get("token"):
+        return ""
+    try:
+        return str(UUID(uid))
+    except (ValueError, TypeError, AttributeError):
+        return ""

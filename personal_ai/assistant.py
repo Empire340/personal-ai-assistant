@@ -8,11 +8,13 @@ this module. Features of that kind are added only if the owner asks for them.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .config import Config
 from .providers import get_provider
+from .permissions import PermissionManager
 from .store import Memory, Store
+from .supabase_store import SupabaseStore
 
 _SUBJECT_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bmy name is (.+)", re.I), "name"),
@@ -84,9 +86,26 @@ class Assistant:
             self.user_id, action, fn, approval_id=approval_id, resource=resource)
 
     @classmethod
-    def from_env(cls) -> "Assistant":
+    def from_env(cls, user_id: str | None = None, session: dict | None = None) -> "Assistant":
         config = Config.from_env()
-        return cls(Store(config.db_path), config=config)
+        if user_id and user_id.startswith("admin:") and config.store_backend == "supabase":
+            # The separate verified admin login is not a Supabase Auth session.
+            config = replace(config, store_backend="sqlite")
+        if (user_id and config.store_backend == "supabase"
+                and not user_id.startswith("admin:")):
+            store = SupabaseStore(session or {})
+            # PermissionManager still uses SQLite. Give each authenticated user
+            # a separate local policy database until that subsystem has its own
+            # Supabase tables and RLS migration.
+            permission_db = config.db_path_for_user(f"permissions:{user_id}")
+            permissions = PermissionManager(permission_db)
+            return cls(store, config=config, permissions=permissions, user_id=user_id)
+        if config.store_backend not in ("sqlite", "supabase"):
+            raise ValueError("PA_STORE_BACKEND must be sqlite or supabase")
+        # Browser sessions use a private SQLite file by default. The CLI keeps
+        # its owner-only shared path for backward compatibility.
+        db_path = config.db_path_for_user(user_id) if user_id else config.db_path
+        return cls(Store(db_path), config=config, user_id=user_id or "owner")
 
     def learn(self, text: str, *, kind: str = "fact", source: str = "owner") -> LearnResult:
         text = text.strip()
