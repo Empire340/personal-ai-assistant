@@ -252,6 +252,8 @@ async function streamChatOnce(message: string, token: string, options: StreamCha
     let sawDone = false;
 
     const handleFrame = (frame: string) => {
+      const eventName = frame.match(/^event:\s*(\S+)/m)?.[1];
+      if (eventName === "ready") return; // first byte flushed; model thinking
       for (const line of frame.split(/\r?\n/)) {
         if (!line.startsWith("data:")) continue; // comments, event:, id:, retry:
         const payload = line.slice(5).trim();
@@ -270,7 +272,7 @@ async function streamChatOnce(message: string, token: string, options: StreamCha
           accumulated += delta;
           onDelta?.(delta, accumulated);
         }
-        if (event.done) {
+        if (event.done || eventName === "done") {
           sawDone = true;
           if (typeof event.reply === "string") finalReply = event.reply;
           if (typeof event.provider === "string") provider = event.provider;
