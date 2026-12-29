@@ -445,3 +445,96 @@
 @media(min-width:1025px){.page{padding-left:40px;padding-right:40px}}
 @media(min-width:641px) and (max-width:1024px){.page{padding-left:28px;padding-right:28px}.introName{width:min(420px,70vw)}}
 @media(max-width:640px){.page{padding-left:16px;padding-right:16px}.introName{width:min(320px,86vw)}}
+
+/* iPad layout fix (video 2026-12-29): review steps text was trapped in the
+   38px counter column; hero phone overflowed its column; opaque logo box;
+   double page padding inset the sticky nav/strip. */
+.page{padding-left:0;padding-right:0}
+.lockup{display:inline-flex;align-items:center;gap:10px;line-height:0}
+.lockupOrb,.lockupName{width:auto!important;max-width:none;object-fit:contain;background:transparent}
+.logo .lockupOrb{height:56px}.logo .lockupName{height:36px}
+.footerLogo .lockupOrb{height:52px}.footerLogo .lockupName{height:33px}
+.finalLogo .lockup{gap:16px}.finalLogo .lockupOrb{height:110px}.finalLogo .lockupName{height:70px}
+.reviewSteps li{display:block;position:relative;padding-left:52px;min-height:38px}
+.reviewSteps li::before{position:absolute;left:0;top:0}
+.reviewCard{min-width:0;overflow-wrap:break-word}
+.heroVisual{max-width:100%}
+.heroVisual .phone{max-width:100%}
+@media(min-width:641px) and (max-width:1024px){
+  .nav{gap:18px;padding:12px 24px}
+  .logo .lockupOrb{height:48px}.logo .lockupName{height:31px}
+  .nav nav{gap:14px}
+  .hero{grid-template-columns:minmax(0,1fr) minmax(0,330px);gap:28px;padding:48px 32px 72px}
+  .page h1{font-size:clamp(40px,5.6vw,52px)}
+  .heroVisual .phone{width:min(318px,100%)}
+  .chipA{left:0}.chipB{right:0}.chipC{left:0}
+  .review,.feature,.audiences,.how{padding-left:32px;padding-right:32px}
+  .reviewGrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+  .reviewCard{padding:26px 24px}
+  .steps li{padding:22px 18px}
+  .feature{gap:36px}
+}
+@media(max-width:860px) and (min-width:641px){
+  .nav nav{display:none}
+  .navCta{margin-left:auto}
+  .hero{grid-template-columns:minmax(0,1fr) minmax(0,300px);padding-left:24px;padding-right:24px}
+  .reviewGrid{grid-template-columns:minmax(0,1fr)}
+  .reviewVisual{order:3}
+  .audiences{grid-template-columns:minmax(0,1fr)}
+  .steps{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+  .logo .lockupOrb{height:44px}.logo .lockupName{height:28px}
+  .finalLogo .lockupOrb{height:72px}.finalLogo .lockupName{height:44px}
+  .reviewSteps li{padding-left:48px}
+}
+
+/* Plain workspace preview (2026-12-29): no black/red, white/gray only,
+   tap-dropdown menu, readable single-column review on iPad. */
+.page{--red:#333;--red-dark:#333;--ink:#191919;--muted:#555;--line:#e8e8e8;--soft:#f7f7f7;background:#fff!important;color:#191919!important}
+.page em{color:#191919!important}
+.nav{background:#fff!important;backdrop-filter:none!important;border-bottom:1px solid #eee!important;box-shadow:none!important}
+.logo img{width:clamp(150px,22vw,220px)!important}
+.navCta,.cta,.ctaBig,.copyPill{background:#333!important;color:#fff!important;box-shadow:none!important}
+.ctaGhost{border-color:#ccc!important;color:#191919!important}
+.eyebrow,.featureTag,.miniLabel{color:#777!important}
+.eyebrow i,.liveDot{background:#999!important;box-shadow:none!important}
+.heroOrb,.glassOrbA,.glassOrbB,.glassGrid,.phoneReflection,.screenGlass{display:none!important}
+.heroChips li{background:#fff!important;border:1px solid #e5e5e5!important;box-shadow:none!important;backdrop-filter:none!important}
+.phone{background:#e9e9e9!important;box-shadow:0 20px 50px rgba(0,0,0,.10)!important;transform:none!important}
+.dynamicIsland{background:#ddd!important;box-shadow:none!important}
+.islandLens,.islandDot{background:#bbb!important;box-shadow:none!important}
+.phoneScreen{background:#fff!important}
+.phoneVoice{border-color:#e5e5e5!important}
+.bubbleUser{background:#f0f0f0!important;color:#191919!important}
+.bubbleAi{background:#fff!important;border-color:#eee!important;color:#191919!important}
+.waveCard,.replyCard{background:#fff!important;color:#191919!important;border:1px solid #eee!important}
+.replyCard small{color:#888!important}
+.playBtn,.micBtn{background:#333!important;box-shadow:none!important;color:#fff!important}
+.wave i,.bigWave i{background:#999!important}
+.phoneFoot{border-color:#eee!important;color:#888!important}
+.strip{background:#f7f7f7!important;color:#333!important;box-shadow:none!important;border-block:1px solid #eee}
+.strip::after{display:none!important}
+.featureCopy li::before{background:#f0f0f0!important;color:#333!important}
+.miniCard,.reviewCard,.audienceCard,.steps li{background:#fff!important;border:1px solid #eee!important;border-radius:16px!important;box-shadow:none!important;backdrop-filter:none!important}
+.miniCard::before,.reviewCard::before,.audienceCard::before,.steps li::before{display:none!important}
+.miniCard:hover,.reviewCard:hover,.audienceCard:hover,.steps li:hover{transform:none!important;box-shadow:none!important}
+.appRow span{background:#fff!important;border-color:#e5e5e5!important;color:#333!important}
+.appRow span:first-child{background:#f0f0f0!important;color:#191919!important;border-color:#ddd!important}
+.historyRow{border-color:#eee!important}
+.reviewSteps li::before{background:#333!important}
+.steps li{border-top:1px solid #eee!important}
+.steps b{color:#999!important}
+.finalCta{background:#fff!important;border-top:1px solid #eee!important;backdrop-filter:none!important}
+.finalLogo img,.footerLogo img{width:clamp(170px,26vw,260px)!important}
+.footer nav a:hover,.nav nav a:hover{color:#191919!important}
+@media(max-width:1100px){
+ .reviewGrid{grid-template-columns:minmax(0,680px)!important;justify-content:center}
+ .reviewVisual{order:0!important}
+ .hero{grid-template-columns:minmax(0,1fr)!important}
+ .heroVisual{justify-content:center}
+ .feature{grid-template-columns:minmax(0,1fr)!important}
+ .featureFlip .featureCopy{order:1}.featureFlip .featureVisual{order:2}
+ .audiences{grid-template-columns:minmax(0,1fr)!important}
+ .steps{grid-template-columns:minmax(0,1fr)!important}
+}

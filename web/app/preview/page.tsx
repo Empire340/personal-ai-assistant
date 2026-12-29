@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import styles from "./preview.module.css";
+import HomeNavMenu from "@/components/HomeNavMenu";
 
 export const metadata: Metadata = {
   title: "Preview — Your Personal AI. Your Way.",
@@ -40,16 +41,19 @@ const features = [
 ];
 
 const steps = [
-  ["Pick your voice", "Choose a voice, search for one, or clone your own — then close the dropdown and start."],
+  ["Pick your voice", "Choose, search, or clone a voice in Settings — then start."],
   ["Talk or type", "Live voice chat, a voice note, or a pasted message. One place for all of it."],
   ["Preview, then send", "Listen first. Approve it. Send it in the exact format your app expects."],
 ];
 
 function Logo({ className }: { className?: string }) {
   return (
-    <a href="/" className={className} aria-label="Home">
-      {/* Permanent logo image only — it already contains the name. */}
-      <img src="/musk-ai-logo.webp" alt="Musk AI" width={640} height={320} decoding="async" fetchPriority="high" />
+    <a href="/" className={className} aria-label="Musk AI home">
+      {/* Transparent orb (logo) + transparent name — no white box. */}
+      <span className={styles.lockup}>
+        <img className={styles.lockupOrb} src="/musk-ai-orb.webp" alt="" width={547} height={485} decoding="async" fetchPriority="high" />
+        <img className={styles.lockupName} src="/musk-ai-name.webp" alt="Musk AI" width={1305} height={255} decoding="async" />
+      </span>
     </a>
   );
 }
@@ -70,7 +74,7 @@ function PhoneMockup() {
         <div className={styles.phoneHead}>
           <span className={styles.liveDot} aria-hidden="true" />
           <b>Live voice</b>
-          <span className={styles.phoneVoice}>Aria ▾</span>
+          <span className={styles.phoneVoice}>🎙 Voice</span>
         </div>
         <div className={styles.bubbleUser}>Help me reply to this — warm, but short.</div>
         <div className={styles.bubbleAi}>
@@ -107,26 +111,9 @@ export default function PreviewLanding() {
     <main id="main-content" tabIndex={-1} className={styles.page}>
       <header className={styles.nav}>
         <Logo className={styles.logo} />
-        <nav aria-label="Preview sections">
-          <a href="#voice">Voice</a>
-          <a href="#studio">Studio</a>
-          <a href="#reply">Reply</a>
-          <a href="#memory">Memory</a>
-        </nav>
-        <a className={styles.navCta} href="/sign-in">Sign in ↗</a>
+        <HomeNavMenu items={[["#voice", "Voice"], ["#studio", "Studio"], ["#reply", "Reply"], ["#memory", "Memory"], ["/sign-in", "Sign in ↗"]]} />
       </header>
 
-      <section className={styles.logoIntro} aria-label="Logo introduction">
-        <div className={styles.logoIntroGlass}>
-          {/* Logo = red orb only. It pops out first; the name follows beside it. */}
-          <div className={styles.introLockup}>
-            <img className={styles.introOrb} src="/musk-ai-orb.webp" alt="" width={547} height={485} decoding="async" fetchPriority="high" />
-            <img className={styles.introName} src="/musk-ai-name.webp" alt="Musk AI" width={1305} height={255} decoding="async" />
-          </div>
-          <p>YOUR PERSONAL AI. YOUR WAY.</p>
-          <a href="#preview-hero">Enter preview ↓</a>
-        </div>
-      </section>
 
       <section className={styles.hero} aria-labelledby="preview-hero">
         <div className={styles.heroOrb} aria-hidden="true" /><div className={styles.glassOrbA} aria-hidden="true" /><div className={styles.glassOrbB} aria-hidden="true" /><div className={styles.glassGrid} aria-hidden="true" />
@@ -151,9 +138,6 @@ export default function PreviewLanding() {
         </div>
         <div className={styles.heroVisual}>
           <PhoneMockup />
-          <span className={`${styles.floatChip} ${styles.chipA}`}>🎙 Listening…</span>
-          <span className={`${styles.floatChip} ${styles.chipB}`}>▶ Preview first</span>
-          <span className={`${styles.floatChip} ${styles.chipC}`}>◷ History saved</span>
         </div>
       </section>
 
@@ -182,7 +166,7 @@ export default function PreviewLanding() {
             <p className={styles.featureTag}>AI CHAT MODEL</p>
             <h3>Talk to it like a person.</h3>
             <ol className={styles.reviewSteps}>
-              <li><b>Open AI.</b> Pick your voice from the dropdown — History sits right beside it.</li>
+              <li><b>Open AI.</b> Voices live in Settings — History dropdown sits under 🤖 AI.</li>
               <li><b>Talk or type.</b> Live voice listens continuously, or type and the keyboard is ready.</li>
               <li><b>Hear the answer.</b> Replies play out loud automatically. Interrupt anytime.</li>
               <li><b>Come back anytime.</b> Every conversation is saved until you delete it.</li>
@@ -283,7 +267,7 @@ export default function PreviewLanding() {
           </p>
           <a className={styles.cta} href="/sign-in">Start free ↗</a>
         </article>
-        <article className={`${styles.audienceCard} ${styles.audienceDark}`}>
+        <article className={styles.audienceCard}>
           <p className={styles.featureTag}>FOR BUSINESS</p>
           <h3>Every reply,<br />on brand and on time.</h3>
           <p>
