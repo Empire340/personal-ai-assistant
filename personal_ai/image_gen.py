@@ -25,6 +25,8 @@ import base64
 import hashlib
 import json
 import os
+import re
+import sys
 import threading
 import time
 import urllib.parse
@@ -156,28 +158,79 @@ def _http(method, url, headers=None, body=None, timeout=60):
                               "Try again.")
 
 
+def _env(*names: str) -> str:
+    for name in names:
+        value = os.environ.get(name, "").strip().strip("\"'")
+        if value:
+            return value
+    return ""
+
+
+def _safe_provider_detail(status: int, data: bytes) -> str:
+    """Cloudflare status/code/message only — never token/account/prompt."""
+    detail = f"Cloudflare HTTP {status}"
+    try:
+        parsed = json.loads(data)
+        errors = parsed.get("errors") or []
+        if errors and isinstance(errors[0], dict):
+            code = errors[0].get("code")
+            message = str(errors[0].get("message", "")).strip()
+            # Provider messages can echo request fields; keep a short,
+            # single-line diagnostic and strip credential-looking values.
+            message = re.sub(r"(?i)(bearer\s+|token[=:]\s*)\S+", r"\1[redacted]",
+                             " ".join(message.split()))[:180]
+            if code is not None:
+                detail += f", code {code}"
+            if message:
+                detail += f": {message}"
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return detail
+
+
 def _cloudflare(prompt: str, size: tuple, http=_http) -> bytes:
-    account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
-    token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    account = _env("CLOUDFLARE_ACCOUNT_ID", "CF_ACCOUNT_ID")
+    token = _env("CLOUDFLARE_API_TOKEN", "CF_API_TOKEN",
+                 "WORKERS_AI_TOKEN")
     if not account or not token:
-        raise ImageError(503, "Image generation is not configured yet.")
-    model = os.environ.get("PA_IMAGE_MODEL", DEFAULT_MODEL).strip()
+        raise ImageError(503, "Image generation is not configured yet "
+                              "(missing Cloudflare account ID or API token).")
+    model = _env("PA_IMAGE_MODEL") or DEFAULT_MODEL
+    if not model.startswith("@"):
+        model = "@cf/" + model.lstrip("/")
     url = (f"https://api.cloudflare.com/client/v4/accounts/{account}"
            f"/ai/run/{model}")
-    payload = json.dumps({"prompt": prompt, "width": size[0],
-                          "height": size[1]}).encode()
+    # Current official FLUX.1 Schnell schema accepts prompt/steps (seed in
+    # examples), not width/height. Sending dimensions made the primary
+    # reject the request and silently fall back. FLUX.2 accepts dimensions.
+    if model.endswith("flux-1-schnell"):
+        body = {"prompt": prompt, "steps": 4}
+    else:
+        body = {"prompt": prompt, "width": size[0], "height": size[1]}
+    payload = json.dumps(body).encode()
     status, ctype, data = http("POST", url, {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json"}, payload)
     if status != 200:
-        raise ImageError(502, "The image provider could not make that "
-                              "image. Try again.")
-    if "application/json" in ctype:  # FLUX Schnell: {result:{image:b64}}
+        raise ImageError(502, "Cloudflare Workers AI could not make that "
+                              f"image ({_safe_provider_detail(status, data)}).")
+    if "application/json" in ctype or data.lstrip().startswith(b"{"):
         try:
-            return base64.b64decode(json.loads(data)["result"]["image"])
-        except (ValueError, KeyError, TypeError):
-            raise ImageError(502, "The image provider returned an "
-                                  "unexpected response.")
+            parsed = json.loads(data)
+            if parsed.get("success") is False:
+                raise ImageError(502, "Cloudflare Workers AI could not make "
+                                      f"that image ({_safe_provider_detail(status, data)}).")
+            result = parsed.get("result") or {}
+            encoded = result.get("image") if isinstance(result, dict) else None
+            if not encoded:
+                raise KeyError("image")
+            return base64.b64decode(encoded)
+        except ImageError:
+            raise
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise ImageError(502, "Cloudflare Workers AI returned an "
+                                  "unexpected response "
+                                  f"({_safe_provider_detail(status, data)}).")
     return data  # binary image models
 
 
@@ -214,6 +267,7 @@ def generate_image(user_id: str, prompt: str, size: str = "square",
         if key in _cache:
             return {**_cache[key], "cached": True}
     _quota.take(user_id, rules)
+    primary_diagnostic = ""
     try:
         try:
             image, provider = _cloudflare(final_prompt, SIZES[size],
@@ -221,8 +275,16 @@ def generate_image(user_id: str, prompt: str, size: str = "square",
         except ImageError as exc:
             if exc.status == 503:
                 raise  # not configured: don't silently fall back in prod
-            image, provider = _pollinations(final_prompt, SIZES[size],
-                                            http), "pollinations-slow-free"
+            primary_diagnostic = exc.detail
+            print(f"image primary fallback: {primary_diagnostic}",
+                  file=sys.stderr)
+            try:
+                image, provider = _pollinations(final_prompt, SIZES[size],
+                                                http), "pollinations-slow-free"
+            except ImageError as fallback_exc:
+                raise ImageError(fallback_exc.status,
+                                 f"{fallback_exc.detail} Primary: "
+                                 f"{primary_diagnostic}") from fallback_exc
     except BaseException:
         _quota.refund(user_id)
         raise
@@ -236,7 +298,8 @@ def generate_image(user_id: str, prompt: str, size: str = "square",
                     else "image/png")
     result = {"image_base64": base64.b64encode(image).decode(),
               "content_type": content_type, "provider": provider,
-              "size": size, "cached": False}
+              "size": size, "cached": False,
+              "primary_diagnostic": primary_diagnostic}
     with _cache_lock:
         _cache[key] = result
         while len(_cache) > _CACHE_MAX:
