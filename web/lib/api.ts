@@ -1,7 +1,7 @@
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 
 export type User = { id: string; email: string };
-export type Session = { access_token: string; refresh_token: string; user: User };
+export type Session = { access_token: string; refresh_token: string; expires_at?: number; expires_in?: number; user: User };
 export type Message = { role: string; content: string; created_at?: string };
 export type Memory = { id: string; text: string; kind: string; status: string; created_at?: string };
 export type ChatResult = {
@@ -31,6 +31,44 @@ export function isAbortError(error: unknown): boolean {
     ? error.code === "aborted"
     : error instanceof DOMException && error.name === "AbortError";
 }
+
+
+/* --- Supabase session: access + refresh token, auto-refresh --- */
+export function storeSession(session: Session) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem("pa_token", session.access_token);
+  if (session.refresh_token) localStorage.setItem("pa_refresh_token", session.refresh_token);
+  const exp = session.expires_at || (session.expires_in ? Math.floor(Date.now()/1000)+session.expires_in : tokenExpiry(session.access_token));
+  if (exp) localStorage.setItem("pa_expires_at", String(exp));
+  if (session.user?.email) localStorage.setItem("pa_email", session.user.email);
+}
+export function clearSession() { if (typeof window!=="undefined") ["pa_token","pa_refresh_token","pa_expires_at","pa_email"].forEach(k=>localStorage.removeItem(k)); }
+function tokenExpiry(token?: string|null): number|null {
+  try { const part=token?.split(".")[1]; if(!part) return null; const json=JSON.parse(atob(part.replace(/-/g,"+").replace(/_/g,"/"))); return typeof json.exp==="number"?json.exp:null; } catch { return null; }
+}
+let refreshPromise: Promise<string|null>|null=null;
+export async function refreshSession(): Promise<string|null> {
+  if (typeof window==="undefined") return null;
+  if (refreshPromise) return refreshPromise;
+  const rt=localStorage.getItem("pa_refresh_token"); if(!rt) return null;
+  refreshPromise=(async()=>{
+    try {
+      const r=await fetch(`${API_URL}/auth/refresh`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({refresh_token:rt}),cache:"no-store"});
+      if(!r.ok) return null;
+      const data=await r.json() as Session; if(!data.access_token) return null;
+      storeSession(data); return data.access_token;
+    } catch { return null; } finally { refreshPromise=null; }
+  })();
+  return refreshPromise;
+}
+/** Fresh token: refresh proactively within 60s of expiry. */
+export async function freshToken(token?: string|null): Promise<string|null> {
+  const current=token||savedToken(); if(!current) return refreshSession();
+  const exp=Number(localStorage.getItem("pa_expires_at"))||tokenExpiry(current);
+  if(exp && exp*1000-Date.now()<60_000) return (await refreshSession())||current;
+  return current;
+}
+function redirectSignIn(){ if(typeof window!=="undefined" && !location.pathname.startsWith("/sign-in")) location.assign("/sign-in"); }
 
 const NETWORK_MESSAGE = "Could not reach the Personal AI service. Check the API URL and try again.";
 
@@ -83,7 +121,7 @@ async function readJson(response: Response): Promise<unknown> {
   try { return JSON.parse(text); } catch { return {}; }
 }
 
-export async function api<T>(path: string, options: ApiOptions = {}, token?: string): Promise<T> {
+async function apiOnce<T>(path: string, options: ApiOptions = {}, token?: string): Promise<T> {
   const { timeoutMs, signal, ...init } = options;
   const headers = new Headers(init.headers);
   if (init.body) headers.set("Content-Type", "application/json");
@@ -106,6 +144,21 @@ export async function api<T>(path: string, options: ApiOptions = {}, token?: str
     return data as T;
   } finally {
     limit.cleanup();
+  }
+}
+
+
+export async function api<T>(path: string, options: ApiOptions = {}, token?: string): Promise<T> {
+  const isAuth=path.startsWith("/auth/");
+  const useToken=token && !isAuth ? (await freshToken(token))||token : token;
+  try { return await apiOnce<T>(path,options,useToken); }
+  catch(e){
+    if(token && !isAuth && e instanceof ApiError && e.status===401){
+      const renewed=await refreshSession();
+      if(renewed) return apiOnce<T>(path,options,renewed); // retry once
+      clearSession(); redirectSignIn();
+    }
+    throw e;
   }
 }
 
@@ -143,7 +196,7 @@ const STREAM_RETRYABLE = new Set([502, 503, 504]);
  * before producing any text — never after deltas, so a turn is never sent
  * twice once the user can see it. User aborts never fall back.
  */
-export async function streamChat(message: string, token: string, options: StreamChatOptions = {}): Promise<ChatResult> {
+async function streamChatOnce(message: string, token: string, options: StreamChatOptions = {}): Promise<ChatResult> {
   const { onDelta, signal, timeoutMs = 30_000, idleTimeoutMs = 30_000 } = options;
   const fallback = async (): Promise<ChatResult> => {
     const result = await api<Omit<ChatResult, "streamed">>(
@@ -262,6 +315,19 @@ export async function streamChat(message: string, token: string, options: Stream
   }
 }
 
+
+export async function streamChat(message: string, token: string, options: StreamChatOptions = {}): Promise<ChatResult> {
+  const useToken=(await freshToken(token))||token;
+  try { return await streamChatOnce(message,useToken,options); }
+  catch(e){
+    if(e instanceof ApiError && e.status===401){
+      const renewed=await refreshSession();
+      if(renewed) return streamChatOnce(message,renewed,options);
+      clearSession(); redirectSignIn();
+    }
+    throw e;
+  }
+}
 export function savedToken(): string | null {
   return typeof window === "undefined" ? null : localStorage.getItem("pa_token");
 }

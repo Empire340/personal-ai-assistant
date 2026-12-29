@@ -1,4 +1,5 @@
 import { API_URL, api } from "@/lib/api";
+import { isEcho as isEchoText, normalizeSpeech, presetFallbackNote, shouldBargeIn, silenceDelayMs } from "@/lib/voiceLogic";
 
 export type VoiceOption = { id: string; name: string; gender: "Female" | "Male"; description: string; isDefault?: boolean };
 
@@ -170,7 +171,7 @@ export function voiceStatusNote(voiceId: string): string {
   const voice = voiceById(voiceId);
   if (referenceIdFor(voiceId)) return `${voice.name} uses the Fish reference ID saved in Settings.`;
   if (voice.isDefault) return `${voice.name} is the configured default voice.`;
-  return `${voice.name} needs a Fish reference ID — search or clone a voice below, or add an ID in Settings → Voice Chat voices. Until then, replies use the configured default voice.`;
+  return presetFallbackNote(voice.name);
 }
 
 /** GET /voices/search?q= — Fish public Voice Library via our API.
@@ -276,13 +277,7 @@ export function speechRecognitionSupported(): boolean {
   return speechRecognitionConstructor() !== null;
 }
 
-const SILENCE_AFTER_FINAL_MS = 1400;
-const SILENCE_AFTER_INTERIM_MS = 2600;
 const RESTART_DELAY_MS = 300;
-
-function normalizeSpeech(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-}
 
 export type LiveVoice = {
   live: boolean;
@@ -398,20 +393,17 @@ export function useLiveVoice(options: {
   function scheduleSilenceSend() {
     if (silenceTimer.current) window.clearTimeout(silenceTimer.current);
     if (modeRef.current !== "live") return;
-    const hasFinal = Boolean(pendingFinalRef.current.trim());
-    const hasInterim = Boolean(interimRef.current.trim());
-    if (!hasFinal && !hasInterim) return;
+    const delay = silenceDelayMs(
+      Boolean(pendingFinalRef.current.trim()), Boolean(interimRef.current.trim()));
+    if (delay === null) return;
     silenceTimer.current = window.setTimeout(() => {
       silenceTimer.current = null;
       if (modeRef.current === "live") flushPending();
-    }, hasFinal ? SILENCE_AFTER_FINAL_MS : SILENCE_AFTER_INTERIM_MS);
+    }, delay);
   }
 
   function isEcho(text: string): boolean {
-    const heardText = normalizeSpeech(text);
-    const spoken = spokenTextRef.current;
-    return Boolean(speakingRef.current && spoken && heardText.length >= 3
-      && spoken.includes(heardText));
+    return isEchoText(text, spokenTextRef.current, speakingRef.current);
   }
 
   function startRecognition() {
@@ -431,6 +423,7 @@ export function useLiveVoice(options: {
     instance.continuous = true;
     instance.interimResults = true;
     instance.onresult = event => {
+      if (recognitionRef.current !== instance || intentionalStopRef.current) return;
       networkErrorsRef.current = 0;
       let interimText = "";
       for (let index = event.resultIndex; index < event.results.length; index++) {
@@ -449,7 +442,7 @@ export function useLiveVoice(options: {
       const spokenNow = `${pendingFinalRef.current} ${interimRef.current}`.trim();
       // Barge-in: the user talks over the reply -> stop TTS at once,
       // keep listening, and let the silence timer send their words.
-      if (speakingRef.current && spokenNow.length >= 3 && !isEcho(spokenNow)) {
+      if (shouldBargeIn(spokenNow, spokenTextRef.current, speakingRef.current)) {
         stopSpeaking();
         setMicNote("Interrupted — I'm listening.");
       }
@@ -539,6 +532,7 @@ export function useLiveVoice(options: {
 
   function startLive() {
     if (modeRef.current === "live") return;
+    if (modeRef.current) stopAll(false);
     unlockAudio();
     setMicError("");
     setMicNote("");
@@ -561,7 +555,8 @@ export function useLiveVoice(options: {
   }
 
   function startDictation() {
-    if (modeRef.current) return;
+    if (modeRef.current === "dictation") return;
+    if (modeRef.current) stopAll(false);
     unlockAudio();
     setMicError("");
     setMicNote("");
