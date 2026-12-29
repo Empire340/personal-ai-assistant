@@ -50,6 +50,36 @@ class ImageGenTests(unittest.TestCase):
         self.assertFalse(first["cached"])
         self.assertTrue(second["cached"])
 
+    def test_schnell_payload_has_no_dimensions(self):
+        seen = {}
+        def capture(method, url, headers=None, body=None, timeout=60):
+            seen.update(url=url, body=json.loads(body))
+            return cf_ok(method, url, headers, body, timeout)
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            image_gen.generate_image("u1", "a red orb", "portrait",
+                                     http=capture)
+        self.assertTrue(seen["url"].endswith(
+            "/ai/run/@cf/black-forest-labs/flux-1-schnell"))
+        self.assertEqual(seen["body"],
+                         {"prompt": "a red orb", "steps": 4})
+
+    def test_fallback_carries_safe_cloudflare_diagnostic(self):
+        def fail_then_ok(method, url, headers=None, body=None, timeout=60):
+            if "cloudflare" in url:
+                return 400, "application/json", json.dumps(
+                    {"success": False, "errors": [
+                        {"code": 1001,
+                         "message": "invalid width token=secret-value"}]}
+                ).encode()
+            return 200, "image/jpeg", PNG
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            result = image_gen.generate_image("u1", "a red orb",
+                                              http=fail_then_ok)
+        self.assertEqual(result["provider"], "pollinations-slow-free")
+        self.assertIn("Cloudflare HTTP 400, code 1001",
+                      result["primary_diagnostic"])
+        self.assertNotIn("secret-value", result["primary_diagnostic"])
+
     def test_pollinations_fallback(self):
         with mock.patch.dict(os.environ, ENV, clear=True):
             result = image_gen.generate_image(
