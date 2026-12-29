@@ -422,3 +422,13 @@
  .featureCopy ul,.reviewSteps,.audienceCard p:not(.featureTag),.steps p{font-size:14px}
  .finalCta h2{font-size:clamp(1.8rem,9.5vw,2.55rem)}
 }
+
+/* Musk font rule: Georgia headings (14px base scale), Arial 12px body */
+.page{font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6}
+.page h1,.page h2,.page h3,.page h4{font-family:Georgia,"Times New Roman",serif;line-height:1.12}
+.page h1{font-size:clamp(30px,5vw,56px)}
+.page h2{font-size:clamp(22px,3.2vw,36px)}
+.page h3{font-size:18px}.page h4{font-size:14px}
+.page p,.page li,.page a,.page button,.page small{font-family:Arial,Helvetica,sans-serif}
+.page input,.page textarea,.page select{font-family:Arial,Helvetica,sans-serif;font-size:16px}
+@media(max-width:640px){.page{font-size:12px}.page h1{font-size:30px}.page h2{font-size:22px}.page h3{font-size:17px}}
