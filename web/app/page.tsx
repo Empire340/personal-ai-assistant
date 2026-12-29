@@ -9,13 +9,19 @@ const faqs = [
   ["How do voice notes work?", "Preview first. When it sounds right, tap WhatsApp, Telegram, Signal or Discord."],
   ["Is my history private?", "Yes. Each user sees only their own history, saved until they delete it."],
 ];
+const demoSteps = [
+  ["Write it", "Type the message in your own words."],
+  ["Generate voice", "Pick a voice — Musk AI creates the voice note."],
+  ["Preview first", "Listen before anything is sent."],
+  ["Send your way", "Tap WhatsApp, Telegram, Signal or Discord."],
+];
 
 export default function Landing() {
   return (
     <main id="main-content" tabIndex={-1} className="landing home-neat">
       <a className="skip-link" href="#main-content">Skip to content</a>
 
-      {/* Letter-heading first: transparent orb pops, name merges beside it. No card. */}
+      {/* The ONE letter-heading: transparent orb pops, name merges beside it. No card, no second logo. */}
       <header className="home-letterhead wrap">
         <a className="home-lockup" href="/" aria-label="Musk AI — home">
           <img className="home-orb" src="/musk-ai-orb.webp" alt="" width={547} height={485} decoding="async" fetchPriority="high" />
@@ -29,21 +35,90 @@ export default function Landing() {
 
       <section className="home-hero wrap" aria-labelledby="hero-heading">
         <p className="eyebrow">YOUR PERSONAL AI</p>
-        <h1 id="hero-heading">YOUR PERSONAL AI.<br /><em>YOUR WAY.</em></h1>
+        <h1 id="hero-heading">TALK. THINK.<br /><em>YOUR WAY.</em></h1>
         <p className="home-sub">Talk. Think. Reply. Send — in your own voice.</p>
         <form className="home-prompt" action="/sign-in" method="get">
           <label className="sr-only" htmlFor="landing-prompt">Ask anything</label>
           <input id="landing-prompt" name="prompt" placeholder="Ask anything…" />
           <button type="submit" aria-label="Continue to sign in">↗</button>
         </form>
-        <p className="home-try">
-          Try: <a href="/sign-in?prompt=Help%20me%20think%20through%20a%20decision">think through a decision</a> ·{" "}
-          <a href="/sign-in?prompt=Write%20this%20in%20my%20voice">write in my voice</a> ·{" "}
-          <a href="/sign-in?prompt=Help%20me%20reply%20thoughtfully">reply thoughtfully</a>
-        </p>
       </section>
 
-      {/* Sign-in / sign-up: the one form card, below the letter-heading. */}
+      {/* Big playing preview ON the landing page: iPhone 17-style titanium
+          glass phone, Dynamic Island, animated demo loop inside the screen. */}
+      <section id="preview" className="home-section home-preview-section wrap" aria-labelledby="preview-heading">
+        <p className="eyebrow">PREVIEW — WATCH IT WORK</p>
+        <h2 id="preview-heading">See the voice note <em>made live.</em></h2>
+        <div className="home-preview-grid">
+          <div className="home-phone-wrap">
+            <div className="home-phone" role="img" aria-label="iPhone 17 style phone playing a demo: writing a message, generating a voice note, previewing it, then sending it">
+              <span className="home-phone-btn home-phone-btn-a" aria-hidden="true" />
+              <span className="home-phone-btn home-phone-btn-b" aria-hidden="true" />
+              <span className="home-phone-btn home-phone-btn-c" aria-hidden="true" />
+              <div className="home-phone-screen">
+                <div className="home-phone-status">
+                  <span>9:41</span>
+                  <span className="home-island" aria-hidden="true"><i /></span>
+                  <span className="home-phone-icons" aria-hidden="true">▰▰▰ ▭</span>
+                </div>
+                <p className="home-phone-live"><i /> Voice Studio · Aria ▾</p>
+
+                <div className="home-demo" aria-hidden="true">
+                  <div className="home-scene home-scene-1">
+                    <p className="home-demo-label">1 · Write it</p>
+                    <p className="home-bubble home-bubble-user home-typing">Hey — running 10 minutes late, start without me<span className="home-caret" /></p>
+                    <p className="home-demo-hint">Your words, exactly as you typed them.</p>
+                  </div>
+                  <div className="home-scene home-scene-2">
+                    <p className="home-demo-label">2 · Generating voice…</p>
+                    <div className="home-wave-bars">
+                      {Array.from({ length: 24 }).map((_, i) => <span key={i} style={{ animationDelay: `${(i % 8) * 0.09}s` }} />)}
+                    </div>
+                    <div className="home-progress"><span /></div>
+                    <p className="home-demo-hint">One steady, natural tone.</p>
+                  </div>
+                  <div className="home-scene home-scene-3">
+                    <p className="home-demo-label">3 · Preview first</p>
+                    <p className="home-play-row"><span className="home-play">▶</span>
+                      <span className="home-wave-bars home-wave-small">
+                        {Array.from({ length: 16 }).map((_, i) => <span key={i} style={{ animationDelay: `${(i % 6) * 0.11}s` }} />)}
+                      </span>
+                      <small>0:12</small>
+                    </p>
+                    <p className="home-demo-hint">Listen. Love it? Then send.</p>
+                  </div>
+                  <div className="home-scene home-scene-4">
+                    <p className="home-demo-label">4 · Send your way</p>
+                    <p className="home-send-row"><span>WhatsApp</span><span>Telegram</span><span>Signal</span><span>Discord</span></p>
+                    <p className="home-sent"><b>✓</b> Voice note sent</p>
+                  </div>
+                </div>
+
+                <p className="home-phone-foot">Ask anything… <span>🎙</span></p>
+                <span className="home-home-bar" aria-hidden="true" />
+              </div>
+            </div>
+            <span className="home-phone-shadow" aria-hidden="true" />
+          </div>
+
+          <div className="home-review">
+            <ol className="home-demo-steps">
+              {demoSteps.map(([t, b], i) => (
+                <li key={t} style={{ animationDelay: `${i * 3.5}s` }}><b>{t}</b><span>{b}</span></li>
+              ))}
+            </ol>
+            <h3>AI chat model</h3>
+            <ol>
+              <li>Open <b>AI</b> — voice dropdown, History beside it.</li>
+              <li>Talk or type; replies play out loud. Interrupt anytime.</li>
+              <li>Every conversation saved until you delete it.</li>
+            </ol>
+            <a className="home-text-link" href="/preview">Open full preview ↗</a>
+          </div>
+        </div>
+      </section>
+
+      {/* Sign-in / sign-up: the one form card, below the preview. No logo here. */}
       <section className="wrap" aria-labelledby="join-heading">
         <div className="home-auth-card">
           <h2 id="join-heading">Welcome back.</h2>
@@ -53,39 +128,6 @@ export default function Landing() {
             <button className="button button-gold" type="submit">Continue ↗</button>
           </form>
           <p className="home-auth-switch">New here? <a href="/sign-in">Create an account</a></p>
-        </div>
-      </section>
-
-      {/* Preview inserted: Dynamic Island phone + quick review, no cards. */}
-      <section id="preview" className="home-section wrap" aria-labelledby="preview-heading">
-        <p className="eyebrow">PREVIEW — HOW TO USE</p>
-        <h2 id="preview-heading">See it. <em>Use it.</em></h2>
-        <div className="home-preview-grid">
-          <div className="home-phone" role="img" aria-label="Phone with Dynamic Island showing live voice, a voice-note preview and a paste-ready reply">
-            <div className="home-phone-screen">
-              <div className="home-phone-status"><span>9:41</span><span className="home-island" /><span>▰▰▰</span></div>
-              <p className="home-phone-live"><i /> Live voice · Aria ▾</p>
-              <p className="home-bubble home-bubble-user">Help me reply — warm, but short.</p>
-              <p className="home-bubble">Here is a version in your voice. Softer, or more direct?</p>
-              <p className="home-wave">▶ ▂▅▃▇▅▂▆▃▅▂ <small>0:12 preview</small></p>
-              <p className="home-phone-foot">Ask anything… <span>🎙</span></p>
-            </div>
-          </div>
-          <div className="home-review">
-            <h3>AI chat model</h3>
-            <ol>
-              <li>Open <b>AI</b> — voice dropdown, History beside it.</li>
-              <li>Talk or type; replies play out loud. Interrupt anytime.</li>
-              <li>Every conversation saved until you delete it.</li>
-            </ol>
-            <h3>Voice note model</h3>
-            <ol>
-              <li>Open <b>Studio → Voice</b>; pick, search or clone a voice.</li>
-              <li>Write, generate, <b>listen to the preview first</b>.</li>
-              <li>Tap one app — only that format is made.</li>
-            </ol>
-            <a className="home-text-link" href="/preview">Open full preview ↗</a>
-          </div>
         </div>
       </section>
 
@@ -109,10 +151,6 @@ export default function Landing() {
       </section>
 
       <footer className="home-footer wrap">
-        <a className="home-lockup home-lockup-small" href="/" aria-label="Musk AI — home">
-          <img className="home-orb" src="/musk-ai-orb.webp" alt="" width={547} height={485} loading="lazy" decoding="async" />
-          <img className="home-name" src="/musk-ai-name.webp" alt="Musk AI" width={1305} height={255} loading="lazy" decoding="async" />
-        </a>
         <nav aria-label="Footer"><a href="#preview">Preview</a><a href="#features">Features</a><a href="#faq">FAQ</a><a href="/sign-in">Sign in</a></nav>
         <small>© 2026 Musk AI</small>
       </footer>
