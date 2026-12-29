@@ -145,6 +145,10 @@ class VoiceRequest(BaseModel):
     # legacy all-formats response.
     preview: bool = False
     format: str | None = None
+    # Pacing for this note only: 0.5 (slower) .. 2.0 (faster).
+    speed: float | None = None
+    # Pitch for this note only, semitones -6 (deeper) .. +6 (higher).
+    pitch: float | None = None
 
 
 class ReplyRequest(BaseModel):
@@ -155,7 +159,8 @@ class ReplyRequest(BaseModel):
 @app.post("/voice")
 def voice(body: VoiceRequest, user: dict = Depends(current_user)):
     return core.voice(user["id"], body.text, body.reference_id,
-                      preview=body.preview, format=body.format)
+                      preview=body.preview, format=body.format,
+                      speed=body.speed, pitch=body.pitch)
 
 
 @app.get("/voice/formats/{voice_id}")

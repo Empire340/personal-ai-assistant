@@ -649,12 +649,88 @@ _voice_cache: dict[str, dict] = {}
 _voice_cache_lock = _threading.Lock()
 
 
+def _validate_voice_speed(speed) -> float:
+    """Pacing for one voice note: 0.5x (half) .. 2.0x (double)."""
+    if speed is None:
+        return 1.0
+    try:
+        value = float(speed)
+    except (TypeError, ValueError):
+        raise ApiError(422, "speed must be a number between 0.5 and 2.0.")
+    if not 0.5 <= value <= 2.0:
+        raise ApiError(422, "speed must be between 0.5 and 2.0.")
+    return round(value, 2)
+
+
+def _validate_voice_pitch(pitch) -> float:
+    """Pitch shift for one voice note, in semitones: -6 .. +6."""
+    if pitch is None:
+        return 0.0
+    try:
+        value = float(pitch)
+    except (TypeError, ValueError):
+        raise ApiError(422, "pitch must be a number between -6 and 6 "
+                            "semitones.")
+    if not -6.0 <= value <= 6.0:
+        raise ApiError(422, "pitch must be between -6 and 6 semitones.")
+    return round(value, 1)
+
+
+def _apply_voice_speed(audio: bytes, speed: float,
+                       pitch: float = 0.0) -> bytes:
+    """Pacing + pitch for one note, re-encoded MP3 so the preview and
+    every shared/downloaded format carry the same sound. Speed alone
+    is pitch-preserving (atempo); pitch shifts by semitones without
+    changing duration (rubberband, asetrate fallback). Never silently
+    returns unadjusted audio for an adjustment request."""
+    if speed == 1.0 and pitch == 0.0:
+        return audio
+    ratio = 2 ** (pitch / 12.0)
+    filters = []
+    if pitch != 0.0:
+        filters.append(f"rubberband=pitch={ratio:.6f}:tempo={speed:.4f}")
+    else:
+        factors, remaining = [], speed
+        while remaining > 2.0:
+            factors.append(2.0); remaining /= 2.0
+        while remaining < 0.5:
+            factors.append(0.5); remaining /= 0.5
+        factors.append(remaining)
+        filters.append(",".join(f"atempo={f:.4f}" for f in factors))
+    if pitch != 0.0:
+        # Portable fallback if rubberband is unavailable on the host:
+        # asetrate shifts pitch+duration by ratio, atempo restores the
+        # requested pacing. Fish MP3 is 44.1kHz.
+        comp = speed / ratio
+        factors, remaining = [], comp
+        while remaining > 2.0:
+            factors.append(2.0); remaining /= 2.0
+        while remaining < 0.5:
+            factors.append(0.5); remaining /= 0.5
+        factors.append(remaining)
+        filters.append(
+            f"asetrate={44100 * ratio:.1f},aresample=44100,"
+            + ",".join(f"atempo={f:.4f}" for f in factors))
+    for tempo in filters:
+        out = _convert(audio, ["-filter:a", tempo, "-ac", "1",
+                               "-c:a", "libmp3lame", "-b:a", "96k",
+                               "-f", "mp3"])
+        if out:
+            return out
+    raise ApiError(502, "Could not apply the chosen voice speed/pitch. "
+                        "Try again.")
+
+
 def _voice_cache_key(user_id: str, text: str,
-                     reference_id: str | None) -> str:
+                     reference_id: str | None,
+                     speed: float = 1.0,
+                     pitch: float = 0.0) -> str:
     ref = reference_id or os.environ.get("FISH_REFERENCE_ID",
                                          DEFAULT_REFERENCE_ID)
     return _hashlib.sha256(
-        f"{user_id}\x00{text.strip()}\x00{ref}".encode()).hexdigest()
+        f"{user_id}\x00{text.strip()}\x00{ref}\x00{speed:.2f}"
+        f"\x00{pitch:.1f}"
+        .encode()).hexdigest()
 
 
 def _voice_cache_get(key: str) -> dict | None:
@@ -694,15 +770,26 @@ def _voice_cache_put(key: str, audio: bytes,
 
 
 def _tts_cached(user_id: str, text: str,
-                reference_id: str | None) -> tuple[str, dict]:
+                reference_id: str | None,
+                speed: float = 1.0,
+                pitch: float = 0.0) -> tuple[str, dict]:
     """(voice_id, cache entry); Fish is called only on a cache miss.
     Callers must run this inside the tool.voice_generate permission
     gate so a deny rule blocks even cache hits."""
-    key = _voice_cache_key(user_id, text, reference_id)
+    key = _voice_cache_key(user_id, text, reference_id, speed, pitch)
     entry = _voice_cache_get(key)
     if entry is not None:
         return key, entry
-    audio = _fish_tts_raw(text.strip(), reference_id)
+    # Reuse the normal-speed synthesis for the same text+voice when it
+    # is cached, so changing only the pacing does not re-call Fish.
+    raw_entry = _voice_cache_get(
+        _voice_cache_key(user_id, text, reference_id, 1.0))
+    raw = raw_entry["audio"] if raw_entry else _fish_tts_raw(
+        text.strip(), reference_id)
+    if raw_entry is None and (speed != 1.0 or pitch != 0.0):
+        _voice_cache_put(_voice_cache_key(user_id, text, reference_id, 1.0),
+                         raw, user_id)
+    audio = _apply_voice_speed(raw, speed, pitch)
     return key, _voice_cache_put(key, audio, user_id)
 
 
@@ -775,7 +862,9 @@ def _run_voice_gated(assistant, fn):
 def voice(user_id: str, text: str,
           reference_id: str | None = None,
           preview: bool = False,
-          format: str | None = None) -> dict:
+          format: str | None = None,
+          speed: float | None = None,
+          pitch: float | None = None) -> dict:
     """Generate voice note; gated tool.voice_generate as in app.py.
 
     Musk flow: preview=True returns ONLY the mp3 preview (no ffmpeg)
@@ -790,17 +879,20 @@ def voice(user_id: str, text: str,
     if not text.strip():
         raise ApiError(422, "Enter text first.")
     format = _validate_voice_format(format)
+    speed = _validate_voice_speed(speed)
+    pitch = _validate_voice_pitch(pitch)
     assistant = assistant_for(user_id)
     try:
         key, entry = _run_voice_gated(
             assistant,
             lambda: _tts_cached(user_id, text,
-                                (reference_id or "").strip() or None))
+                                (reference_id or "").strip() or None,
+                                speed, pitch))
     finally:
         assistant.store.close()
     if preview:
         mp3 = _base64.b64encode(entry["audio"]).decode()
-        return {"audio_base64": mp3, "voice_id": key,
+        return {"audio_base64": mp3, "voice_id": key, "speed": speed, "pitch": pitch,
                 "formats": {"mp3": mp3, "ogg": None, "opus": None,
                             "m4a": None},
                 "missing_formats": [],
@@ -808,9 +900,13 @@ def voice(user_id: str, text: str,
     if format:
         payload = _single_format_payload(entry, format)
         payload["voice_id"] = key
+        payload["speed"] = speed
+        payload["pitch"] = pitch
         return payload
     payload = _entry_formats(entry)
     payload["voice_id"] = key
+    payload["speed"] = speed
+    payload["pitch"] = pitch
     payload["pending_formats"] = []
     return payload
 
