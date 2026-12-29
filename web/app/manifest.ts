@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-const icon = { src: "/musk-ai-logo.webp", sizes: "2240x1120", type: "image/webp" };
+const icon = { src: "/musk-ai-icon.webp", sizes: "1120x1120", type: "image/webp" };
 
 export default function manifest(): MetadataRoute.Manifest {
   return {

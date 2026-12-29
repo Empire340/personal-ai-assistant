@@ -1,9 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { Fraunces, Manrope } from "next/font/google";
-
-const display = Fraunces({ subsets: ["latin"], weight: ["600", "700", "900"], variable: "--font-display", display: "swap" });
-const sans = Manrope({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-sans", display: "swap" });
+// Georgia everywhere (headings + body): a system serif, so no webfont
+// download, no layout shift, and it renders identically on phone/desktop.
 
 const siteName = "Musk AI";
 const title = "Musk AI — Your Personal AI. Your Way.";
@@ -33,9 +31,9 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: [{ url: "/musk-ai-logo.webp", type: "image/webp" }],
-    shortcut: ["/musk-ai-logo.webp"],
-    apple: [{ url: "/musk-ai-logo.webp", type: "image/webp" }],
+    icon: [{ url: "/musk-ai-icon.webp", type: "image/webp" }],
+    shortcut: ["/musk-ai-icon.webp"],
+    apple: [{ url: "/musk-ai-icon.webp", type: "image/webp" }],
   },
   appleWebApp: { capable: true, title: siteName, statusBarStyle: "default" },
   formatDetection: { telephone: false },
@@ -78,14 +76,14 @@ export const viewport: Viewport = {
 // Skip-link styling lives here so the link works on every route without
 // depending on globals.css. It stays off-screen until keyboard focus.
 const skipLinkCss = `
-.skip-link{position:fixed;top:12px;left:12px;z-index:100;padding:10px 16px;border-radius:999px;background:#e10600;color:#fff;font:700 13px var(--font-sans),system-ui,sans-serif;text-decoration:none;transform:translateY(-300%);transition:transform .15s ease}
+.skip-link{position:fixed;top:12px;left:12px;z-index:100;padding:10px 16px;border-radius:999px;background:#e10600;color:#fff;font:700 14px Georgia,"Times New Roman",serif;text-decoration:none;transform:translateY(-300%);transition:transform .15s ease}
 .skip-link:focus-visible{transform:translateY(0);outline:3px solid #191919;outline-offset:2px}
 #main-content:focus{outline:none}
 `;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable}`}>
+    <html lang="en">
       <body>
         <style>{skipLinkCss}</style>
         <a className="skip-link" href="#main-content">
