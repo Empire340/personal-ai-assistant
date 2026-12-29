@@ -55,7 +55,7 @@ Intelligence, Personality, Knowledge, and Judgment/Review Center modules.
 | Authentication | `personal_ai/auth.py`; Supabase Auth uses `SUPABASE_URL` and `SUPABASE_ANON_KEY`. The browser session holds access/refresh tokens in memory. |
 | Permissions | `personal_ai/permissions.py`; SQLite-backed and not yet moved to Supabase. |
 | Optional Supabase Store | `personal_ai/supabase_store.py`, selected with `PA_STORE_BACKEND=supabase`; each REST request uses the signed-in user's JWT plus the public anon key. Supabase RLS remains the database authorization boundary. |
-| Supabase schema change | `supabase/migrations/202612290001_personal_ai_store_rls.sql`; additive and leaves older rows with null `user_id` unassigned. It has not been applied to production. |
+| Supabase schema change | `supabase/migrations/202612290001_personal_ai_store_rls.sql`; it inventories policies first and aborts before DDL on unknown permissive policies. It leaves older rows with null `user_id` unassigned and has not been applied to production. |
 | Oracle hosting | `Dockerfile`, `compose.yaml`, and `Caddyfile`; app binds to `0.0.0.0:$PORT`, Caddy handles HTTPS, and named volumes persist app and certificate data. |
 | Backup/restore | `scripts/sqlite_backup.py` uses SQLite's online backup API and integrity checks. Restore needs `--confirm-replace` and creates a pre-restore snapshot. |
 
@@ -120,9 +120,11 @@ host users.
 ## Supabase staging and legacy rows
 
 Before selecting `PA_STORE_BACKEND=supabase` for a live environment, follow
-`SUPABASE_STAGING_TEST_PLAN.md` with two independent staging users. It covers
-read, insert, update, delete, exports, JWT expiry/refresh, and attempts to
-change another user's `user_id`.
+the four phases in `SUPABASE_STAGING_TEST_PLAN.md`: Oracle package review,
+SQLite two-user isolation, Supabase policy preflight plus PostgREST two-user
+checks, and separate approval gates. The migration inventories existing
+policies on its four target tables. Unknown permissive policies block it before
+the first schema change because PostgreSQL permissive policies OR together.
 
 The current migration does not claim legacy rows. Musk must choose whether to
 keep those rows unassigned, review and import selected rows to a verified
@@ -133,8 +135,9 @@ row order.
 
 The local development branch is `codex/security-isolation`, based on
 `f8ec80a` (`Add ffmpeg for voice-note conversion`) at the recorded handoff.
-Local source tests cover user isolation, Supabase Store scoping, and SQLite
-backup/restore. Compose YAML parsing is checked locally. A Docker engine and
+Local source tests cover user isolation, Supabase Store scoping, SQLite
+backup/restore, and policy-preflight ordering. Compose YAML parsing is checked
+locally. A Docker engine and
 Caddy executable were unavailable in the recorded environment, so image build,
 container smoke tests, TLS issuance, and real Supabase RLS tests remain to be
 done.
