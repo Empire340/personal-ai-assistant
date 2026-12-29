@@ -8,6 +8,7 @@ def _post(path,payload):
     with urllib.request.urlopen(req,timeout=30) as r: return json.loads(r.read() or b"{}")
 def sign_up(email,password): return _post("/auth/v1/signup",{"email":email,"password":password})
 def sign_in(email,password): return _post("/auth/v1/token?grant_type=password",{"email":email,"password":password})
+def refresh_token_grant(refresh_token): return _post("/auth/v1/token?grant_type=refresh_token",{"refresh_token":refresh_token})
 
 def refresh_session(session):
     """Refresh a mutable in-memory Supabase session after an expired JWT."""

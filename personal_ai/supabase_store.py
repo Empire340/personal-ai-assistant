@@ -228,9 +228,21 @@ class SupabaseStore:
 
     def recent_messages(self, limit: int = 20) -> list[dict]:
         # Permanent history, user-scoped; deleted only by the user.
-        rows = self._request("GET", "messages", query=self._owned(
-            select="id,role,content,created_at", order="id.desc", limit=str(limit)))
-        return list(reversed(rows))
+        # Paginate: PostgREST caps rows per response (default 1000), so a
+        # single limit=10000 request would silently truncate long history.
+        rows: list[dict] = []
+        page = 1000
+        while len(rows) < limit:
+            batch = self._request("GET", "messages", query=self._owned(
+                select="id,role,content,created_at", order="id.desc",
+                limit=str(min(page, limit - len(rows))),
+                offset=str(len(rows))))
+            if not isinstance(batch, list) or not batch:
+                break
+            rows.extend(batch)
+            if len(batch) < page:
+                break
+        return list(reversed(rows[:limit]))
 
     def delete_message(self, message_id: int) -> bool:
         rows = self._request("DELETE", "messages", query=self._owned(
