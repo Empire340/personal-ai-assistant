@@ -29,6 +29,7 @@ from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from personal_ai import auth as pa_auth  # noqa: E402
+from personal_ai import image_gen  # noqa: E402
 from personal_ai.assistant import Assistant  # noqa: E402
 from personal_ai.config import Config  # noqa: E402
 from personal_ai.permissions import PermissionManager  # noqa: E402
@@ -957,15 +958,42 @@ def _entry_formats(entry: dict) -> dict:
                             entry["m4a"] or b"")
 
 
-def _run_voice_gated(assistant, fn):
+def _run_gated(assistant, action, fn):
     try:
-        return assistant.execute_sensitive("tool.voice_generate", fn)
+        return assistant.execute_sensitive(action, fn)
     except ApprovalRequired:
         raise ApiError(403, "This action needs your approval first "
                             "(owner permission rule).")
     except PermissionDenied:
         raise ApiError(403, "Blocked by your owner permission rule "
                             "for this action.")
+
+
+def _run_voice_gated(assistant, fn):
+    return _run_gated(assistant, "tool.voice_generate", fn)
+
+
+def image(user_id: str, prompt: str, size: str = "square") -> dict:
+    """Generate an image; gated tool.image_generate like voice.
+
+    Owner rules are empty/permissive by default (image_gen.OwnerRules);
+    quota/cache live in image_gen. Until PA_IMAGE_ENABLED=1 and the
+    Cloudflare secrets are set on the host, this returns an honest
+    503 — Studio can be linked without claiming generation works.
+    """
+    if not (prompt or "").strip():
+        raise ApiError(422, "Describe the image first.")
+    if size not in image_gen.SIZES:
+        raise ApiError(422, "Choose square, portrait, or landscape.")
+    assistant = assistant_for(user_id)
+    try:
+        return _run_gated(
+            assistant, "tool.image_generate",
+            lambda: image_gen.generate_image(user_id, prompt, size))
+    except image_gen.ImageError as exc:
+        raise ApiError(exc.status, exc.detail) from None
+    finally:
+        assistant.store.close()
 
 
 def voice(user_id: str, text: str,

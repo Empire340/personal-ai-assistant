@@ -151,6 +151,11 @@ class VoiceRequest(BaseModel):
     pitch: float | None = None
 
 
+class ImageRequest(BaseModel):
+    prompt: str
+    size: str = "square"  # square | portrait | landscape
+
+
 class ReplyRequest(BaseModel):
     incoming: str
     tone: str = "Like me"
@@ -213,6 +218,14 @@ async def voices_clone(request: Request,
 @app.post("/voice/tags")
 def voice_tags(body: VoiceRequest, user: dict = Depends(current_user)):
     return core.voice_tags(user["id"], body.text)
+
+
+@app.post("/image")
+def image(body: ImageRequest, user: dict = Depends(current_user)):
+    """Image Studio: signed-in, gated tool.image_generate in core.
+    Returns {image_base64, content_type, provider, size, cached};
+    503 until PA_IMAGE_ENABLED=1 + Cloudflare secrets on the host."""
+    return core.image(user["id"], body.prompt, body.size)
 
 
 @app.post("/reply")
