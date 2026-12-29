@@ -513,6 +513,68 @@ class ProviderStreamAndCapTests(unittest.TestCase):
             sum(1 for m in messages if m["content"] == "hi"), 1)
 
 
+    def test_fast_routing_payload_and_caps(self):
+        import io
+        import json as _json
+        captured = {}
+
+        class FakeResponse(io.BytesIO):
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(request, timeout=None):
+            captured["payload"] = _json.loads(request.data.decode())
+            body = _json.dumps({"choices": [{"message": {
+                "content": "fast hi"}}]}).encode()
+            return FakeResponse(body)
+
+        history = [{"role": "assistant", "content": "x" * 2000}
+                   for _ in range(10)]
+        with mock.patch.dict(os.environ, {
+                "PA_FAST_MODELS": "a/fast:free,paid/model,openrouter/free"}), \
+                mock.patch("personal_ai.providers.open_request",
+                           side_effect=fake_open):
+            reply = self._provider().reply(
+                "unique-fast-test", ["m" * 900] * 8, history)
+        self.assertEqual(reply.text, "fast hi")
+        payload = captured["payload"]
+        self.assertEqual(payload["provider"]["sort"], "latency")
+        self.assertEqual(payload["reasoning"],
+                         {"effort": "minimal", "exclude": True})
+        self.assertEqual(payload["max_tokens"], 800)
+        # Paid fallback entries are dropped: never silently paid.
+        self.assertEqual(payload["models"],
+                         ["a/fast:free", "openrouter/free"])
+        total = sum(len(m["content"]) for m in payload["messages"])
+        self.assertLess(total, 5200)  # was ~6900 before trimming
+
+    def test_exact_repeat_cache_replays_without_network(self):
+        import io
+        import json as _json
+        calls = []
+
+        class FakeResponse(io.BytesIO):
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(request, timeout=None):
+            calls.append(1)
+            return FakeResponse(_json.dumps({"choices": [{"message": {
+                "content": "cached reply"}}]}).encode())
+
+        provider = self._provider()
+        with mock.patch("personal_ai.providers.open_request",
+                        side_effect=fake_open):
+            first = provider.reply("cache-me-unique", [], [])
+            second = provider.reply("cache-me-unique", [], [])
+        self.assertEqual(first.text, second.text)
+        self.assertEqual(len(calls), 1)
+
+
 class KeepAliveTransportTests(unittest.TestCase):
     def test_connection_reused_and_http_error_preserved(self):
         import http.server
@@ -869,6 +931,41 @@ class PreviewFirstSingleFormatTests(unittest.TestCase):
             with self.assertRaises(core.ApiError):
                 core.voice_formats_for(self.user, out["voice_id"],
                                        format="flac")
+
+    def test_voice_speed_preview_share_and_validation(self):
+        fish = mock.Mock(return_value=b"mp3bytes")
+        seen = []
+        def fake_convert(audio, args):
+            seen.append((audio, list(args)))
+            return b"sped" if any("atempo" in a or "rubberband" in a for a in args) else b"conv"
+        with mock.patch.object(core, "_fish_tts_raw", fish), \
+             mock.patch.object(core, "_convert", side_effect=fake_convert), \
+             mock.patch.object(core, "_convert_m4a", return_value=b"m4a"):
+            preview = core.voice(self.user, "Hello", preview=True, speed=1.5, pitch=3)
+            self.assertEqual(preview["speed"], 1.5)
+            self.assertEqual(preview["pitch"], 3.0)
+            import base64 as _b64
+            self.assertEqual(_b64.b64decode(preview["audio_base64"]), b"sped")
+            self.assertTrue(any("rubberband=pitch=1.189207:tempo=1.5000" in a
+                                for _, args in seen for a in args))
+            # Share format converts from the sped audio, Fish not re-called.
+            out = core.voice_formats_for(self.user, preview["voice_id"],
+                                         format="ogg")
+            self.assertTrue(out["formats"]["ogg"])
+            self.assertEqual(seen[-1][0], b"sped")
+            # Different pace reuses cached raw synthesis, no new Fish call.
+            slow = core.voice(self.user, "Hello", preview=True, speed=0.75)
+            self.assertEqual(slow["speed"], 0.75)
+            self.assertNotEqual(slow["voice_id"], preview["voice_id"])
+            self.assertEqual(fish.call_count, 1)
+            for bad_pitch in (-7, 7, "high"):
+                with self.assertRaises(core.ApiError) as ctx:
+                    core.voice(self.user, "Hello", pitch=bad_pitch)
+                self.assertEqual(ctx.exception.status, 422)
+            for bad in (0.25, 2.5, "fast"):
+                with self.assertRaises(core.ApiError) as ctx:
+                    core.voice(self.user, "Hello", speed=bad)
+                self.assertEqual(ctx.exception.status, 422)
 
     def test_voice_chat_converts_nothing(self):
         ogg = mock.Mock(side_effect=AssertionError("no ogg upfront"))
