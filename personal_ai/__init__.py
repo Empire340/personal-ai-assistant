@@ -5,16 +5,28 @@ support when configured. No safety restrictions are imposed by the package.
 """
 
 from .assistant import Assistant, ChatResult
+from .permissions import (
+    Approval, ApprovalRequired, Decision, InvalidApproval, PermissionDenied,
+    PermissionManager, Rule, is_sensitive_action,
+)
 from .providers import MockProvider, OpenAIProvider, ProviderNotConfigured, get_provider
 from .store import Memory, Store
 
 __all__ = [
+    "Approval",
+    "ApprovalRequired",
+    "InvalidApproval",
+    "is_sensitive_action",
     "Assistant",
     "ChatResult",
+    "Decision",
     "Memory",
     "MockProvider",
     "OpenAIProvider",
+    "PermissionDenied",
+    "PermissionManager",
     "ProviderNotConfigured",
+    "Rule",
     "Store",
     "get_provider",
 ]

@@ -60,10 +60,28 @@ class ChatResult:
 
 
 class Assistant:
-    def __init__(self, store: Store, provider=None, config: Config | None = None):
+    def __init__(self, store: Store, provider=None, config: Config | None = None,
+                 permissions=None, user_id: str = "owner"):
         self.store = store
         self.config = config or Config.from_env()
         self.provider = provider if provider is not None else get_provider(self.config)
+        # Stage 3 (optional): owner-configurable restrictions. None = unchanged
+        # behaviour; no rules are imposed unless the owner configured them.
+        self.permissions = permissions
+        self.user_id = user_id
+
+    def execute_tool(self, name: str, fn, *, approval_id: str | None = None):
+        """Run a tool/sensitive action after the owner's permission check."""
+        return self.execute_sensitive(f"tool.{name}", fn, approval_id=approval_id)
+
+    def execute_sensitive(self, action: str, fn, *, approval_id: str | None = None,
+                          resource: str | None = None):
+        """Run a sensitive action (tool/payment/admin/social-post/...) only
+        after the owner's permission check. Normal chat() is never gated."""
+        if self.permissions is None:
+            return fn()
+        return self.permissions.execute(
+            self.user_id, action, fn, approval_id=approval_id, resource=resource)
 
     @classmethod
     def from_env(cls) -> "Assistant":
