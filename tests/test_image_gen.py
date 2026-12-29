@@ -1,0 +1,113 @@
+"""Image-gen tests — fake transport, no network, no keys."""
+import base64
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from personal_ai import image_gen  # noqa: E402
+
+PNG = b"\x89PNG-fake"
+
+
+def cf_ok(method, url, headers=None, body=None, timeout=60):
+    assert "api.cloudflare.com" in url
+    return 200, "application/json", json.dumps(
+        {"result": {"image": base64.b64encode(PNG).decode()}}).encode()
+
+
+def cf_fail_then_pollinations(method, url, headers=None, body=None,
+                             timeout=60):
+    if "cloudflare" in url:
+        return 500, "application/json", b"{}"
+    return 200, "image/jpeg", PNG
+
+
+ENV = {"PA_IMAGE_ENABLED": "1", "CLOUDFLARE_ACCOUNT_ID": "acct",
+       "CLOUDFLARE_API_TOKEN": "token"}
+
+
+class ImageGenTests(unittest.TestCase):
+    def setUp(self):
+        image_gen._cache.clear()
+        image_gen._quota.__init__()
+
+    def test_flag_off_refuses(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(image_gen.ImageError) as ctx:
+                image_gen.generate_image("u1", "a red orb", http=cf_ok)
+        self.assertEqual(ctx.exception.status, 503)
+
+    def test_cloudflare_primary_and_cache(self):
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            first = image_gen.generate_image("u1", "a red orb", http=cf_ok)
+            second = image_gen.generate_image("u1", "a red orb", http=cf_ok)
+        self.assertEqual(first["provider"], "cloudflare")
+        self.assertEqual(base64.b64decode(first["image_base64"]), PNG)
+        self.assertFalse(first["cached"])
+        self.assertTrue(second["cached"])
+
+    def test_pollinations_fallback(self):
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            result = image_gen.generate_image(
+                "u1", "a red orb", http=cf_fail_then_pollinations)
+        self.assertEqual(result["provider"], "pollinations-slow-free")
+
+    def test_owner_rules_block_and_prefix(self):
+        env = {**ENV, "PA_IMAGE_OWNER_RULES_JSON": json.dumps(
+            {"blocked_terms": ["forbidden"], "style_prefix": "luxury"})}
+        seen = {}
+
+        def capture(method, url, headers=None, body=None, timeout=60):
+            seen["prompt"] = json.loads(body)["prompt"]
+            return cf_ok(method, url, headers, body, timeout)
+
+        with mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(image_gen.ImageError):
+                image_gen.generate_image("u1", "a forbidden thing",
+                                         http=capture)
+            image_gen.generate_image("u1", "red orb", http=capture)
+        self.assertEqual(seen["prompt"], "luxury red orb")
+
+    def test_content_type_and_quota_refund_on_failure(self):
+        def both_fail(method, url, headers=None, body=None, timeout=60):
+            return 500, "application/json", b"{}"
+        env = {**ENV, "PA_IMAGE_PER_USER_DAY": "1"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(image_gen.ImageError):
+                image_gen.generate_image("u1", "boom", http=both_fail)
+            # Refunded: the one daily slot is still available.
+            ok = image_gen.generate_image("u1", "red orb", http=cf_ok)
+        self.assertEqual(ok["content_type"], "image/png")
+
+    def test_network_error_is_502_not_crash(self):
+        import urllib.error
+        with mock.patch.dict(os.environ, ENV, clear=True), \
+             mock.patch("urllib.request.urlopen",
+                        side_effect=urllib.error.URLError("down")):
+            with self.assertRaises(image_gen.ImageError) as ctx:
+                image_gen._http("GET", "https://example.invalid/x")
+        self.assertEqual(ctx.exception.status, 502)
+
+    def test_bad_quota_env_falls_back_to_defaults(self):
+        env = {**ENV, "PA_IMAGE_PER_USER_DAY": "lots",
+               "PA_IMAGE_OWNER_RULES_JSON": "not json"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            rules = image_gen.OwnerRules.from_env()
+        self.assertEqual((rules.per_user_day, rules.blocked_terms),
+                         (5, []))  # owner rules empty by default
+
+    def test_per_user_quota(self):
+        env = {**ENV, "PA_IMAGE_PER_USER_DAY": "1"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            image_gen.generate_image("u1", "one", http=cf_ok)
+            with self.assertRaises(image_gen.ImageError) as ctx:
+                image_gen.generate_image("u1", "two", http=cf_ok)
+        self.assertEqual(ctx.exception.status, 429)
+
+
+if __name__ == "__main__":
+    unittest.main()

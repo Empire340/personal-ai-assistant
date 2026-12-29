@@ -195,6 +195,41 @@ class Phase2StudioTests(unittest.TestCase):
         self.assertTrue(out["reply"].strip())
     def test_reply_empty_rejected(self):
         with self.assertRaises(core.ApiError): core.reply(self.user, "")
+    def test_image_validation_and_unconfigured_503(self):
+        with self.assertRaises(core.ApiError) as ctx:
+            core.image(self.user, "  ")
+        self.assertEqual(ctx.exception.status, 422)
+        with self.assertRaises(core.ApiError) as ctx:
+            core.image(self.user, "a red orb", "huge")
+        self.assertEqual(ctx.exception.status, 422)
+        # Flag off (default): honest 503, never a fake success.
+        with mock.patch.dict(os.environ, {"PA_IMAGE_ENABLED": ""}):
+            with self.assertRaises(core.ApiError) as ctx:
+                core.image(self.user, "a red orb")
+        self.assertEqual(ctx.exception.status, 503)
+    def test_image_gated_by_owner_deny_rule(self):
+        assistant = core.assistant_for(self.user)
+        try:
+            assistant.permissions.add_rule(
+                self.user, {"action_pattern": "tool.image_generate",
+                            "effect": "deny"})
+        finally:
+            assistant.store.close()
+        with mock.patch.dict(os.environ, {"PA_IMAGE_ENABLED": "1"}), \
+             mock.patch.object(core.image_gen, "generate_image") as gen:
+            with self.assertRaises(core.ApiError) as ctx:
+                core.image(self.user, "a red orb")
+        self.assertEqual(ctx.exception.status, 403)
+        gen.assert_not_called()  # blocked before any provider call
+    def test_image_success_passes_through(self):
+        fake = {"image_base64": "AAAA", "content_type": "image/png",
+                "provider": "cloudflare", "size": "square",
+                "cached": False}
+        with mock.patch.object(core.image_gen, "generate_image",
+                               return_value=fake) as gen:
+            out = core.image(self.user, "a red orb", "portrait")
+        self.assertEqual(out, fake)
+        gen.assert_called_once_with(self.user, "a red orb", "portrait")
 
 
 class StripEmotionTagsTests(unittest.TestCase):
