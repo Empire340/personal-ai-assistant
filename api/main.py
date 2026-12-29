@@ -38,9 +38,19 @@ async def api_error_handler(_, exc: core.ApiError):
                         content={"detail": exc.detail})
 
 
+@app.exception_handler(core.SupabaseStoreError)
+async def supabase_store_error_handler(_, exc: core.SupabaseStoreError):
+    # Sanitized already (no bodies/tokens); cloud store unavailable.
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
 class Credentials(BaseModel):
     email: str
     password: str
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
 
 
 class ChatRequest(BaseModel):
@@ -66,6 +76,11 @@ def sign_in(body: Credentials):
 @app.post("/auth/sign-up")
 def sign_up(body: Credentials):
     return core.sign_up(body.email, body.password)
+
+
+@app.post("/auth/refresh")
+def refresh(body: RefreshRequest):
+    return core.refresh(body.refresh_token)
 
 
 @app.get("/me")

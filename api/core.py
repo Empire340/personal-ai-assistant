@@ -12,6 +12,7 @@ No additional restriction layer is added here.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import re
@@ -30,6 +31,15 @@ from personal_ai.config import Config  # noqa: E402
 from personal_ai.permissions import PermissionManager  # noqa: E402
 from personal_ai.providers import get_provider, open_request  # noqa: E402
 from personal_ai.store import Store  # noqa: E402
+from personal_ai.supabase_store import (  # noqa: E402
+    SupabaseStore, SupabaseStoreError)
+
+# The verified caller's Supabase JWT for the current request. RLS needs
+# the user's own token on every PostgREST call (never a service-role
+# key); verify_token() binds it here so route handlers keep passing
+# only the verified user_id. ContextVar = isolated per request/task.
+_request_token: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "pa_request_token", default="")
 
 
 class ApiError(Exception):
@@ -190,6 +200,7 @@ def _session_payload(res: dict) -> dict:
     return {
         "access_token": token,
         "refresh_token": res.get("refresh_token", ""),
+        "expires_at": res.get("expires_at"), "expires_in": res.get("expires_in"),
         "user": {"id": uid, "email": user.get("email", ""),
                  "is_admin": is_admin_email(user.get("email", ""))},
     }
@@ -203,6 +214,19 @@ def sign_in(email: str, password: str) -> dict:
         res = pa_auth.sign_in(email.strip(), password)
     except urllib.error.HTTPError:
         raise ApiError(401, "Sign-in failed. Check your email and password.")
+    except Exception:
+        raise ApiError(502, "Could not reach the auth service. Try again.")
+    return _session_payload(res)
+
+
+def refresh(refresh_token: str) -> dict:
+    _require_auth_configured()
+    if not refresh_token.strip():
+        raise ApiError(401, "Session expired or invalid. Sign in again.")
+    try:
+        res = pa_auth.refresh_token_grant(refresh_token.strip())
+    except urllib.error.HTTPError:
+        raise ApiError(401, "Session expired or invalid. Sign in again.")
     except Exception:
         raise ApiError(502, "Could not reach the auth service. Try again.")
     return _session_payload(res)
@@ -250,17 +274,38 @@ def verify_token(token: str) -> dict:
         uid = str(UUID(uid))
     except (ValueError, TypeError, AttributeError):
         raise ApiError(401, "Session expired or invalid. Sign in again.")
+    _request_token.set(token)
     return {"id": uid, "email": user.get("email", "")}
 
 
-def assistant_for(user_id: str) -> Assistant:
-    """Assistant bound to one verified user, private store + owner rules."""
+def assistant_for(user_id: str, token: str | None = None) -> Assistant:
+    """Assistant bound to one verified user, private store + owner rules.
+
+    PA_STORE_BACKEND=sqlite (default): private per-user SQLite file.
+    PA_STORE_BACKEND=supabase: cloud store — history/memories/settings
+    in Supabase Postgres, every request carrying the verified user's
+    own JWT so RLS (auth.uid() = user_id) is the boundary. Permanent
+    until the user deletes; no auto-delete anywhere. Permissions stay
+    per-user local SQLite (known boundary, resets on redeploy).
+    """
     config = Config.from_env()
+    if config.store_backend not in ("sqlite", "supabase"):
+        raise ApiError(503, "PA_STORE_BACKEND must be sqlite or supabase.")
     if config.store_backend == "supabase":
-        # Phase 1 keeps SQLite default; Supabase store needs the session for
-        # RLS and is Phase C. Fail clearly instead of silently mixing.
-        raise ApiError(503, "PA_STORE_BACKEND=supabase is not wired in the "
-                            "API yet (Phase C). Use sqlite.")
+        jwt = token if token is not None else _request_token.get()
+        if not jwt:
+            raise ApiError(503, "Cloud history needs a verified session; "
+                                "sign in again.")
+        try:
+            store = SupabaseStore({"id": user_id, "token": jwt})
+        except SupabaseStoreError as exc:
+            raise ApiError(503, str(exc)) from None
+        config = _apply_stored_config(store, config)
+        assistant = Assistant(store, provider=get_provider(config),
+                              config=config, user_id=user_id)
+        assistant.permissions = PermissionManager(
+            config.db_path_for_user(f"permissions:{user_id}"))
+        return assistant
     store = Store(config.db_path_for_user(user_id))
     # Owner personality/intelligence config (Admin API) lives in this
     # user's private DB settings; only the admin can write it, and it
