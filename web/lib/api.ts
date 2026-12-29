@@ -4,20 +4,262 @@ export type User = { id: string; email: string };
 export type Session = { access_token: string; refresh_token: string; user: User };
 export type Message = { role: string; content: string; created_at?: string };
 export type Memory = { id: string; text: string; kind: string; status: string; created_at?: string };
+export type ChatResult = {
+  reply: string;
+  provider?: string;
+  recalled?: { id: string; text: string }[];
+  /** True when the reply arrived token-by-token over SSE. */
+  streamed: boolean;
+};
 
-export async function api<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
-  const headers = new Headers(options.headers);
-  if (options.body) headers.set("Content-Type", "application/json");
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}${path}`, { ...options, headers, cache: "no-store" });
-  } catch {
-    throw new Error("Could not reach the Personal AI service. Check the API URL and try again.");
+/** RequestInit plus a client-side deadline. `signal` still works as usual. */
+export type ApiOptions = RequestInit & { timeoutMs?: number };
+
+export class ApiError extends Error {
+  readonly status?: number;
+  readonly code: "http" | "network" | "timeout" | "aborted" | "stream";
+  constructor(message: string, code: ApiError["code"] = "http", status?: number) {
+    super(message);
+    this.name = code === "aborted" ? "AbortError" : code === "timeout" ? "TimeoutError" : "ApiError";
+    this.code = code;
+    this.status = status;
   }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof data?.detail === "string" ? `${data.detail} (HTTP ${response.status})` : `Request failed (${response.status}).`);
-  return data as T;
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof ApiError
+    ? error.code === "aborted"
+    : error instanceof DOMException && error.name === "AbortError";
+}
+
+const NETWORK_MESSAGE = "Could not reach the Personal AI service. Check the API URL and try again.";
+
+/**
+ * Merge the caller's signal with an optional timeout into one signal.
+ * Returns a cleanup function that must run when the request settles, plus
+ * flags so callers can tell a user abort apart from a timeout.
+ */
+function deadline(signal: AbortSignal | null | undefined, timeoutMs?: number) {
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) controller.abort(signal.reason);
+  else signal?.addEventListener("abort", onAbort, { once: true });
+  const arm = (ms?: number) => {
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    if (ms && ms > 0 && !controller.signal.aborted) {
+      timer = setTimeout(() => { timedOut = true; controller.abort(); }, ms);
+    }
+  };
+  arm(timeoutMs);
+  return {
+    signal: controller.signal,
+    /** Restart the countdown (streaming: an idle timeout, not a total cap). */
+    arm,
+    get timedOut() { return timedOut; },
+    get userAborted() { return Boolean(signal?.aborted); },
+    cleanup() {
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
+function detailMessage(data: unknown, status: number): string {
+  const detail = (data as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string" && detail) return `${detail} (HTTP ${status})`;
+  if (Array.isArray(detail)) {
+    const first = detail.find(item => item && typeof item === "object" && "msg" in item) as { msg?: unknown } | undefined;
+    if (typeof first?.msg === "string") return `${first.msg} (HTTP ${status})`;
+  }
+  return `Request failed (${status}).`;
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  const text = await response.text().catch(() => "");
+  if (!text) return {};
+  try { return JSON.parse(text); } catch { return {}; }
+}
+
+export async function api<T>(path: string, options: ApiOptions = {}, token?: string): Promise<T> {
+  const { timeoutMs, signal, ...init } = options;
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set("Content-Type", "application/json");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const limit = deadline(signal, timeoutMs);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store", signal: limit.signal });
+    } catch (error) {
+      if (limit.userAborted) throw new ApiError("Request cancelled.", "aborted");
+      if (limit.timedOut) throw new ApiError("The service took too long to respond. Please try again.", "timeout");
+      if (isAbortError(error)) throw new ApiError("Request cancelled.", "aborted");
+      throw new ApiError(NETWORK_MESSAGE, "network");
+    }
+    const data = await readJson(response);
+    if (limit.userAborted) throw new ApiError("Request cancelled.", "aborted");
+    if (limit.timedOut) throw new ApiError("The service took too long to respond. Please try again.", "timeout");
+    if (!response.ok) throw new ApiError(detailMessage(data, response.status), "http", response.status);
+    return data as T;
+  } finally {
+    limit.cleanup();
+  }
+}
+
+type StreamEvent = {
+  delta?: unknown;
+  token?: unknown;
+  content?: unknown;
+  text?: unknown;
+  done?: unknown;
+  reply?: unknown;
+  provider?: unknown;
+  recalled?: unknown;
+  error?: unknown;
+  detail?: unknown;
+};
+
+export type StreamChatOptions = {
+  onDelta?: (delta: string, accumulated: string) => void;
+  signal?: AbortSignal;
+  /** Deadline for the first byte/event; also the /chat fallback deadline. */
+  timeoutMs?: number;
+  /** Max silence between stream chunks once data is flowing. */
+  idleTimeoutMs?: number;
+};
+
+/** Statuses that mean "no streaming endpoint here" rather than a real failure. */
+const STREAM_UNSUPPORTED = new Set([404, 405, 501]);
+/** Transient gateway failures before any delta: safe to retry via /chat. */
+const STREAM_RETRYABLE = new Set([502, 503, 504]);
+
+/**
+ * POST /chat/stream (auth header, JSON {message}) and consume SSE frames:
+ * `data: {"delta": "..."}` … then `data: {"done": true, "reply": "..."}`.
+ * Falls back to POST /chat when the endpoint is missing/unsupported or dies
+ * before producing any text — never after deltas, so a turn is never sent
+ * twice once the user can see it. User aborts never fall back.
+ */
+export async function streamChat(message: string, token: string, options: StreamChatOptions = {}): Promise<ChatResult> {
+  const { onDelta, signal, timeoutMs = 30_000, idleTimeoutMs = 30_000 } = options;
+  const fallback = async (): Promise<ChatResult> => {
+    const result = await api<Omit<ChatResult, "streamed">>(
+      "/chat",
+      { method: "POST", body: JSON.stringify({ message }), signal, timeoutMs: Math.max(timeoutMs, 60_000) },
+      token,
+    );
+    return { ...result, reply: result.reply || "", streamed: false };
+  };
+
+  const limit = deadline(signal, timeoutMs);
+  let accumulated = "";
+  try {
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}/chat/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+        body: JSON.stringify({ message }),
+        cache: "no-store",
+        signal: limit.signal,
+      });
+    } catch (error) {
+      if (limit.userAborted || (isAbortError(error) && !limit.timedOut)) throw new ApiError("Request cancelled.", "aborted");
+      // Timed out or unreachable before any text: one plain /chat attempt.
+      limit.cleanup();
+      return fallback();
+    }
+
+    const contentType = response.headers.get("content-type") || "";
+    if (!response.ok) {
+      const data = await readJson(response);
+      if (STREAM_UNSUPPORTED.has(response.status) || STREAM_RETRYABLE.has(response.status)) {
+        limit.cleanup();
+        return fallback();
+      }
+      throw new ApiError(detailMessage(data, response.status), "http", response.status);
+    }
+    if (!contentType.includes("text/event-stream") || !response.body) {
+      // A non-SSE 200: use a JSON reply if that is what came back.
+      const data = await readJson(response) as { reply?: unknown; provider?: string; recalled?: ChatResult["recalled"] };
+      if (typeof data?.reply === "string") return { reply: data.reply, provider: data.provider, recalled: data.recalled, streamed: false };
+      limit.cleanup();
+      return fallback();
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalReply: string | undefined;
+    let provider: string | undefined;
+    let recalled: ChatResult["recalled"];
+    let sawDone = false;
+
+    const handleFrame = (frame: string) => {
+      for (const line of frame.split(/\r?\n/)) {
+        if (!line.startsWith("data:")) continue; // comments, event:, id:, retry:
+        const payload = line.slice(5).trim();
+        if (!payload || payload === "[DONE]") { if (payload === "[DONE]") sawDone = true; continue; }
+        let event: StreamEvent;
+        try { event = JSON.parse(payload) as StreamEvent; }
+        catch { // tolerate a plain-text delta frame
+          accumulated += payload;
+          onDelta?.(payload, accumulated);
+          continue;
+        }
+        const failure = typeof event.error === "string" ? event.error : typeof event.detail === "string" ? event.detail : "";
+        if (failure) throw new ApiError(failure, "stream");
+        const delta = [event.delta, event.token, event.content, event.text].find(value => typeof value === "string") as string | undefined;
+        if (delta) {
+          accumulated += delta;
+          onDelta?.(delta, accumulated);
+        }
+        if (event.done) {
+          sawDone = true;
+          if (typeof event.reply === "string") finalReply = event.reply;
+          if (typeof event.provider === "string") provider = event.provider;
+          if (Array.isArray(event.recalled)) recalled = event.recalled as ChatResult["recalled"];
+        }
+      }
+    };
+
+    try {
+      for (;;) {
+        limit.arm(accumulated || sawDone ? idleTimeoutMs : timeoutMs);
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let split: number;
+        while ((split = buffer.search(/\r?\n\r?\n/)) >= 0) {
+          const frame = buffer.slice(0, split);
+          buffer = buffer.slice(split).replace(/^\r?\n\r?\n/, "");
+          handleFrame(frame);
+        }
+        if (sawDone) { await reader.cancel().catch(() => {}); break; }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) handleFrame(buffer);
+    } catch (error) {
+      await reader.cancel().catch(() => {});
+      if (limit.userAborted) throw new ApiError("Request cancelled.", "aborted");
+      if (error instanceof ApiError) throw error;
+      if (limit.timedOut) {
+        if (!accumulated) { limit.cleanup(); return fallback(); }
+        throw new ApiError("The reply stalled partway through. What arrived is shown above.", "timeout");
+      }
+      if (!accumulated) { limit.cleanup(); return fallback(); }
+      throw new ApiError("The connection dropped partway through the reply. What arrived is shown above.", "stream");
+    }
+
+    const reply = finalReply ?? accumulated;
+    if (!reply && !sawDone) { limit.cleanup(); return fallback(); }
+    return { reply, provider, recalled, streamed: true };
+  } finally {
+    limit.cleanup();
+  }
 }
 
 export function savedToken(): string | null {
