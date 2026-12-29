@@ -330,10 +330,36 @@ class OpenAIProvider:
         messages.append({"role": "user", "content": user_text})
         return messages
 
+    # Fastest small free models first (OpenRouter public list checked
+    # 2026-12-29). openrouter/free alone routes to ANY free model incl.
+    # huge slow reasoning ones - main cause of minute-long replies.
+    # Router stays last as safety net.
+    DEFAULT_FAST_MODELS = (
+        "nvidia/nemotron-3.5-lightning:free",
+        "liquid/lfm-3-1.7b:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+    )
+
+    def _candidates(self) -> list[str]:
+        if self.name != "openrouter":
+            return [self.config.model]
+        fast = [m.strip() for m in os.environ.get(
+            "PA_FAST_MODELS", "").split(",") if m.strip()]
+        fast = [m for m in fast
+                if m == "openrouter/free" or m.endswith(":free")]
+        if fast:
+            return fast
+        if self.config.model in ("", "openrouter/free"):
+            return list(self.DEFAULT_FAST_MODELS)
+        return [self.config.model]
+
     def _request(self, user_text: str, memories: list[str],
-                 history: list[dict], stream: bool):
+                 history: list[dict], stream: bool,
+                 candidates: list[str] | None = None):
+        candidates = candidates or self._candidates()
         payload_dict = {
-            "model": self.config.model,
+            "model": candidates[0],
             "messages": self._messages(user_text, memories, history),
         }
         if stream:
@@ -344,7 +370,7 @@ class OpenAIProvider:
         if max_tokens is None:
             # A sane default stops slow free models rambling for minutes;
             # owner config / PA_MAX_TOKENS can raise it (0 = no cap).
-            max_tokens = _env_int("PA_MAX_TOKENS", 800) or None
+            max_tokens = _env_int("PA_MAX_TOKENS", 500) or None
         if max_tokens is not None:
             payload_dict["max_tokens"] = max_tokens
         if self.name == "openrouter":
@@ -360,13 +386,8 @@ class OpenAIProvider:
             if effort and effort != "default":
                 payload_dict["reasoning"] = {
                     "effort": effort, "exclude": True}
-            fast = [m.strip() for m in os.environ.get(
-                "PA_FAST_MODELS", "").split(",") if m.strip()]
-            fast = [m for m in fast
-                    if m == "openrouter/free" or m.endswith(":free")]
-            if fast:
-                payload_dict["models"] = fast
-                payload_dict["model"] = fast[0]
+            if len(candidates) > 1:
+                payload_dict["models"] = candidates
         self._last_payload = payload_dict
         return urllib.request.Request(
             self.endpoint,
@@ -381,36 +402,81 @@ class OpenAIProvider:
 
     def reply(self, user_text: str, memories: list[str],
               history: list[dict]) -> ProviderReply:
-        request = self._request(user_text, memories, history, stream=False)
+        candidates = self._candidates()
+        request = self._request(user_text, memories, history,
+                                stream=False, candidates=candidates)
         key = _cache_key(self._last_payload)
         cached = _cache_get(key)
         if cached is not None:
             return ProviderReply(text=cached, provider=self.name,
-                                 model=self.config.model)
-        try:
-            with open_request(request, timeout=60) as response:
-                data = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:  # surface status, never the key
-            raise ProviderNotConfigured(f"{self.name} request failed: HTTP {exc.code}") from exc
-        text = data["choices"][0]["message"]["content"]
-        _cache_put(key, text)
-        return ProviderReply(text=text, provider=self.name, model=self.config.model)
+                                 model=candidates[0])
+        # Per-model deadline: a queued/slow free model fails over to
+        # the next fast one instead of hanging a minute+.
+        timeout = _env_int("PA_MODEL_TIMEOUT_S", 20) or 20
+        last_exc: Exception | None = None
+        for i, model in enumerate(candidates):
+            if i:
+                request = self._request(user_text, memories, history,
+                                        stream=False,
+                                        candidates=candidates[i:])
+            try:
+                with open_request(request, timeout=timeout) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+                text = data["choices"][0]["message"]["content"]
+                if not text:
+                    raise ValueError("empty reply")
+                _cache_put(key, text)
+                return ProviderReply(text=text, provider=self.name,
+                                     model=model)
+            except Exception as exc:  # timeout/429/5xx -> next model
+                last_exc = exc
+        code = getattr(last_exc, "code", None)
+        raise ProviderNotConfigured(
+            f"{self.name} request failed"
+            + (f": HTTP {code}" if code else f": {last_exc}"))
 
     def reply_stream(self, user_text: str, memories: list[str],
                      history: list[dict]) -> Iterator[str]:
-        """Yield reply text deltas as they arrive (stream=true SSE)."""
-        request = self._request(user_text, memories, history, stream=True)
+        """Yield reply text deltas as they arrive (stream=true SSE).
+
+        Each candidate model gets PA_STREAM_TIMEOUT_S (default 12s)
+        of silence; if it produces nothing, the next fast model is
+        tried. Once text has flowed, errors surface (no duplicate)."""
+        candidates = self._candidates()
+        request = self._request(user_text, memories, history,
+                                stream=True, candidates=candidates)
         key = _cache_key(self._last_payload)
         cached = _cache_get(key)
         if cached is not None:
             yield cached
             return
-        collected: list[str] = []
+        timeout = _env_int("PA_STREAM_TIMEOUT_S", 12) or 12
+        last_exc: Exception | None = None
+        for i in range(len(candidates)):
+            if i:
+                request = self._request(user_text, memories, history,
+                                        stream=True,
+                                        candidates=candidates[i:])
+            collected = []
+            try:
+                yield from self._stream_once(request, timeout, collected)
+            except Exception as exc:
+                if collected:
+                    raise
+                last_exc = exc
+                continue
+            _cache_put(key, "".join(collected))
+            return
+        code = getattr(last_exc, "code", None)
+        raise ProviderNotConfigured(
+            f"{self.name} request failed"
+            + (f": HTTP {code}" if code else f": {last_exc}"))
+
+    def _stream_once(self, request, timeout, collected):
         try:
-            response = open_request(request, timeout=120)
-        except urllib.error.HTTPError as exc:
-            raise ProviderNotConfigured(
-                f"{self.name} request failed: HTTP {exc.code}") from exc
+            response = open_request(request, timeout=timeout)
+        except urllib.error.HTTPError:
+            raise
         with response:
             for raw_line in response:
                 line = raw_line.decode("utf-8", "replace").strip()
@@ -423,7 +489,6 @@ class OpenAIProvider:
                     # Drain to EOF so the pooled connection stays reusable.
                     for _ in response:
                         pass
-                    _cache_put(key, "".join(collected))
                     return
                 try:
                     chunk = json.loads(data)
