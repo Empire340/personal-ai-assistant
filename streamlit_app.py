@@ -14,11 +14,27 @@ import streamlit as st
 from personal_ai.assistant import Assistant
 from personal_ai.director import direct as _direct
 from personal_ai.providers import ProviderNotConfigured
+from personal_ai.permissions import ApprovalRequired, PermissionDenied, PermissionManager
+
+
+def _session_user_id() -> str:
+    """Authenticated identity from the server-side session only.
+
+    Set at sign-in from the Supabase auth response (or admin/local sign-in);
+    never read from a form field, query param, or other client input.
+    """
+    _u = st.session_state.get("user") or {}
+    if _u.get("id"):
+        return str(_u["id"])
+    _e = str(_u.get("email", "")).strip().lower()
+    return "email:" + _e if _e else ""
 
 st.set_page_config(page_title="Empire's Personal AI", page_icon="🧠")
 
-# Streamlit Cloud secrets -> environment for the provider config.
-for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY", "ADMIN_EMAIL", "ADMIN_PASSWORD", "ADMIN_PASSWORD_HASH"):
+# Streamlit Cloud secrets -> environment (server-side only). The Supabase
+# service-role key is deliberately NOT loaded here: it is unused by this app
+# and must never reach client/mobile code.
+for _key in ("PA_PROVIDER", "PA_MODEL", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "FISH_API_KEY", "FISH_REFERENCE_ID", "SUPABASE_URL", "SUPABASE_ANON_KEY", "ADMIN_EMAIL", "ADMIN_PASSWORD", "ADMIN_PASSWORD_HASH"):
     try:
         if _key in st.secrets and not os.environ.get(_key):
             os.environ[_key] = str(st.secrets[_key])
@@ -64,12 +80,12 @@ if st.query_params.get("admin")=="1" and not st.session_state.get("admin_ok"):
     if st.button("Sign In as Admin",type="primary"):
         import os as _osA, hashlib as _hlA
         if _ae.lower()==_osA.environ.get("ADMIN_EMAIL","muskbillboard@gmail.com").lower() and ((_osA.environ.get("ADMIN_PASSWORD_HASH") and _hlA.sha256(_apw.encode()).hexdigest()==_osA.environ.get("ADMIN_PASSWORD_HASH")) or (_osA.environ.get("ADMIN_PASSWORD") and _apw==_osA.environ.get("ADMIN_PASSWORD"))):
-            st.session_state.admin_ok=True; st.session_state.user={"email":_ae,"admin":True}; st.rerun()
+            st.session_state.admin_ok=True; st.session_state.user={"id":"admin:"+_ae.strip().lower(),"email":_ae,"admin":True}; st.rerun()
         else: st.error("Wrong admin credentials.")
     st.stop()
 
 # Landing + auth gate (preview approved flow; bypass if Supabase not configured yet for Musk testing)
-from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin
+from personal_ai.auth import configured as _auth_configured, sign_up as _sign_up, sign_in as _sign_in, is_admin as _is_admin, user_id_from_response as _uid_from_res
 if "user" not in st.session_state and st.session_state.get("show_auth"):
     st.markdown("# Musk's Personal AI Assistant")
     st.markdown("## Sign In / Sign Up")
@@ -77,11 +93,11 @@ if "user" not in st.session_state and st.session_state.get("show_auth"):
     _email=st.text_input("Email"); _pw=st.text_input("Password",type="password")
     if st.button("Enter Dashboard",type="primary"):
         if not _email or not _pw: st.error("Enter email and password.")
-        elif not _auth_configured(): st.session_state.user={"email":_email,"admin":True}; st.rerun()
+        elif not _auth_configured(): st.session_state.user={"id":"local:"+_email.strip().lower(),"email":_email,"admin":True}; st.rerun()
         else:
             try:
                 _res=_sign_up(_email,_pw) if _mode=="Sign Up" else _sign_in(_email,_pw)
-                st.session_state.user={"email":_email,"admin":_is_admin(_email),"token":_res.get("access_token","")}; st.rerun()
+                st.session_state.user={"id":_uid_from_res(_res,_email),"email":_email,"admin":_is_admin(_email),"token":_res.get("access_token","")}; st.rerun()
             except Exception as e: st.error(f"Auth error: {e}")
     if st.button("← Back to landing"):
         st.session_state.show_auth=False; st.rerun()
@@ -288,16 +304,37 @@ if "user" not in st.session_state:
         if not _email or not _pw:
             st.error("Enter email and password.")
         elif not _auth_configured():
-            st.session_state.user={"email":_email,"admin":True}; st.rerun()
+            st.session_state.user={"id":"local:"+_email.strip().lower(),"email":_email,"admin":True}; st.rerun()
         else:
             try:
                 _res=_sign_up(_email,_pw) if _mode=="Sign Up" else _sign_in(_email,_pw)
-                st.session_state.user={"email":_email,"admin":_is_admin(_email),"token":_res.get("access_token","")}; st.rerun()
+                st.session_state.user={"id":_uid_from_res(_res,_email),"email":_email,"admin":_is_admin(_email),"token":_res.get("access_token","")}; st.rerun()
             except Exception as e: st.error(f"Auth error: {e}")
     st.stop()
 
 assistant: Assistant = st.session_state.assistant
 store = assistant.store
+_auth_uid = _session_user_id()
+if _auth_uid and (assistant.permissions is None or assistant.user_id != _auth_uid):
+    assistant.permissions = PermissionManager(store)
+    assistant.user_id = _auth_uid
+
+
+def _sensitive(action, fn, resource=None):
+    """Sensitive operation gate using the authenticated session identity.
+
+    Owner-configurable operational permissions only; no behavioural
+    restrictions. With no owner rules configured this allows the action,
+    preserving existing functionality. Normal chat never goes through here.
+    """
+    try:
+        return assistant.execute_sensitive(action, fn, resource=resource)
+    except ApprovalRequired:
+        st.info("This action needs your approval first (owner permission rule).")
+        return None
+    except PermissionDenied:
+        st.error("Blocked by your owner permission rule for this action.")
+        return None
 
 # ===== Customer dashboard (Canva-style) — landing/auth above unchanged =====
 import html as _html
@@ -361,7 +398,7 @@ _s2.markdown('<div class="stat-card"><span class="pill gold">🎙️ VOICES</spa
 _s3.markdown('<div class="stat-card"><span class="pill mint">✨ FOR YOU</span><h3>Fresh ideas</h3><p>Captions, replies and plans in your style — new suggestions as T-Wise learns you.</p><div class="placeholder-line short"></div><div class="placeholder-line"></div><div class="placeholder-line mid"></div></div>', unsafe_allow_html=True)
 st.write("")
 
-def fish_tts(text, reference_id=None):
+def _fish_tts_raw(text, reference_id=None):
     import os, urllib.request, json
     key=os.environ.get("FISH_API_KEY","")
     if not key:
@@ -370,6 +407,11 @@ def fish_tts(text, reference_id=None):
     req=urllib.request.Request("https://api.fish.audio/v1/tts",data=json.dumps({"text":text[:1000],"reference_id":ref}).encode(),headers={"Authorization":f"Bearer {key}","Content-Type":"application/json","model":"s3-pro-free"})
     with urllib.request.urlopen(req,timeout=60) as r:
         return r.read()
+
+def fish_tts(text, reference_id=None):
+    return _sensitive("tool.voice_generate",
+                      lambda: _fish_tts_raw(text, reference_id))
+
 
 _d1,_d2=st.columns(2)
 _d1.markdown('<div class="feature-card"><span class="pill">START HERE</span><h3>🤖 Chat with TYWISE</h3><p>Ask anything, plan your day, or say “remember that…” and it learns you.</p></div>', unsafe_allow_html=True)
@@ -443,28 +485,49 @@ with voice_tab:
                 with st.spinner("Generating voice..."):
                     _audio=fish_tts(st.session_state.tts_text.strip(), _voice_id.strip())
                 if _audio:
-                    st.success("Voice ready"); st.audio(_audio,format="audio/mp3")
-                    st.download_button("⬇️ Download MP3",_audio,file_name="empire-voice.mp3",mime="audio/mpeg")
-                    try:
-                        import subprocess as _sp
-                        _ogg=_sp.run(["ffmpeg","-y","-i","pipe:0","-c:a","libopus","-b:a","32k","-f","ogg","pipe:1"],input=_audio,capture_output=True,timeout=60).stdout
-                        if _ogg: st.download_button("🎙️ Share as voice note (OGG/Opus)",_ogg,file_name="empire-voice-note.ogg",mime="audio/ogg")
-                    except Exception: pass
-                    st.write("**Share as voice note**")
-                    import subprocess as _sp
-                    def _conv(args):
-                        try: return _sp.run(["ffmpeg","-y","-i","pipe:0"]+args+["pipe:1"],input=_audio,capture_output=True,timeout=60).stdout
-                        except Exception: return b""
-                    _opus=_conv(["-ac","1","-c:a","libopus","-b:a","32k","-f","ogg"])
-                    _m4a=_conv(["-ac","1","-c:a","aac","-b:a","64k","-f","ipod"])
-                    if _opus:
-                        st.download_button("WhatsApp voice note (.opus)",_opus,file_name="voice-note.opus",mime="audio/ogg")
-                        st.download_button("Telegram / Discord voice note (.ogg)",_opus,file_name="voice-note.ogg",mime="audio/ogg")
-                    if _m4a:
-                        st.download_button("Signal / iMessage / Messenger (.m4a)",_m4a,file_name="voice-note.m4a",mime="audio/mp4")
-                    st.caption("Instagram, Facebook, X: no external voice-note import — share via app recording or waveform video/file. Messenger may show audio clip/file.")
-                else: st.info('Add FISH_API_KEY = "your key" in Streamlit Secrets, then reboot.')
+                    st.session_state.voice_audio=_audio
+                else: st.info('Add FISH_API_KEY in Streamlit Secrets to enable voice.')
             except Exception as e: st.error(f"Fish Audio error: {e}")
+    _audio=st.session_state.get("voice_audio")
+    if _audio:
+        st.success("Voice ready"); st.audio(_audio,format="audio/mp3")
+        st.download_button("⬇️ Download MP3",_audio,file_name="voice-message.mp3",mime="audio/mpeg")
+        import subprocess as _sp
+        def _conv(args):
+            try: return _sp.run(["ffmpeg","-y","-i","pipe:0"]+args+["pipe:1"],input=_audio,capture_output=True,timeout=60).stdout
+            except Exception: return b""
+        _opus=_conv(["-ac","1","-c:a","libopus","-b:a","32k","-f","ogg"])
+        _m4a=_conv(["-ac","1","-c:a","aac","-b:a","64k","-f","ipod"])
+        st.write("**Send as voice note**")
+        if _opus:
+            st.download_button("WhatsApp voice note (.opus)",_opus,file_name="voice-message.opus",mime="audio/ogg")
+            st.download_button("Telegram voice note (.ogg)",_opus,file_name="voice-message.ogg",mime="audio/ogg")
+        if _m4a:
+            st.download_button("Signal / iMessage / Messenger (.m4a)",_m4a,file_name="voice-message.m4a",mime="audio/mp4")
+        st.write("**Discord**")
+        _webhook=st.text_input("Discord webhook link", type="password", key="discord_webhook", help="Discord channel → Edit Channel → Integrations → Webhooks → Copy Webhook URL. Paste it here once per session; it is not saved in code.")
+        if st.button("🎙️ Send to Discord as voice note", type="primary"):
+            if not _webhook.strip(): st.warning("Paste your Discord webhook link first.")
+            elif not _opus: st.error("Voice-note conversion failed.")
+            else:
+                try:
+                    import base64 as _b64, json as _json, struct as _struct, urllib.request as _req, uuid as _uuid
+                    _pcm=_sp.run(["ffmpeg","-y","-i","pipe:0","-ac","1","-ar","8000","-f","s16le","pipe:1"],input=_audio,capture_output=True,timeout=60).stdout
+                    _samples=_struct.unpack("<%dh"%(len(_pcm)//2),_pcm) if len(_pcm)>=2 else ()
+                    _duration=max(1.0,len(_samples)/8000.0)
+                    _bars=64; _wave=bytearray()
+                    for _i in range(_bars):
+                        _chunk=_samples[_i*len(_samples)//_bars:(_i+1)*len(_samples)//_bars] or (0,)
+                        _wave.append(min(255,int(max(abs(_x) for _x in _chunk)/32768*255)))
+                    _payload={"flags":8192,"attachments":[{"id":0,"filename":"voice-message.ogg","duration_secs":round(_duration,2),"waveform":_b64.b64encode(bytes(_wave)).decode()}]}
+                    _boundary="----"+_uuid.uuid4().hex
+                    _body=(f"--{_boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n"+_json.dumps(_payload)+f"\r\n--{_boundary}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"voice-message.ogg\"\r\nContent-Type: audio/ogg\r\n\r\n").encode()+_opus+f"\r\n--{_boundary}--\r\n".encode()
+                    _request=_req.Request(_webhook.strip(),data=_body,headers={"Content-Type":f"multipart/form-data; boundary={_boundary}"},method="POST")
+                    with _req.urlopen(_request,timeout=30) as _resp:
+                        if _resp.status in (200,204): st.success("Sent to Discord as a voice note — no filename showing.")
+                        else: st.error(f"Discord returned {_resp.status}.")
+                except Exception as e: st.error(f"Discord send failed: {e}")
+        st.caption("Instagram, Facebook, X: no external voice-note import — share via app recording or waveform video/file. Messenger may show audio clip/file.")
 
 with backup_tab:
     st.markdown('<div class="soft-card"><span class="pill">⚙️ SETTINGS</span><h3>Your memory, account &amp; backup</h3><p>Everything personal lives here — your dashboard stays clean with just AI and Voice.</p></div>', unsafe_allow_html=True)
@@ -480,7 +543,7 @@ with backup_tab:
         st.write(f"**#{memory.id}** [{memory.status}] {memory.text}")
     query = st.text_input("Forget memories matching")
     if st.button("Forget matching") and query:
-        forgotten = assistant.forget(query)
+        forgotten = _sensitive("memory.delete", lambda: assistant.forget(query), resource=query) or []
         st.success(f"Forgotten {len(forgotten)} matching memories.")
         st.rerun()
 
@@ -493,7 +556,7 @@ with backup_tab:
             st.markdown(f"**{_label}**")
             st.caption("Not connected")
             if st.button(f"Connect {_label.split(' ',1)[1]}", key=f"connect_{_key}", use_container_width=True):
-                st.info(f"{_label} connection is coming here — you will sign in securely on {_label.split(' ',1)[1]} to finish connecting.")
+                _sensitive("sensitive.social_connect", lambda: st.info(f"{_label} connection is coming here — you will sign in securely on {_label.split(' ',1)[1]} to finish connecting."), resource=_key)
 
 with backup_tab:
     st.markdown("### 🗄️ Database & Storage")
@@ -508,17 +571,21 @@ with backup_tab:
     if not st.session_state.get("admin_ok"):
         _ap=st.text_input("Admin password",type="password",key="admin_pw")
         if st.button("Admin sign-in"):
-            if _os3.environ.get("ADMIN_PASSWORD", "ADMIN_PASSWORD_HASH") and _ap==_os3.environ.get("ADMIN_PASSWORD", "ADMIN_PASSWORD_HASH"):
+            import hashlib as _hl3
+            if (_os3.environ.get("ADMIN_PASSWORD_HASH") and _hl3.sha256(_ap.encode()).hexdigest()==_os3.environ.get("ADMIN_PASSWORD_HASH")) or (_os3.environ.get("ADMIN_PASSWORD") and _ap==_os3.environ.get("ADMIN_PASSWORD")):
                 st.session_state.admin_ok=True; st.rerun()
             else: st.error("Wrong admin password or ADMIN_PASSWORD not set in Secrets.")
     else:
         st.markdown('<div style="background:#7f1d1d;color:white;padding:20px;border-radius:18px"><h2>👑 ADMIN DASHBOARD</h2><p>Users · Create user · View as customer · Storage/usage · Provider/model · Controls</p></div>',unsafe_allow_html=True)
         st.dataframe([{"email":"muskbillboard@gmail.com","role":"admin","status":"active"}])
-        st.text_input("Create user email"); st.button("Create user")
+        _cu_email=st.text_input("Create user email")
+        if st.button("Create user"):
+            _sensitive("admin.create_user", lambda: st.info("Manage users in Supabase Auth dashboard until service key is connected server-side."), resource=_cu_email or None)
         st.caption("Change admin password: update ADMIN_PASSWORD_HASH in Streamlit Secrets.")
         st.write("**Users** — manage in Supabase Auth dashboard; disable/delete/roles there until service key connected.")
         if st.button("👁️ View as customer"):
-            st.session_state.view_as_customer=True; st.rerun()
+            if _sensitive("admin.view_as_customer", lambda: True):
+                st.session_state.view_as_customer=True; st.rerun()
         if st.session_state.get("view_as_customer"):
             st.info("Customer preview: AI + Voice only, no admin/provider.")
             if st.button("Exit customer preview"):
@@ -528,10 +595,13 @@ with backup_tab:
     st.caption("Profile, credentials/account, backup, export and import live here.")
     st.markdown("### 🛡️ Backup")
     if st.button("Back up database"):
-        st.success(f"Backup written: {store.backup_db('data/backups')}")
-    st.download_button(
+        _bp=_sensitive("account.backup", lambda: store.backup_db('data/backups'))
+        if _bp: st.success(f"Backup written: {_bp}")
+    _export=_sensitive("account.export", lambda: json.dumps(store.export_dict(), indent=2))
+    if _export is not None:
+        st.download_button(
         "Download JSON export",
-        data=json.dumps(store.export_dict(), indent=2),
+        data=_export,
         file_name="personal_ai_export.json",
         mime="application/json",
-    )
+        )
