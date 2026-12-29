@@ -13,9 +13,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fastapi import Depends, FastAPI, Header  # noqa: E402
+from fastapi import Depends, FastAPI, Header, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.responses import JSONResponse, StreamingResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 import core  # noqa: E402
@@ -78,9 +78,41 @@ def chat(body: ChatRequest, user: dict = Depends(current_user)):
     return core.chat(user["id"], body.message)
 
 
+@app.post("/chat/stream")
+def chat_stream(body: ChatRequest, user: dict = Depends(current_user)):
+    """SSE chat: auth + validation happen before streaming starts, so
+    401/422 are normal HTTP errors. Then `event: delta` previews
+    ({"text": ...}, tags stripped), a final `event: done`
+    ({"reply", "provider", "recalled"} — authoritative, replace the
+    preview with it), or `event: error` ({"detail"})."""
+    import json as _json
+    events = core.chat_stream(user["id"], body.message)
+
+    def sse():
+        for event in events:
+            kind = event.pop("type")
+            yield f"event: {kind}\ndata: {_json.dumps(event)}\n\n"
+
+    return StreamingResponse(
+        sse(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache",
+                 "X-Accel-Buffering": "no"})
+
+
 @app.get("/conversations")
-def conversations(user: dict = Depends(current_user)):
-    return core.conversations(user["id"])
+def conversations(limit: int = 1000, user: dict = Depends(current_user)):
+    return core.conversations(user["id"], limit=max(1, min(limit, 10000)))
+
+
+@app.delete("/conversations/{message_id}")
+def delete_conversation(message_id: int, user: dict = Depends(current_user)):
+    # Only the signed-in user can delete his own history.
+    return core.delete_conversation_message(user["id"], message_id)
+
+
+@app.delete("/conversations")
+def clear_conversations(user: dict = Depends(current_user)):
+    return core.clear_conversations(user["id"])
 
 
 @app.get("/memories")
@@ -91,6 +123,13 @@ def memories(user: dict = Depends(current_user)):
 class VoiceRequest(BaseModel):
     text: str
     reference_id: str | None = None
+    # Musk flow: preview=true returns ONLY the mp3 preview + voice_id.
+    # After listening, download/share fetches only the chosen format
+    # from GET /voice/formats/{voice_id}?format=ogg|opus|m4a|mp3.
+    # format=<one> converts only that format; neither flag keeps the
+    # legacy all-formats response.
+    preview: bool = False
+    format: str | None = None
 
 
 class ReplyRequest(BaseModel):
@@ -100,7 +139,40 @@ class ReplyRequest(BaseModel):
 
 @app.post("/voice")
 def voice(body: VoiceRequest, user: dict = Depends(current_user)):
-    return core.voice(user["id"], body.text, body.reference_id)
+    return core.voice(user["id"], body.text, body.reference_id,
+                      preview=body.preview, format=body.format)
+
+
+@app.get("/voice/formats/{voice_id}")
+def voice_formats(voice_id: str, format: str | None = None,
+                  user: dict = Depends(current_user)):
+    # ?format=ogg converts only that chosen format (preview-first flow).
+    return core.voice_formats_for(user["id"], voice_id, format=format)
+
+
+@app.get("/voices/search")
+def voices_search(q: str = "", page_size: int = 20,
+                  user: dict = Depends(current_user)):
+    """Fish public Voice Library search (signed-in, voice-gated)."""
+    return core.voices_search(user["id"], q, page_size)
+
+
+@app.post("/voices/clone", status_code=201)
+async def voices_clone(request: Request,
+                       user: dict = Depends(current_user)):
+    """Clone a voice from an uploaded sample (multipart: name,
+    consent, audio file, optional transcript/description). Owner
+    (admin) only — core.voice_clone enforces it — because the model
+    is created private in the owner's Fish workspace. Parsed in core
+    (stdlib) so no python-multipart dependency is needed."""
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > core.CLONE_MAX_BYTES \
+            + 1024 * 1024:
+        raise core.ApiError(413, "Voice sample is too large "
+                                 "(15 MB maximum).")
+    body = await request.body()
+    return core.voice_clone_multipart(
+        user, body, request.headers.get("content-type", ""))
 
 
 @app.post("/voice/tags")

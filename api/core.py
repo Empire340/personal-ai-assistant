@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from uuid import UUID
@@ -27,7 +28,7 @@ from personal_ai import auth as pa_auth  # noqa: E402
 from personal_ai.assistant import Assistant  # noqa: E402
 from personal_ai.config import Config  # noqa: E402
 from personal_ai.permissions import PermissionManager  # noqa: E402
-from personal_ai.providers import get_provider  # noqa: E402
+from personal_ai.providers import get_provider, open_request  # noqa: E402
 from personal_ai.store import Store  # noqa: E402
 
 
@@ -238,7 +239,7 @@ def verify_token(token: str) -> dict:
         headers={"apikey": key, "Authorization": f"Bearer {token}"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with open_request(req, timeout=30) as resp:  # pooled keep-alive
             user = json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError:
         raise ApiError(401, "Session expired or invalid. Sign in again.")
@@ -286,7 +287,117 @@ def chat(user_id: str, message: str) -> dict:
     }
 
 
-def conversations(user_id: str, limit: int = 100) -> dict:
+# --- Streaming chat (SSE) ---------------------------------------------------
+# Same identity/isolation/memory rules as chat(): assistant_for(user_id)
+# binds the verified user's private store; remember/correction/forget
+# shortcuts and message saving mirror Assistant.chat exactly (that file
+# is outside this change's scope, so the orchestration is replicated
+# here against its public learn/correct/forget + store/provider APIs).
+# Events: {"type": "delta", "text": ...} previews (emotion tags already
+# stripped, partial tags held back), then {"type": "done", "reply": ...,
+# "provider": ..., "recalled": [...]} with the authoritative reply, or
+# {"type": "error", "detail": ...}. The full reply is saved to the
+# user's store before "done" is emitted; a partial reply is saved if
+# the stream fails or the client disconnects after text arrived.
+
+from personal_ai.assistant import (  # noqa: E402
+    _CORRECTION_RE, _FORGET_RE, _REMEMBER_RE, extract_subject)
+
+
+def _safe_stream_prefix(raw: str) -> str:
+    """Raw text up to the last unclosed tag opener ([, (, *, <), so a
+    tag split across deltas (\"[hap\" + \"py]\") is never shown."""
+    cut = len(raw)
+    for opener, closer in (("[", "]"), ("(", ")"), ("*", "*"),
+                           ("<", ">")):
+        idx = raw.rfind(opener)
+        if idx != -1 and closer not in raw[idx + 1:]:
+            cut = min(cut, idx)
+    return raw[:cut]
+
+
+def chat_stream(user_id: str, message: str):
+    """Validate eagerly, then return an event generator (see above)."""
+    if not message.strip():
+        raise ApiError(422, "Message is required.")
+    assistant = assistant_for(user_id)  # isolation + owner rules, as chat()
+    return _chat_stream_events(assistant, message.strip())
+
+
+def _chat_stream_events(assistant, user_text: str):
+    store = assistant.store
+    raw_parts: list[str] = []
+    saved = False
+    try:
+        store.add_message("user", user_text)
+        forget = _FORGET_RE.match(user_text)
+        remember = _REMEMBER_RE.match(user_text)
+        correction = _CORRECTION_RE.match(user_text)
+        shortcut = None
+        if forget:
+            forgotten = assistant.forget(forget.group(1))
+            shortcut = (f"Forgotten {len(forgotten)} matching memor"
+                        f"{'y' if len(forgotten) == 1 else 'ies'}."
+                        if forgotten else
+                        "I found no matching memory to forget.")
+        elif remember:
+            shortcut = assistant.learn(remember.group(1)).message
+        elif correction and extract_subject(correction.group(1))[0]:
+            shortcut = assistant.correct(correction.group(1)).message
+        if shortcut is not None:
+            store.add_message("assistant", shortcut)
+            saved = True
+            yield {"type": "delta", "text": shortcut}
+            yield {"type": "done", "reply": strip_emotion_tags(shortcut),
+                   "provider": assistant.provider.name, "recalled": []}
+            return
+
+        recalled = store.recall(user_text)
+        history = store.recent_messages(limit=8)  # provider caps further
+        memories = [m.text for m in recalled]
+        provider = assistant.provider
+        if hasattr(provider, "reply_stream"):
+            deltas = provider.reply_stream(user_text, memories, history)
+        else:  # provider without streaming: one delta, same events
+            deltas = iter([provider.reply(user_text, memories,
+                                          history).text])
+        emitted = ""
+        for delta in deltas:
+            if not delta:
+                continue
+            raw_parts.append(delta)
+            stripped = strip_emotion_tags(
+                _safe_stream_prefix("".join(raw_parts)))
+            # Hold trailing whitespace: strip tidies it, and the next
+            # delta decides whether it survives.
+            stripped = stripped.rstrip()
+            if stripped.startswith(emitted) and len(stripped) > len(emitted):
+                yield {"type": "delta",
+                       "text": stripped[len(emitted):]}
+                emitted = stripped
+        raw_reply = "".join(raw_parts)
+        store.add_message("assistant", raw_reply)
+        saved = True
+        yield {"type": "done", "reply": strip_emotion_tags(raw_reply),
+               "provider": provider.name,
+               "recalled": [{"id": m.id, "text": m.text}
+                            for m in recalled]}
+    except GeneratorExit:
+        if raw_parts and not saved:
+            store.add_message("assistant", "".join(raw_parts))
+        raise
+    except Exception as exc:
+        if raw_parts and not saved:
+            store.add_message("assistant", "".join(raw_parts))
+        yield {"type": "error",
+               "detail": str(exc) or "The model request failed. Try again."}
+    finally:
+        store.close()
+
+
+def conversations(user_id: str, limit: int = 1000) -> dict:
+    """Past conversations, saved permanently until the user deletes
+    them himself — no auto-delete or expiry anywhere in this path."""
     assistant = assistant_for(user_id)
     try:
         messages = assistant.store.recent_messages(limit=limit)
@@ -297,7 +408,27 @@ def conversations(user_id: str, limit: int = 100) -> dict:
     for message in messages:
         if message.get("role") == "assistant":
             message["content"] = strip_emotion_tags(message["content"])
-    return {"messages": messages}
+    return {"messages": messages, "retention": "permanent_until_user_deletes"}
+
+
+def delete_conversation_message(user_id: str, message_id: int) -> dict:
+    assistant = assistant_for(user_id)
+    try:
+        deleted = assistant.store.delete_message(message_id)
+    finally:
+        assistant.store.close()
+    if not deleted:
+        raise ApiError(404, "That history entry was not found.")
+    return {"deleted": True, "id": message_id}
+
+
+def clear_conversations(user_id: str) -> dict:
+    assistant = assistant_for(user_id)
+    try:
+        count = assistant.store.delete_all_messages()
+    finally:
+        assistant.store.close()
+    return {"deleted": True, "count": count}
 
 
 def memories(user_id: str) -> dict:
@@ -321,11 +452,16 @@ DEFAULT_REFERENCE_ID = "03397b4c4be74759b72533b663fbd001"
 REPLY_TONES = ["Like me", "Warm", "Funny", "Short", "Professional"]
 
 
-def _fish_tts_raw(text: str, reference_id: str | None = None) -> bytes:
-    key = os.environ.get("FISH_API_KEY", "")
+def _fish_api_key() -> str:
+    key = os.environ.get("FISH_API_KEY", "").strip()
     if not key:
         raise ApiError(503, "Voice is not configured on the server "
                             "(FISH_API_KEY missing).")
+    return key
+
+
+def _fish_tts_raw(text: str, reference_id: str | None = None) -> bytes:
+    key = _fish_api_key()
     ref = reference_id or os.environ.get("FISH_REFERENCE_ID",
                                          DEFAULT_REFERENCE_ID)
     req = urllib.request.Request(
@@ -335,7 +471,7 @@ def _fish_tts_raw(text: str, reference_id: str | None = None) -> bytes:
                  "Content-Type": "application/json",
                  "model": "s3-pro-free"})
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with open_request(req, timeout=60) as resp:  # pooled keep-alive
             return resp.read()
     except urllib.error.HTTPError as exc:
         raise ApiError(502, f"Fish Audio error ({exc.code}). Try again.")
@@ -374,6 +510,26 @@ def _convert_m4a(audio: bytes) -> bytes:
         return b""
 
 
+def _convert_all(audio: bytes) -> tuple[bytes, bytes]:
+    """(ogg, m4a) converted in parallel threads, not sequentially.
+    ogg bytes double as .opus, so only two ffmpeg runs ever happen."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        ogg_future = pool.submit(
+            _convert, audio,
+            ["-ac", "1", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg"])
+        m4a_future = pool.submit(_convert_m4a, audio)
+        return ogg_future.result(), m4a_future.result()
+
+
+def _formats_payload(audio: bytes, ogg: bytes, m4a: bytes) -> dict:
+    enc = lambda b: _base64.b64encode(b).decode() if b else None  # noqa: E731
+    formats = {"mp3": enc(audio), "ogg": enc(ogg), "opus": enc(ogg),
+               "m4a": enc(m4a)}
+    return {"audio_base64": formats["mp3"], "formats": formats,
+            "missing_formats": [k for k, v in formats.items() if not v]}
+
+
 def _voice_formats(audio: bytes) -> dict:
     """Share-ready encodings of Fish TTS audio (base64).
 
@@ -382,37 +538,218 @@ def _voice_formats(audio: bytes) -> dict:
     m4a: AAC for Signal. A format that failed to convert is None and is
     named in missing_formats instead of failing silently.
     """
-    ogg = _convert(audio, ["-ac", "1", "-c:a", "libopus", "-b:a", "32k",
-                           "-f", "ogg"])
-    m4a = _convert_m4a(audio)
-    enc = lambda b: _base64.b64encode(b).decode() if b else None  # noqa: E731
-    formats = {"mp3": enc(audio), "ogg": enc(ogg), "opus": enc(ogg),
-               "m4a": enc(m4a)}
-    return {"audio_base64": formats["mp3"], "formats": formats,
-            "missing_formats": [k for k, v in formats.items() if not v]}
+    ogg, m4a = _convert_all(audio)
+    return _formats_payload(audio, ogg, m4a)
+
+
+# --- Voice cache: preview-first + lazy formats ------------------------------
+# Repeat requests for the same text+voice skip Fish entirely, and the
+# preview path returns the mp3 immediately while ogg/m4a convert lazily
+# via voice_formats_for(). Key is sha256(user_id + text + reference_id):
+# user_id is included (beyond text+ref) so one user's cached audio and
+# voice_id are never served to another user. TTL/size via
+# PA_VOICE_CACHE_TTL (seconds, default 600) / PA_VOICE_CACHE_MAX (16).
+import hashlib as _hashlib
+import threading as _threading
+import time as _time
+
+_voice_cache: dict[str, dict] = {}
+_voice_cache_lock = _threading.Lock()
+
+
+def _voice_cache_key(user_id: str, text: str,
+                     reference_id: str | None) -> str:
+    ref = reference_id or os.environ.get("FISH_REFERENCE_ID",
+                                         DEFAULT_REFERENCE_ID)
+    return _hashlib.sha256(
+        f"{user_id}\x00{text.strip()}\x00{ref}".encode()).hexdigest()
+
+
+def _voice_cache_get(key: str) -> dict | None:
+    now = _time.monotonic()
+    with _voice_cache_lock:
+        entry = _voice_cache.get(key)
+        if entry is None:
+            return None
+        if entry["expires"] <= now:
+            del _voice_cache[key]
+            return None
+        entry["used"] = now
+        return entry
+
+
+def _voice_cache_put(key: str, audio: bytes,
+                     user_id: str = "") -> dict:
+    try:
+        ttl = max(1, int(os.environ.get("PA_VOICE_CACHE_TTL") or 600))
+        max_entries = max(1, int(os.environ.get("PA_VOICE_CACHE_MAX") or 16))
+    except ValueError:
+        ttl, max_entries = 600, 16
+    now = _time.monotonic()
+    with _voice_cache_lock:
+        entry = _voice_cache.get(key)
+        if entry is None or entry["audio"] != audio:
+            entry = {"audio": audio, "ogg": None, "m4a": None,
+                     "user_id": user_id}
+            _voice_cache[key] = entry
+        entry["expires"] = now + ttl
+        entry["used"] = now
+        while len(_voice_cache) > max_entries:
+            oldest = min(_voice_cache,
+                         key=lambda k: _voice_cache[k]["used"])
+            del _voice_cache[oldest]
+        return entry
+
+
+def _tts_cached(user_id: str, text: str,
+                reference_id: str | None) -> tuple[str, dict]:
+    """(voice_id, cache entry); Fish is called only on a cache miss.
+    Callers must run this inside the tool.voice_generate permission
+    gate so a deny rule blocks even cache hits."""
+    key = _voice_cache_key(user_id, text, reference_id)
+    entry = _voice_cache_get(key)
+    if entry is not None:
+        return key, entry
+    audio = _fish_tts_raw(text.strip(), reference_id)
+    return key, _voice_cache_put(key, audio, user_id)
+
+
+VOICE_FORMATS = ("mp3", "ogg", "opus", "m4a")
+
+
+def _validate_voice_format(fmt: str | None) -> str | None:
+    if fmt is None or not str(fmt).strip():
+        return None
+    fmt = str(fmt).strip().lower()
+    if fmt not in VOICE_FORMATS:
+        raise ApiError(422, "format must be one of mp3, ogg, opus, m4a.")
+    return fmt
+
+
+def _convert_format(entry: dict, fmt: str) -> bytes:
+    """Convert ONLY the chosen format (ogg/opus share one conversion:
+    the same Ogg Opus bytes serve both filenames). mp3 is the raw Fish
+    output and never converts. The other format is left untouched, so
+    picking WhatsApp (ogg) never also pays for m4a, or vice versa."""
+    if fmt == "mp3":
+        return entry["audio"]
+    slot = "ogg" if fmt in ("ogg", "opus") else "m4a"
+    if entry[slot] is None:
+        if slot == "ogg":
+            entry["ogg"] = _convert(
+                entry["audio"],
+                ["-ac", "1", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg"])
+        else:
+            entry["m4a"] = _convert_m4a(entry["audio"])
+    return entry[slot] or b""
+
+
+def _single_format_payload(entry: dict, fmt: str) -> dict:
+    """Payload carrying only the chosen format (others null/pending)."""
+    data = _convert_format(entry, fmt)
+    encoded = _base64.b64encode(data).decode() if data else None
+    formats = {name: None for name in VOICE_FORMATS}
+    formats[fmt] = encoded
+    return {"audio_base64": encoded if fmt == "mp3" else None,
+            "formats": formats,
+            "missing_formats": [] if encoded else [fmt],
+            "pending_formats": [name for name in VOICE_FORMATS
+                                if name != fmt]}
+
+
+def _entry_formats(entry: dict) -> dict:
+    """Legacy all-formats payload (only when no single format was
+    chosen); converts whatever is still missing, in parallel."""
+    if entry["ogg"] is None and entry["m4a"] is None:
+        entry["ogg"], entry["m4a"] = _convert_all(entry["audio"])
+    else:
+        _convert_format(entry, "ogg")
+        _convert_format(entry, "m4a")
+    return _formats_payload(entry["audio"], entry["ogg"] or b"",
+                            entry["m4a"] or b"")
+
+
+def _run_voice_gated(assistant, fn):
+    try:
+        return assistant.execute_sensitive("tool.voice_generate", fn)
+    except ApprovalRequired:
+        raise ApiError(403, "This action needs your approval first "
+                            "(owner permission rule).")
+    except PermissionDenied:
+        raise ApiError(403, "Blocked by your owner permission rule "
+                            "for this action.")
 
 
 def voice(user_id: str, text: str,
-          reference_id: str | None = None) -> dict:
-    """Generate voice note; gated tool.voice_generate as in app.py."""
+          reference_id: str | None = None,
+          preview: bool = False,
+          format: str | None = None) -> dict:
+    """Generate voice note; gated tool.voice_generate as in app.py.
+
+    Musk flow: preview=True returns ONLY the mp3 preview (no ffmpeg)
+    with voice_id; the user listens, and only if they press
+    download/share does the client fetch that one chosen format from
+    voice_formats_for() / GET /voice/formats/{voice_id}?format=ogg.
+    format=<one format> (preview=False) likewise converts only that
+    format — used when the preview cache expired. No format and no
+    preview keeps the legacy all-formats response for older clients.
+    Repeat text+voice within the cache TTL skips Fish.
+    """
     if not text.strip():
         raise ApiError(422, "Enter text first.")
+    format = _validate_voice_format(format)
     assistant = assistant_for(user_id)
     try:
-        try:
-            audio = assistant.execute_sensitive(
-                "tool.voice_generate",
-                lambda: _fish_tts_raw(text.strip(),
-                                      (reference_id or "").strip() or None))
-        except ApprovalRequired:
-            raise ApiError(403, "This action needs your approval first "
-                                "(owner permission rule).")
-        except PermissionDenied:
-            raise ApiError(403, "Blocked by your owner permission rule "
-                                "for this action.")
+        key, entry = _run_voice_gated(
+            assistant,
+            lambda: _tts_cached(user_id, text,
+                                (reference_id or "").strip() or None))
     finally:
         assistant.store.close()
-    return _voice_formats(audio)
+    if preview:
+        mp3 = _base64.b64encode(entry["audio"]).decode()
+        return {"audio_base64": mp3, "voice_id": key,
+                "formats": {"mp3": mp3, "ogg": None, "opus": None,
+                            "m4a": None},
+                "missing_formats": [],
+                "pending_formats": ["ogg", "opus", "m4a"]}
+    if format:
+        payload = _single_format_payload(entry, format)
+        payload["voice_id"] = key
+        return payload
+    payload = _entry_formats(entry)
+    payload["voice_id"] = key
+    payload["pending_formats"] = []
+    return payload
+
+
+def voice_formats_for(user_id: str, voice_id: str,
+                      format: str | None = None) -> dict:
+    """Convert ONLY the chosen format for a preview voice_id (same
+    user only, since the key embeds user_id; gated like /voice).
+    format=None keeps the legacy all-formats payload. 404 if the
+    cache entry expired — the client re-POSTs /voice with that same
+    single format."""
+    format = _validate_voice_format(format)
+    assistant = assistant_for(user_id)
+    try:
+        def _load():
+            entry = _voice_cache_get((voice_id or "").strip())
+            if entry is None or entry.get("user_id") != user_id:
+                raise ApiError(404, "Voice preview expired. "
+                                    "Generate the voice note again.")
+            return entry
+        entry = _run_voice_gated(assistant, _load)
+    finally:
+        assistant.store.close()
+    if format:
+        payload = _single_format_payload(entry, format)
+        payload["voice_id"] = (voice_id or "").strip()
+        return payload
+    payload = _entry_formats(entry)
+    payload["voice_id"] = (voice_id or "").strip()
+    payload["pending_formats"] = []
+    return payload
 
 
 def voice_tags(user_id: str, text: str) -> dict:
@@ -502,10 +839,11 @@ def voice_chat(user_id: str, transcript: str | None = None,
                                      "nothing to speak."
             return payload
         try:
-            audio = assistant.execute_sensitive(
+            voice_id, entry = assistant.execute_sensitive(
                 "tool.voice_generate",
-                lambda: _fish_tts_raw(
-                    reply_text, (reference_id or "").strip() or None))
+                lambda: _tts_cached(
+                    user_id, reply_text,
+                    (reference_id or "").strip() or None))
         except (ApprovalRequired, PermissionDenied):
             raise ApiError(403, "Blocked by your owner permission rule "
                                 "for this action.")
@@ -514,8 +852,315 @@ def voice_chat(user_id: str, transcript: str | None = None,
             return payload
     finally:
         assistant.store.close()
-    payload.update(_voice_formats(audio))
+    # Playback needs only the mp3 preview; never convert ogg/m4a here.
+    payload.update(_single_format_payload(entry, "mp3"))
+    payload["voice_id"] = voice_id
     return payload
+
+
+# --- Fish Audio voice search + clone -------------------------------------
+# Documented Fish API (docs.fish.audio, checked 2026-12-29):
+#   GET  https://api.fish.audio/model?title=<q>&page_size=<n>
+#        public Voice Library search; items[]._id is the reference_id
+#        to pass to /v1/tts. Bearer FISH_API_KEY.
+#   POST https://api.fish.audio/model  (multipart/form-data)
+#        type=tts, title, train_mode=fast, visibility=private,
+#        voices=@sample (wav/mp3/m4a/opus, 10-30s of one clear
+#        speaker works best); returns the model with _id + state
+#        (created|training|trained|failed).
+# Existing code only used POST /v1/tts with FISH_API_KEY /
+# FISH_REFERENCE_ID; the key stays server-side and is never returned.
+# Search: any signed-in user, gated tool.voice_generate like /voice.
+# Clone: admin (owner) only + same gate, because it creates a model
+# in the owner's Fish workspace on the owner's key/plan; visibility
+# is always private. No fake success: Fish errors, a missing model
+# id, or state=failed all surface as errors.
+FISH_API_BASE = "https://api.fish.audio"
+CLONE_MAX_BYTES = 15 * 1024 * 1024
+_CLONE_MIME_BY_EXT = {"wav": "audio/wav", "mp3": "audio/mpeg",
+                      "m4a": "audio/mp4", "opus": "audio/opus"}
+_CLONE_EXT_BY_MIME = {"audio/wav": "wav", "audio/x-wav": "wav",
+                      "audio/mpeg": "mp3", "audio/mp3": "mp3",
+                      "audio/mp4": "m4a", "audio/x-m4a": "m4a",
+                      "audio/opus": "opus", "audio/ogg": "opus"}
+
+
+def _fish_json(req: urllib.request.Request, action: str,
+               timeout: int = 60) -> dict:
+    """Call Fish and parse JSON; map failures honestly, never echo
+    Fish's response body (it may contain account detail)."""
+    try:
+        with open_request(req, timeout=timeout) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        code = exc.code
+        if code in (401, 403):
+            raise ApiError(
+                502, f"Fish Audio rejected the server API key or its "
+                     f"permissions for {action} (HTTP {code}). Check "
+                     f"FISH_API_KEY, the Fish plan, and model "
+                     f"read/write access.")
+        if code == 402:
+            raise ApiError(
+                502, f"Fish Audio requires credit/a paid plan for "
+                     f"{action} (HTTP 402).")
+        if code == 429:
+            raise ApiError(
+                429, f"Fish Audio rate limit hit for {action}. "
+                     f"Wait a moment and try again.")
+        if code in (400, 415, 422) and action == "voice clone":
+            raise ApiError(
+                422, f"Fish Audio rejected the clone sample or name "
+                     f"(HTTP {code}). Use 10-30 seconds of one clear "
+                     f"speaker in wav, mp3, m4a or opus.")
+        raise ApiError(502, f"Fish Audio error for {action} "
+                            f"(HTTP {code}). Try again.")
+    except ApiError:
+        raise
+    except Exception:
+        raise ApiError(502, f"Could not reach Fish Audio for {action}. "
+                            f"Try again.")
+    try:
+        data = json.loads(raw or b"{}")
+    except Exception:
+        raise ApiError(502, f"Fish Audio returned an unreadable "
+                            f"response for {action}.")
+    if not isinstance(data, dict):
+        raise ApiError(502, f"Fish Audio returned an unexpected "
+                            f"response for {action}.")
+    return data
+
+
+def _fish_voice_dict(item) -> dict | None:
+    """Normalize one Fish model to the fields the picker needs."""
+    if not isinstance(item, dict):
+        return None
+    ref = str(item.get("_id") or item.get("id") or "").strip()
+    if not ref:
+        return None
+    samples = []
+    for sample in item.get("samples") or []:
+        if isinstance(sample, dict) \
+                and str(sample.get("audio", "")).startswith("https://"):
+            samples.append({"title": str(sample.get("title", "")),
+                            "text": str(sample.get("text", ""))[:500],
+                            "audio": sample["audio"]})
+    author = item.get("author") if isinstance(item.get("author"), dict) \
+        else {}
+    return {
+        "reference_id": ref,
+        "name": str(item.get("title") or "Untitled voice").strip()
+                or "Untitled voice",
+        "description": str(item.get("description") or "").strip()[:500],
+        "tags": [str(t) for t in (item.get("tags") or [])
+                 if isinstance(t, str)][:12],
+        "languages": [str(t) for t in (item.get("languages") or [])
+                      if isinstance(t, str)][:8],
+        "state": str(item.get("state") or ""),
+        "visibility": str(item.get("visibility") or ""),
+        "author": str(author.get("nickname") or ""),
+        "samples": samples[:3],
+    }
+
+
+def voices_search(user_id: str, q: str = "",
+                  page_size: int = 20) -> dict:
+    """GET /voices/search?q= — Fish public Voice Library search
+    (GET /model?title=). Signed-in + tool.voice_generate gated.
+    Empty q browses top-ranked voices."""
+    query = " ".join(str(q or "").split())[:100]
+    try:
+        size = max(1, min(50, int(page_size)))
+    except (TypeError, ValueError):
+        size = 20
+    key = _fish_api_key()
+    params = {"page_size": size, "sort_by": "score"}
+    if query:
+        params["title"] = query
+    req = urllib.request.Request(
+        f"{FISH_API_BASE}/model?{urllib.parse.urlencode(params)}",
+        headers={"Authorization": f"Bearer {key}",
+                 "Accept": "application/json"})
+
+    def _search():
+        data = _fish_json(req, "voice search", timeout=30)
+        voices = [v for v in (_fish_voice_dict(item)
+                              for item in data.get("items") or [])
+                  if v is not None]
+        total = data.get("total")
+        return {"query": query, "voices": voices,
+                "total": total if isinstance(total, int) else None,
+                "has_more": bool(data.get("has_more"))}
+
+    assistant = assistant_for(user_id)
+    try:
+        return _run_voice_gated(assistant, _search)
+    finally:
+        assistant.store.close()
+
+
+def _multipart_body(fields: list[tuple[str, str]], file_field: str,
+                    filename: str, content_type: str,
+                    data: bytes) -> tuple[bytes, str]:
+    import secrets as _secrets
+    boundary = "----MuskAIVoice" + _secrets.token_hex(16)
+    chunks: list[bytes] = []
+    for name, value in fields:
+        chunks.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; "
+            f'name="{name}"\r\n\r\n{value}\r\n'.encode())
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", filename) or "voice.mp3"
+    chunks.append(
+        f"--{boundary}\r\nContent-Disposition: form-data; "
+        f'name="{file_field}"; filename="{safe_name}"\r\n'
+        f"Content-Type: {content_type}\r\n\r\n".encode())
+    chunks.append(data)
+    chunks.append(f"\r\n--{boundary}--\r\n".encode())
+    return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
+
+
+def parse_multipart_form(body: bytes,
+                         content_type: str) -> tuple[dict, dict]:
+    """Minimal multipart/form-data parser (stdlib only; FastAPI's
+    UploadFile would need python-multipart, which is not installed).
+    Returns (fields, files) with files[name]=(filename, type, bytes).
+    """
+    if len(body) > CLONE_MAX_BYTES + 1024 * 1024:
+        raise ApiError(413, "Voice sample is too large "
+                            "(15 MB maximum).")
+    match = re.search(r'boundary=(?:"([^"]+)"|([^;]+))',
+                      content_type or "")
+    if "multipart/form-data" not in (content_type or "") or not match:
+        raise ApiError(422, "Send the clone as multipart/form-data "
+                            "with name, consent and an audio file.")
+    boundary = (match.group(1) or match.group(2)).strip().encode()
+    fields: dict[str, str] = {}
+    files: dict[str, tuple[str, str, bytes]] = {}
+    for part in body.split(b"--" + boundary)[1:]:
+        if part.startswith(b"--"):
+            break
+        if part.startswith(b"\r\n"):
+            part = part[2:]
+        if part.endswith(b"\r\n"):
+            part = part[:-2]
+        head, sep, data = part.partition(b"\r\n\r\n")
+        if not sep:
+            continue
+        headers = head.decode("latin-1", "replace")
+        name_match = re.search(r'name="([^"]*)"', headers)
+        if not name_match:
+            continue
+        name = name_match.group(1)
+        file_match = re.search(r'filename="([^"]*)"', headers)
+        type_match = re.search(r"(?im)^content-type:\s*([^\r\n]+)",
+                               headers)
+        if file_match is not None:
+            files[name] = (file_match.group(1),
+                           (type_match.group(1).strip()
+                            if type_match else ""),
+                           data)
+        else:
+            fields[name] = data.decode("utf-8", "replace")
+    return fields, files
+
+
+def _clone_extension(filename: str, content_type: str) -> str:
+    ext = Path(filename or "").suffix.lower().lstrip(".")
+    if ext in _CLONE_MIME_BY_EXT:
+        return ext
+    mime = (content_type or "").split(";")[0].strip().lower()
+    if mime in _CLONE_EXT_BY_MIME:
+        return _CLONE_EXT_BY_MIME[mime]
+    raise ApiError(422, "Voice sample must be a wav, mp3, m4a or "
+                        "opus audio file.")
+
+
+def voice_clone(user, name: str, audio: bytes, filename: str = "",
+                content_type: str = "", consent: bool = False,
+                description: str = "", transcript: str = "") -> dict:
+    """POST /voices/clone — create a private Fish voice model from
+    one uploaded sample. Owner (admin) only + tool.voice_generate
+    gate; explicit consent that the voice is yours / you have
+    permission to clone it is required. Returns the Fish reference
+    id + training state; state=failed or no id is an error, never a
+    fake success."""
+    uid = require_admin(user)
+    if not consent:
+        raise ApiError(422, "Confirm this is your own voice, or that "
+                            "you have the speaker's permission to "
+                            "clone it, before cloning.")
+    title = " ".join(str(name or "").split())[:80]
+    if not title:
+        raise ApiError(422, "Give the cloned voice a name.")
+    if not audio:
+        raise ApiError(422, "Upload an audio sample of the voice "
+                            "(10-30 seconds of one clear speaker).")
+    if len(audio) > CLONE_MAX_BYTES:
+        raise ApiError(413, "Voice sample is too large "
+                            "(15 MB maximum).")
+    ext = _clone_extension(filename, content_type)
+    key = _fish_api_key()
+    fields = [("type", "tts"), ("title", title),
+              ("train_mode", "fast"), ("visibility", "private")]
+    if str(description or "").strip():
+        fields.append(("description",
+                       str(description).strip()[:500]))
+    if str(transcript or "").strip():
+        fields.append(("texts", str(transcript).strip()[:2000]))
+    body, multipart_type = _multipart_body(
+        fields, "voices", f"voice-sample.{ext}",
+        _CLONE_MIME_BY_EXT[ext], audio)
+    req = urllib.request.Request(
+        f"{FISH_API_BASE}/model", data=body, method="POST",
+        headers={"Authorization": f"Bearer {key}",
+                 "Content-Type": multipart_type,
+                 "Accept": "application/json"})
+
+    def _create():
+        data = _fish_json(req, "voice clone", timeout=120)
+        voice = _fish_voice_dict(data)
+        if voice is None:
+            raise ApiError(502, "Fish Audio did not return a voice "
+                                "id for the clone. Nothing was "
+                                "selected; try again.")
+        if voice["state"] == "failed":
+            raise ApiError(502, "Fish Audio could not train this "
+                                "clone (state: failed). Try a "
+                                "cleaner 10-30 second sample of one "
+                                "speaker.")
+        return {"voice": voice,
+                "reference_id": voice["reference_id"],
+                "name": voice["name"] or title,
+                "state": voice["state"],
+                "ready": voice["state"] == "trained"}
+
+    assistant = assistant_for(uid)
+    try:
+        return _run_voice_gated(assistant, _create)
+    finally:
+        assistant.store.close()
+
+
+def voice_clone_multipart(user, body: bytes,
+                          content_type: str) -> dict:
+    """voice_clone() from a raw multipart request body: fields
+    name (or title), consent, description, transcript (or text);
+    file field audio (or voices/file)."""
+    fields, files = parse_multipart_form(body, content_type)
+    upload = next((files[name] for name in ("audio", "voices", "file")
+                   if name in files), None)
+    if upload is None:
+        raise ApiError(422, "Upload an audio sample file "
+                            "(field name: audio).")
+    filename, file_type, audio = upload
+    consent = str(fields.get("consent", "")).strip().lower() \
+        in ("true", "1", "yes", "on")
+    return voice_clone(
+        user, fields.get("name") or fields.get("title") or "",
+        audio, filename=filename, content_type=file_type,
+        consent=consent,
+        description=fields.get("description", ""),
+        transcript=fields.get("transcript") or fields.get("text", ""))
 
 
 # --- Owner Control / Admin API -------------------------------------------
