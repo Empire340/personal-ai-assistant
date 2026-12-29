@@ -33,13 +33,15 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState("");
   const [admin, setAdmin] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [menuSearch, setMenuSearch] = useState("");
   const [historyItems, setHistoryItems] = useState<{id?:number;role:string;content:string}[]>([]);
   const [historyNote, setHistoryNote] = useState("");
   const [overlayEnabled, setOverlayEnabled] = useState(true);
   const path = usePathname();
   const router = useRouter();
 
-  useEffect(() => { setHistoryOpen(false); }, [path]);
+  useEffect(() => { setHistoryOpen(false); setSettingsOpen(path.startsWith("/dashboard/settings")); }, [path]);
 
   useEffect(() => {
     const token = savedToken();
@@ -128,34 +130,16 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         <div className="side-label" aria-hidden="true">
           YOUR WORKSPACE
         </div>
-        <nav aria-label="Primary">
-          {mainNav.map(([href, icon, label]) => (
-            <Fragment key={href}>
-              <div className={`category-row category-row-${label.toLowerCase()}`}>
-                <a href={href} className={activeClass(href)} aria-current={current(href)}>
-                  <span aria-hidden="true">{icon}</span><span className="nav-label">{label}</span>
-                </a>
-              </div>
-              {label === "AI" && (
-                <div className="history-dropdown">
-                  <button type="button" className="history-dropdown-button" aria-haspopup="true" aria-expanded={historyOpen} onClick={() => void toggleHistory()}>
-                    <span aria-hidden="true">◷</span> History <span aria-hidden="true">{historyOpen ? "▴" : "▾"}</span>
-                  </button>
-                  {historyOpen && (
-                    <div className="history-dropdown-list">
-                      {historyNote ? <p>{historyNote}</p> : historyItems.length ? historyItems.map((m, i) => (
-                        <button key={m.id ?? i} type="button" onClick={() => openHistoryItem(m.content)}>{m.content}</button>
-                      )) : <p>No past chats yet.</p>}
-                    </div>
-                  )}
-                </div>
-              )}
-              {label === "Settings" && admin && (
-                <div className="category-row"><a href="/dashboard/admin"><span aria-hidden="true">⌘</span><span className="nav-label">Admin</span></a></div>
-              )}
-            </Fragment>
-          ))}
+        <div className="muse-menu-tools"><input value={menuSearch} onChange={e=>setMenuSearch(e.target.value)} placeholder="Search" aria-label="Search menu"/><a href="/dashboard/ai" aria-label="New chat" title="New chat">✎</a></div>
+        <nav aria-label="Primary" className="muse-menu-list">
+          <div className="muse-menu-label">TABS</div>
+          {[["/dashboard/ai","🤖","Main chat"],["/dashboard","⌂","Home"]].filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([href,icon,label])=><a key={href} href={href} className={activeClass(href)} aria-current={current(href)}><span>{icon}</span><span className="nav-label">{label}</span></a>)}
+          {!menuSearch&&<><span className="muse-menu-soon">📰 Feed <small>Coming Soon</small></span><span className="muse-menu-soon">💡 Ideas <small>Coming Soon</small></span><span className="muse-menu-soon">☑ Goals <small>Coming Soon</small></span></>}
+          <div className="history-dropdown"><button type="button" className="history-dropdown-button" aria-expanded={historyOpen} onClick={()=>void toggleHistory()}><span>◷</span> History <span>{historyOpen?"▴":"▾"}</span></button>{historyOpen&&<div className="history-dropdown-list">{historyNote?<p>{historyNote}</p>:historyItems.length?historyItems.filter(m=>m.content.toLowerCase().includes(menuSearch.toLowerCase())).map((m,i)=><button key={m.id??i} type="button" onClick={()=>openHistoryItem(m.content)}>{m.content}</button>):<p>No past chats yet.</p>}</div>}</div>
+          <div className="muse-menu-label">MORE</div>
+          {[["/dashboard/studio","🎙","Studio"],["/dashboard/studio/voice","🎙","Voice Studio"],["/dashboard/studio/reply","↗","Reply Studio"],["/dashboard/settings","🔌","Connectors"],["/dashboard","🤖","Personal AI Assistant"],["/preview","⊞","Create a space"],["/dashboard/settings#memory","✦","Library / Memory"]].filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([href,icon,label])=><a key={label} href={href}><span>{icon}</span><span className="nav-label">{label}</span></a>)}
         </nav>
+        <div className="settings-bar"><button type="button" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(!settingsOpen)}><span>⚙</span> Settings <span>{settingsOpen?"▴":"▾"}</span></button>{settingsOpen&&<div className="settings-bar-list">{[["profile","👤","Personal Profile"],["personality","✧","Assistant Personality"],["communication","💬","Communication"],["memory","✦","Memory"],["overlay","▣","Overlay / PiP"],["voices","🎙","Voices"],["appearance","◐","Appearance"],["privacy","🔒","Privacy & Security"],["permissions","◇","Permissions"],["notifications","🔔","Notifications"],["account","◎","Account"]].filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([id,icon,text])=><a key={id} href={`/dashboard/settings#${id}`}><span>{icon}</span>{text}</a>)}{admin&&<a href="/dashboard/admin"><span>⌘</span>Admin / Owner Control</a>}</div>}</div>
         <div className="sidebar-bottom">
           <button type="button" className="profile-row" onClick={signOut} aria-label={`Sign out (${email})`}>
             <span className="avatar" aria-hidden="true">
