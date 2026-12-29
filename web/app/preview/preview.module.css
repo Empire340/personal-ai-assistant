@@ -432,3 +432,16 @@
 .page p,.page li,.page a,.page button,.page small{font-family:Arial,Helvetica,sans-serif}
 .page input,.page textarea,.page select{font-family:Arial,Helvetica,sans-serif;font-size:16px}
 @media(max-width:640px){.page{font-size:12px}.page h1{font-size:30px}.page h2{font-size:22px}.page h3{font-size:17px}}
+
+/* Responsive per device audit (2026-12-29) */
+.page{max-width:100%;overflow-x:clip}
+.page img,.page video{max-width:100%}
+.page *{box-sizing:border-box;min-width:0}
+@media(max-width:1024px){.page{padding-left:20px;padding-right:20px}}
+@media(max-width:640px){.page{padding-left:16px;padding-right:16px}.introName{width:min(320px,86vw)}}
+@media(max-width:380px){.page{padding-left:12px;padding-right:12px}}
+
+/* Distinct device preview: computer / tablet / phone */
+@media(min-width:1025px){.page{padding-left:40px;padding-right:40px}}
+@media(min-width:641px) and (max-width:1024px){.page{padding-left:28px;padding-right:28px}.introName{width:min(420px,70vw)}}
+@media(max-width:640px){.page{padding-left:16px;padding-right:16px}.introName{width:min(320px,86vw)}}
