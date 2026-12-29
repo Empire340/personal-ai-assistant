@@ -62,6 +62,27 @@ class ApiCoreTests(unittest.TestCase):
         a_messages = core.conversations(self.user_a)["messages"]
         self.assertTrue(any("Ada" in m["content"] for m in a_messages))
 
+    def test_history_permanent_until_user_deletes(self):
+        core.chat(self.user_a, "hello history")
+        saved = core.conversations(self.user_a)
+        self.assertEqual(saved["retention"], "permanent_until_user_deletes")
+        self.assertTrue(saved["messages"])
+        first = saved["messages"][0]
+        # Another user cannot delete it (own store, id not found there
+        # or only affects his own empty history).
+        try:
+            core.delete_conversation_message(self.user_b, first["id"])
+        except core.ApiError:
+            pass
+        self.assertTrue(core.conversations(self.user_a)["messages"])
+        # Owner deletes one, then clears the rest himself.
+        self.assertTrue(core.delete_conversation_message(
+            self.user_a, first["id"])["deleted"])
+        self.assertNotIn(first["id"], [m["id"] for m in
+                         core.conversations(self.user_a)["messages"]])
+        self.assertGreaterEqual(core.clear_conversations(self.user_a)["count"], 1)
+        self.assertEqual(core.conversations(self.user_a)["messages"], [])
+
     def test_empty_message_rejected(self):
         with self.assertRaises(core.ApiError) as ctx:
             core.chat(self.user_a, "   ")
@@ -244,7 +265,7 @@ class TaggedReplyOutputTests(unittest.TestCase):
                 return self
             def __exit__(self, *args):
                 return False
-        def fake_urlopen(request, timeout=None):
+        def fake_open(request, timeout=None):
             captured["payload"] = _json.loads(request.data.decode())
             body = _json.dumps({"choices": [{"message": {
                 "content": "yeah, I'm on it"}}]}).encode()
@@ -254,8 +275,8 @@ class TaggedReplyOutputTests(unittest.TestCase):
                         api_key_env="OPENROUTER_API_KEY")
         with mock.patch.dict(os.environ,
                              {"OPENROUTER_API_KEY": "test-key"}), \
-             mock.patch("personal_ai.providers.urllib.request.urlopen",
-                        side_effect=fake_urlopen):
+             mock.patch("personal_ai.providers.open_request",
+                        side_effect=fake_open):
             OpenRouterProvider(config).reply("hi", [], [])
         system = captured["payload"]["messages"][0]["content"]
         for phrase in ("real human", "contractions", "never like an AI",
@@ -300,7 +321,10 @@ class VoiceChatTests(unittest.TestCase):
         self.assertEqual(spoken["text"], "Hey Musk, good to hear you.")
         self.assertIsNone(out["audio_error"])
         self.assertEqual(set(out["formats"]), {"mp3", "ogg", "opus", "m4a"})
-        self.assertTrue(all(out["formats"].values()))
+        # Preview-first: playback mp3 only, no ogg/m4a conversion upfront.
+        self.assertTrue(out["formats"]["mp3"])
+        self.assertIsNone(out["formats"]["ogg"])
+        self.assertIsNone(out["formats"]["m4a"])
 
     def test_voice_chat_empty_and_audio_only(self):
         with self.assertRaises(core.ApiError) as ctx:
@@ -354,6 +378,465 @@ class VoiceFormatsRealConversionTests(unittest.TestCase):
         self.assertTrue(ogg.startswith(b"OggS"))
         self.assertIn(b"ftypM4A", m4a[:16])
         self.assertEqual(out["formats"]["opus"], out["formats"]["ogg"])
+
+
+class StreamingChatTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {
+            "PA_PROVIDER": "mock", "PA_STORE_BACKEND": "sqlite",
+            "PA_DB_PATH": str(Path(self.tmp.name) / "personal_ai.db"),
+        })
+        self.env.start()
+        self.user_a, self.user_b = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def tearDown(self):
+        self.env.stop(); self.tmp.cleanup()
+
+    def test_stream_remember_then_recall_and_isolation(self):
+        events = list(core.chat_stream(
+            self.user_a, "remember that my name is Ada"))
+        self.assertEqual(events[-1]["type"], "done")
+        self.assertIn("Remembered", events[-1]["reply"])
+        events = list(core.chat_stream(self.user_a, "what is my name?"))
+        deltas = "".join(e["text"] for e in events if e["type"] == "delta")
+        self.assertIn("Ada", deltas)
+        self.assertIn("Ada", events[-1]["reply"])
+        self.assertEqual(len(core.memories(self.user_a)["memories"]), 1)
+        self.assertEqual(core.conversations(self.user_b)["messages"], [])
+        roles = [m["role"] for m in
+                 core.conversations(self.user_a)["messages"]]
+        self.assertEqual(roles, ["user", "assistant", "user", "assistant"])
+
+    def test_stream_empty_rejected_eagerly(self):
+        with self.assertRaises(core.ApiError) as ctx:
+            core.chat_stream(self.user_a, "  ")
+        self.assertEqual(ctx.exception.status, 422)
+
+    def test_stream_tags_split_across_deltas_never_shown(self):
+        assistant = core.assistant_for(self.user_a)
+
+        class FakeProvider:
+            name = "fake"
+            def reply_stream(self, text, memories, history):
+                yield "[hap"
+                yield "py] Hello (warm"
+                yield " tone) there! [laughs]"
+        assistant.provider = FakeProvider()
+        with mock.patch.object(core, "assistant_for",
+                               return_value=assistant):
+            events = list(core.chat_stream(self.user_a, "hi"))
+        deltas = "".join(e["text"] for e in events if e["type"] == "delta")
+        self.assertNotIn("[", deltas)
+        self.assertNotIn("warm", deltas)
+        self.assertEqual(events[-1]["reply"], "Hello there!")
+        saved = core.conversations(self.user_a)["messages"]
+        self.assertEqual(saved[-1]["content"], "Hello there!")
+
+
+class ProviderStreamAndCapTests(unittest.TestCase):
+    def _provider(self):
+        from personal_ai.config import Config
+        from personal_ai.providers import OpenRouterProvider
+        config = Config(db_path=Path("/tmp/x.db"), provider="openrouter",
+                        model="test-model",
+                        api_key_env="OPENROUTER_API_KEY")
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "k"}):
+            return OpenRouterProvider(config)
+
+    def test_reply_stream_parses_sse_and_sends_stream_true(self):
+        import io
+        import json as _json
+        captured = {}
+
+        class FakeResponse(io.BytesIO):
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(request, timeout=None):
+            captured["payload"] = _json.loads(request.data.decode())
+            lines = [
+                b": OPENROUTER PROCESSING\n",
+                b'data: {"choices":[{"delta":{"content":"Hel"}}]}\n',
+                b"\n",
+                b'data: {"choices":[{"delta":{"content":"lo"}}]}\n',
+                b"data: [DONE]\n",
+            ]
+            return FakeResponse(b"".join(lines))
+
+        history = [{"role": "user", "content": f"m{i}"} for i in range(20)]
+        history.append({"role": "user", "content": "hi"})
+        with mock.patch("personal_ai.providers.open_request",
+                        side_effect=fake_open):
+            chunks = list(self._provider().reply_stream("hi", [], history))
+        self.assertEqual(chunks, ["Hel", "lo"])
+        self.assertTrue(captured["payload"]["stream"])
+        messages = captured["payload"]["messages"]
+        # system + capped history (<=6, no duplicate current msg) + user
+        self.assertLessEqual(len(messages), 8)
+        self.assertEqual(messages[-1], {"role": "user", "content": "hi"})
+        self.assertEqual(
+            sum(1 for m in messages if m["content"] == "hi"), 1)
+
+
+class KeepAliveTransportTests(unittest.TestCase):
+    def test_connection_reused_and_http_error_preserved(self):
+        import http.server
+        import threading
+        import urllib.error
+        import urllib.request
+        from personal_ai.providers import open_request
+        connections = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            def do_GET(self):
+                if self.path == "/fail":
+                    body = b"nope"
+                    self.send_response(401)
+                else:
+                    body = b"ok"
+                    self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        orig_get_request = server.get_request
+        def counting_get_request():
+            connections.append(1)
+            return orig_get_request()
+        server.get_request = counting_get_request
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            for _ in range(3):
+                with open_request(urllib.request.Request(base + "/"),
+                                  timeout=5) as resp:
+                    self.assertEqual(resp.read(), b"ok")
+            self.assertEqual(len(connections), 1)  # one reused connection
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                open_request(urllib.request.Request(base + "/fail"),
+                             timeout=5)
+            self.assertEqual(ctx.exception.code, 401)
+            self.assertEqual(ctx.exception.read(), b"nope")
+        finally:
+            server.shutdown()
+
+
+class VoicePreviewCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {
+            "PA_PROVIDER": "mock", "PA_STORE_BACKEND": "sqlite",
+            "PA_DB_PATH": str(Path(self.tmp.name) / "personal_ai.db"),
+            "FISH_API_KEY": "test-key",
+        })
+        self.env.start(); self.user = str(uuid.uuid4())
+        core._voice_cache.clear()
+
+    def tearDown(self):
+        self.env.stop(); self.tmp.cleanup(); core._voice_cache.clear()
+
+    def test_preview_then_lazy_formats_and_cache_hit(self):
+        fish = mock.Mock(return_value=b"mp3bytes")
+        with mock.patch.object(core, "_fish_tts_raw", fish), \
+             mock.patch.object(core, "_convert",
+                               side_effect=lambda a, args: b"conv"), \
+             mock.patch.object(core, "_convert_m4a",
+                               return_value=b"m4abytes"):
+            preview = core.voice(self.user, "Hello Musk", preview=True)
+            self.assertTrue(preview["audio_base64"])
+            self.assertEqual(preview["pending_formats"],
+                             ["ogg", "opus", "m4a"])
+            self.assertIsNone(preview["formats"]["ogg"])
+            full = core.voice_formats_for(self.user, preview["voice_id"])
+            self.assertTrue(all(full["formats"].values()))
+            self.assertEqual(full["missing_formats"], [])
+            again = core.voice(self.user, "Hello Musk")  # cache hit
+            self.assertTrue(all(again["formats"].values()))
+        self.assertEqual(fish.call_count, 1)  # Fish called once only
+
+    def test_lazy_formats_other_user_and_expired_404(self):
+        with mock.patch.object(core, "_fish_tts_raw",
+                               return_value=b"mp3bytes"):
+            preview = core.voice(self.user, "Hello Musk", preview=True)
+        with self.assertRaises(core.ApiError) as ctx:
+            core.voice_formats_for(str(uuid.uuid4()),
+                                   preview["voice_id"])
+        self.assertEqual(ctx.exception.status, 404)
+        with self.assertRaises(core.ApiError) as ctx:
+            core.voice_formats_for(self.user, "0" * 64)
+        self.assertEqual(ctx.exception.status, 404)
+        core._voice_cache[preview["voice_id"]]["expires"] = 0
+        with self.assertRaises(core.ApiError) as ctx:
+            core.voice_formats_for(self.user, preview["voice_id"])
+        self.assertEqual(ctx.exception.status, 404)
+
+    def test_conversions_run_in_parallel(self):
+        import time
+        def slow_convert(audio, args):
+            time.sleep(0.25)
+            return b"conv"
+        def slow_m4a(audio):
+            time.sleep(0.25)
+            return b"m4a"
+        with mock.patch.object(core, "_convert", side_effect=slow_convert), \
+             mock.patch.object(core, "_convert_m4a", side_effect=slow_m4a):
+            start = time.perf_counter()
+            out = core._voice_formats(b"mp3bytes")
+            elapsed = time.perf_counter() - start
+        self.assertEqual(out["missing_formats"], [])
+        self.assertLess(elapsed, 0.45)  # sequential would be >= 0.50s
+
+
+class _FakeFishResponse:
+    def __init__(self, payload):
+        import json as _json
+        self._raw = _json.dumps(payload).encode()
+    def read(self):
+        return self._raw
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        return False
+
+
+class FishVoiceSearchCloneTests(unittest.TestCase):
+    """Fish mocked at core.open_request: no network, no real key."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {
+            "PA_PROVIDER": "mock", "PA_STORE_BACKEND": "sqlite",
+            "PA_DB_PATH": str(Path(self.tmp.name) / "personal_ai.db"),
+            "FISH_API_KEY": "test-key",
+        })
+        self.env.start()
+        self.user = str(uuid.uuid4())
+        self.admin = {"id": str(uuid.uuid4()),
+                      "email": core.DEFAULT_ADMIN_EMAIL}
+
+    def tearDown(self):
+        self.env.stop(); self.tmp.cleanup()
+
+    def test_search_normalizes_fish_models(self):
+        seen = {}
+        def fake_open(req, timeout=60):
+            seen["url"] = req.full_url
+            seen["auth"] = req.get_header("Authorization")
+            return _FakeFishResponse({
+                "total": 1, "has_more": False, "items": [{
+                    "_id": "abc123", "title": "Warm Narrator",
+                    "description": "Calm", "tags": ["female"],
+                    "languages": ["en"], "state": "trained",
+                    "visibility": "public",
+                    "author": {"nickname": "Fish Official"},
+                    "samples": [{"title": "S", "text": "hi",
+                                 "audio": "https://example.com/a.mp3"}],
+                }, {"title": "no id, skipped"}]})
+        with mock.patch.object(core, "open_request", side_effect=fake_open):
+            out = core.voices_search(self.user, "warm narrator")
+        self.assertIn("title=warm+narrator", seen["url"])
+        self.assertTrue(seen["url"].startswith(
+            "https://api.fish.audio/model?"))
+        self.assertEqual(seen["auth"], "Bearer test-key")
+        self.assertEqual(len(out["voices"]), 1)
+        voice = out["voices"][0]
+        self.assertEqual(voice["reference_id"], "abc123")
+        self.assertEqual(voice["name"], "Warm Narrator")
+        self.assertEqual(voice["samples"][0]["audio"],
+                         "https://example.com/a.mp3")
+
+    def test_search_missing_key_503_and_fish_error_502(self):
+        with mock.patch.dict(os.environ, {"FISH_API_KEY": ""}):
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voices_search(self.user, "x")
+            self.assertEqual(ctx.exception.status, 503)
+        import urllib.error
+        def denied(req, timeout=60):
+            raise urllib.error.HTTPError(req.full_url, 401, "no", {}, None)
+        with mock.patch.object(core, "open_request", side_effect=denied):
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voices_search(self.user, "x")
+        self.assertEqual(ctx.exception.status, 502)
+        self.assertIn("API key", ctx.exception.detail)
+
+    def test_clone_creates_private_model(self):
+        seen = {}
+        def fake_open(req, timeout=60):
+            seen["url"] = req.full_url
+            seen["body"] = req.data
+            seen["type"] = req.get_header("Content-type")
+            return _FakeFishResponse({
+                "_id": "clone42", "title": "My Voice",
+                "state": "trained", "visibility": "private",
+                "languages": ["en"], "tags": []})
+        with mock.patch.object(core, "open_request", side_effect=fake_open):
+            out = core.voice_clone(
+                self.admin, "My Voice", b"fake-audio-bytes",
+                filename="me.mp3", content_type="audio/mpeg",
+                consent=True, transcript="hello world")
+        self.assertEqual(out["reference_id"], "clone42")
+        self.assertTrue(out["ready"])
+        self.assertEqual(seen["url"], "https://api.fish.audio/model")
+        self.assertIn("multipart/form-data", seen["type"])
+        for needle in (b'name="type"', b"tts", b'name="title"',
+                       b"My Voice", b"train_mode", b"fast",
+                       b"visibility", b"private", b'name="voices"',
+                       b"fake-audio-bytes", b"hello world"):
+            self.assertIn(needle, seen["body"])
+
+    def test_clone_gates_and_validation(self):
+        fish = mock.Mock(side_effect=AssertionError("Fish must not run"))
+        with mock.patch.object(core, "open_request", fish):
+            # Non-admin: creates models on the owner's Fish account.
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voice_clone({"id": self.user,
+                                  "email": "other@example.com"},
+                                 "V", b"audio", filename="a.mp3",
+                                 consent=True)
+            self.assertEqual(ctx.exception.status, 403)
+            # Consent is required.
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voice_clone(self.admin, "V", b"audio",
+                                 filename="a.mp3", consent=False)
+            self.assertEqual(ctx.exception.status, 422)
+            # Bad format / empty sample / no name.
+            for kwargs in ({"filename": "a.txt"},
+                           {"filename": "a.mp3"}):
+                with self.assertRaises(core.ApiError):
+                    core.voice_clone(self.admin, "V",
+                                     b"" if kwargs["filename"]
+                                     == "a.mp3" else b"audio",
+                                     consent=True, **kwargs)
+            with self.assertRaises(core.ApiError):
+                core.voice_clone(self.admin, "  ", b"audio",
+                                 filename="a.mp3", consent=True)
+        fish.assert_not_called()
+
+    def test_clone_fish_failure_is_not_fake_success(self):
+        for payload in ({"state": "failed", "_id": "x"},
+                        {"state": "trained"}):  # no id
+            with mock.patch.object(
+                    core, "open_request",
+                    side_effect=lambda req, timeout=60, p=payload:
+                    _FakeFishResponse(p)):
+                with self.assertRaises(core.ApiError) as ctx:
+                    core.voice_clone(self.admin, "V", b"audio",
+                                     filename="a.wav", consent=True)
+            self.assertEqual(ctx.exception.status, 502)
+
+    def test_clone_multipart_roundtrip(self):
+        body, content_type = core._multipart_body(
+            [("name", "Uploaded Voice"), ("consent", "true")],
+            "audio", "sample.m4a", "audio/mp4", b"\x00\x01audio")
+        with mock.patch.object(
+                core, "open_request",
+                side_effect=lambda req, timeout=60: _FakeFishResponse(
+                    {"_id": "up1", "title": "Uploaded Voice",
+                     "state": "training", "visibility": "private"})):
+            out = core.voice_clone_multipart(self.admin, body,
+                                             content_type)
+        self.assertEqual(out["reference_id"], "up1")
+        self.assertEqual(out["state"], "training")
+        self.assertFalse(out["ready"])  # honest: not trained yet
+        with self.assertRaises(core.ApiError) as ctx:
+            core.voice_clone_multipart(self.admin, b"junk", "text/plain")
+        self.assertEqual(ctx.exception.status, 422)
+
+    def test_owner_deny_rule_blocks_search(self):
+        assistant = core.assistant_for(self.user)
+        try:
+            assistant.permissions.add_rule(
+                self.user, {"action_pattern": "tool.voice_generate",
+                            "effect": "deny"})
+        finally:
+            assistant.store.close()
+        fish = mock.Mock(side_effect=AssertionError("Fish must not run"))
+        with mock.patch.object(core, "open_request", fish):
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voices_search(self.user, "x")
+        self.assertEqual(ctx.exception.status, 403)
+        fish.assert_not_called()
+
+
+class PreviewFirstSingleFormatTests(unittest.TestCase):
+    """Musk flow: preview mp3 only, listen, then convert ONLY the
+    chosen download/share format — never all formats upfront."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {
+            "PA_PROVIDER": "mock", "PA_STORE_BACKEND": "sqlite",
+            "PA_DB_PATH": str(Path(self.tmp.name) / "personal_ai.db"),
+            "FISH_API_KEY": "test-key",
+        })
+        self.env.start(); self.user = str(uuid.uuid4())
+        core._voice_cache.clear()
+
+    def tearDown(self):
+        self.env.stop(); self.tmp.cleanup(); core._voice_cache.clear()
+
+    def test_preview_then_only_chosen_format_converts(self):
+        ogg = mock.Mock(return_value=b"oggbytes")
+        m4a = mock.Mock(return_value=b"m4abytes")
+        with mock.patch.object(core, "_fish_tts_raw",
+                               return_value=b"mp3bytes"), \
+             mock.patch.object(core, "_convert", ogg), \
+             mock.patch.object(core, "_convert_m4a", m4a):
+            preview = core.voice(self.user, "Hello", preview=True)
+            self.assertTrue(preview["formats"]["mp3"])
+            self.assertIsNone(preview["formats"]["ogg"])
+            ogg.assert_not_called(); m4a.assert_not_called()
+            # WhatsApp pick: ogg only, m4a still untouched.
+            out = core.voice_formats_for(self.user, preview["voice_id"],
+                                         format="ogg")
+            self.assertTrue(out["formats"]["ogg"])
+            self.assertIsNone(out["formats"]["m4a"])
+            self.assertIsNone(out["formats"]["mp3"])
+            ogg.assert_called_once(); m4a.assert_not_called()
+            # Signal pick later: m4a only, ogg not reconverted.
+            out = core.voice_formats_for(self.user, preview["voice_id"],
+                                         format="m4a")
+            self.assertTrue(out["formats"]["m4a"])
+            ogg.assert_called_once(); m4a.assert_called_once()
+
+    def test_voice_single_format_and_invalid_format(self):
+        ogg = mock.Mock(return_value=b"oggbytes")
+        m4a = mock.Mock(return_value=b"m4abytes")
+        with mock.patch.object(core, "_fish_tts_raw",
+                               return_value=b"mp3bytes"), \
+             mock.patch.object(core, "_convert", ogg), \
+             mock.patch.object(core, "_convert_m4a", m4a):
+            out = core.voice(self.user, "Hello", format="opus")
+            self.assertTrue(out["formats"]["opus"])
+            self.assertIsNone(out["formats"]["m4a"])
+            ogg.assert_called_once(); m4a.assert_not_called()
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voice(self.user, "Hello", format="flac")
+            self.assertEqual(ctx.exception.status, 422)
+            with self.assertRaises(core.ApiError):
+                core.voice_formats_for(self.user, out["voice_id"],
+                                       format="flac")
+
+    def test_voice_chat_converts_nothing(self):
+        ogg = mock.Mock(side_effect=AssertionError("no ogg upfront"))
+        m4a = mock.Mock(side_effect=AssertionError("no m4a upfront"))
+        with mock.patch.object(core, "_fish_tts_raw",
+                               return_value=b"mp3bytes"), \
+             mock.patch.object(core, "_convert", ogg), \
+             mock.patch.object(core, "_convert_m4a", m4a):
+            out = core.voice_chat(self.user, "hello")
+        self.assertTrue(out["audio_base64"])
+        self.assertTrue(out["formats"]["mp3"])
+        self.assertIsNone(out["formats"]["ogg"])
+        self.assertIsNone(out["formats"]["m4a"])
 
 
 if __name__ == "__main__":
