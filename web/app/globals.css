@@ -1303,3 +1303,39 @@ table{display:block;max-width:100%;overflow-x:auto}
 .result-panel h2 small{font-size:12px;color:#837e73;font-weight:400}
 
 .voice-pitch-label{margin-top:14px}
+
+/* Homepage Menu at far right edge of letterhead (2026-12-29):
+   Musk AI lockup left, Menu pushed to the right edge on every device;
+   dropdown opens right-aligned so it never overflows. Preview section
+   stays first under the letterhead. */
+.home-letterhead-row{width:100%;flex-wrap:nowrap;justify-content:space-between}
+.home-nav-menu{margin-left:auto;flex:0 0 auto}
+.home-nav-dropdown{left:auto;right:0}
+@media(max-width:640px){
+ .home-letterhead-row{gap:8px}
+ .home-lockup{min-width:0}
+ .home-lockup .home-name{width:min(170px,46vw)}
+}
+
+/* Phone demo must visibly play (2026-12-29): kill the washed-out
+   black/white diagonal glass sweep that covered the screen, lift the
+   demo UI above the screen surface, and start scene 1 already visible. */
+.home-phone-screen{position:relative;overflow:hidden;background:linear-gradient(180deg,#ffffff 0%,#fff3ec 52%,#ffe9df 100%)}
+.home-phone-screen:after{content:none;display:none}
+.home-phone-status,.home-phone-live,.home-demo,.home-phone-foot,.home-home-bar{position:relative;z-index:2}
+.home-demo{min-height:360px}
+.home-scene{opacity:0;visibility:hidden;padding:18px;border-radius:24px;background:rgba(255,255,255,.94);
+ border:1px solid rgba(201,164,92,.45);box-shadow:0 18px 40px rgba(160,60,20,.14)}
+.home-scene-1{animation-delay:-.6s}
+.home-scene-2{animation-delay:2.9s}
+.home-scene-3{animation-delay:6.4s}
+.home-scene-4{animation-delay:9.9s}
+@keyframes homeScene{0%{opacity:0;visibility:hidden;transform:translateY(16px)}4%{opacity:1;visibility:visible;transform:none}21%{opacity:1;visibility:visible;transform:none}25%,100%{opacity:0;visibility:hidden;transform:translateY(-12px)}}
+.home-demo-label{font-size:16px}
+.home-scene .home-bubble{font-size:14px;background:#fff0ef;border-color:#ffc9c4;box-shadow:0 10px 24px rgba(225,6,0,.10)}
+.home-demo-hint{color:#6b6257;font-size:13px}
+.home-phone-live{font-size:14px}
+@media(prefers-reduced-motion:reduce){
+ .home-scene{visibility:hidden}
+ .home-scene-1{opacity:1;visibility:visible;position:relative}
+}
