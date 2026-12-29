@@ -1,7 +1,8 @@
 # Personal AI API for Northflank. Build context = repo root:
 #   docker build -f api/Dockerfile .
 FROM python:3.12-slim-bookworm
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PORT=8000
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PORT=8000 \
+    PA_CUTOUT_MODEL_PATH=/app/models/u2netp.onnx OMP_NUM_THREADS=1
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 app \
@@ -11,7 +12,9 @@ COPY api/requirements.txt ./api/requirements.txt
 RUN python -m pip install --no-cache-dir -r api/requirements.txt
 COPY --chown=app:app personal_ai ./personal_ai
 COPY --chown=app:app api ./api
-RUN mkdir -p /app/data && chown -R app:app /app
+# u2netp background cutout (4.7MB, Apache-2.0) baked in at build so
+# background-change works offline/free and the photo stays on-server.
+RUN mkdir -p /app/models /app/data && python -c "import hashlib,urllib.request; data=urllib.request.urlopen('https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx',timeout=120).read(); assert hashlib.sha256(data).hexdigest()=='309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8', 'u2netp checksum mismatch'; open('/app/models/u2netp.onnx','wb').write(data)" && chown -R app:app /app
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
