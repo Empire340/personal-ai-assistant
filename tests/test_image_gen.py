@@ -169,8 +169,8 @@ class ImageGenTests(unittest.TestCase):
                 http=capture)
         self.assertEqual(result["provider"], "cutout+cloudflare")
         self.assertIn("flux-1-schnell", seen["url"])  # bg only, no photo
-        self.assertIn("Empty background scene only", seen["body"]["prompt"])
-        self.assertIn("no people, no vehicles", seen["body"]["prompt"])
+        self.assertIn("Empty scenic background", seen["body"]["prompt"])
+        self.assertNotIn("no people", seen["body"]["prompt"])
         import io
         from PIL import Image
         out = Image.open(io.BytesIO(
@@ -180,6 +180,38 @@ class ImageGenTests(unittest.TestCase):
         r, g, b = out.convert("RGB").getpixel((512, 384))
         self.assertGreater(r, 150)
         self.assertLess(g, 90)
+
+    def test_background_cloudflare_retry_simplified_prompt(self):
+        prompts = []
+        def http(method, url, headers=None, body=None, timeout=60):
+            assert "cloudflare" in url  # never reaches Pollinations
+            prompts.append(json.loads(body)["prompt"])
+            if len(prompts) == 1:
+                return 400, "application/json", json.dumps(
+                    {"errors": [{"code": 3030,
+                                 "message": "flagged"}]}).encode()
+            return 200, "application/json", json.dumps({"result": {
+                "image": base64.b64encode(
+                    photo_bytes(1024, 1024)).decode()}}).encode()
+        with mock.patch.dict(os.environ, ENV, clear=True), \
+             mock.patch.object(image_gen, "_cutout_mask",
+                               side_effect=self._mask):
+            result = image_gen.edit_image_background(
+                "u1", "luxury driveway at sunset", photo_bytes(),
+                http=http)
+        self.assertEqual(result["provider"], "cutout+cloudflare")
+        self.assertEqual(len(prompts), 2)
+        self.assertLess(len(prompts[1]), len(prompts[0]) + 80)
+        self.assertIn("3030", result["primary_diagnostic"])
+        self.assertIn("retry", result["primary_diagnostic"])
+
+    def test_image_page_slow_free_note_only_for_pollinations(self):
+        page = (Path(__file__).resolve().parent.parent / "web" /
+                "app/dashboard/studio/image/page.tsx").read_text()
+        # cutout+cloudflare must not be labelled slow free.
+        self.assertIn('provider.includes("pollinations")', page)
+        self.assertNotIn('provider !== "cloudflare"', page)
+        self.assertIn("primary_diagnostic", page)
 
     def test_background_cutout_pollinations_fallback(self):
         def http(method, url, headers=None, body=None, timeout=60):
