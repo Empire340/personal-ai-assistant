@@ -232,7 +232,27 @@ class Phase2StudioTests(unittest.TestCase):
         gen.assert_called_once_with(self.user, "a red orb", "portrait")
 
 
+    def test_image_background_validation_gate_and_success(self):
+        with self.assertRaises(core.ApiError) as ctx:
+            core.image_background(self.user, "  ", "AAAA")
+        self.assertEqual(ctx.exception.status, 422)
+        with self.assertRaises(core.ApiError) as ctx:
+            core.image_background(self.user, "beach", "!!!not-b64!!!")
+        self.assertEqual(ctx.exception.status, 422)
+        fake = {"image_base64": "AAAA", "content_type": "image/png",
+                "provider": "cloudflare", "size": "1024x768",
+                "cached": False}
+        with mock.patch.object(core.image_gen, "edit_image_background",
+                               return_value=fake) as edit:
+            out = core.image_background(
+                self.user, "beach villa",
+                __import__("base64").b64encode(b"photo").decode())
+        self.assertEqual(out["provider"], "cloudflare")
+        edit.assert_called_once_with(self.user, "beach villa", b"photo")
+
+
 class StripEmotionTagsTests(unittest.TestCase):
+
     def test_strips_bracket_and_paren_tags(self):
         self.assertEqual(
             core.strip_emotion_tags(

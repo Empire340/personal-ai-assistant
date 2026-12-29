@@ -13,6 +13,14 @@ from personal_ai import image_gen  # noqa: E402
 PNG = b"\x89PNG-fake"
 
 
+def photo_bytes(width=1200, height=900):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), (200, 30, 30)).save(buf, "JPEG")
+    return buf.getvalue()
+
+
 def cf_ok(method, url, headers=None, body=None, timeout=60):
     assert "api.cloudflare.com" in url
     return 200, "application/json", json.dumps(
@@ -137,6 +145,53 @@ class ImageGenTests(unittest.TestCase):
             with self.assertRaises(image_gen.ImageError) as ctx:
                 image_gen.generate_image("u1", "two", http=cf_ok)
         self.assertEqual(ctx.exception.status, 429)
+
+    def test_background_edit_multipart_and_resize(self):
+        seen = {}
+        def capture(method, url, headers=None, body=None, timeout=60):
+            seen.update(url=url, headers=headers, body=body)
+            return cf_ok(method, url, headers, body, timeout)
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            result = image_gen.edit_image_background(
+                "u1", "beachfront villa at sunset", photo_bytes(),
+                http=capture)
+        self.assertEqual(result["provider"], "cloudflare")
+        self.assertIn("flux-2-klein-4b", seen["url"])
+        self.assertIn("multipart/form-data", seen["headers"]["Content-Type"])
+        self.assertIn(b'name="input_image_0"', seen["body"])
+        self.assertIn(b"keep every person, vehicle", seen["body"])
+        self.assertIn(b"beachfront villa at sunset", seen["body"])
+        self.assertIn(b'name="width"\r\n\r\n1024', seen["body"])
+        self.assertIn(b'name="height"\r\n\r\n768', seen["body"])
+        # Reference shrunk below Cloudflare's 512x512 input limit.
+        import io
+        from PIL import Image
+        start = seen["body"].index(b"\xff\xd8")
+        end = seen["body"].rindex(b"\xff\xd9") + 2
+        with Image.open(io.BytesIO(seen["body"][start:end])) as ref:
+            self.assertLess(max(ref.size), 512)
+
+    def test_background_edit_validation_and_refund(self):
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            with self.assertRaises(image_gen.ImageError) as ctx:
+                image_gen.edit_image_background(
+                    "u1", "beach", b"not an image", http=cf_ok)
+            self.assertEqual(ctx.exception.status, 422)
+            with self.assertRaises(image_gen.ImageError) as ctx:
+                image_gen.edit_image_background(
+                    "u1", "beach", b"\xff\xd8\xff" + b"x" * (8 * 1024 * 1024),
+                    http=cf_ok)
+            self.assertEqual(ctx.exception.status, 413)
+        env = {**ENV, "PA_IMAGE_PER_USER_DAY": "1"}
+        def fail(method, url, headers=None, body=None, timeout=60):
+            return 500, "application/json", b"{}"
+        with mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(image_gen.ImageError):
+                image_gen.edit_image_background(
+                    "u1", "beach", photo_bytes(), http=fail)
+            ok = image_gen.edit_image_background(
+                "u1", "beach", photo_bytes(), http=cf_ok)
+        self.assertEqual(ok["provider"], "cloudflare")
 
 
 if __name__ == "__main__":
