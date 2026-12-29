@@ -1291,3 +1291,15 @@ table{display:block;max-width:100%;overflow-x:auto}
  .dash-content{padding-left:16px;padding-right:16px}
  .plain-messages,.plain-composer{width:100%}
 }
+
+/* Voice Studio pacing/speed slider */
+.voice-speed{margin:16px 0 4px;padding-top:13px;border-top:1px solid #e8e3d9}
+.voice-speed-row{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:11px;color:#746b58}
+.voice-speed-row input[type=range]{flex:1;min-width:0;accent-color:#e10600;height:32px;cursor:pointer}
+.voice-speed-presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.voice-speed-presets button{border:1px solid #e1dbce;background:#fbfaf6;padding:7px 12px;border-radius:999px;color:#746b58;font-size:11px;cursor:pointer;min-height:36px}
+.voice-speed-presets button.selected{border-color:#e10600;color:#e10600;background:#fff0ef;font-weight:700}
+.voice-speed p{font-size:11px;line-height:1.55;color:#837e73;margin:8px 0 0}
+.result-panel h2 small{font-size:12px;color:#837e73;font-weight:400}
+
+.voice-pitch-label{margin-top:14px}
