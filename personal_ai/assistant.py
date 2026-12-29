@@ -189,7 +189,7 @@ class Assistant:
             )
 
         recalled = self.store.recall(user_text)
-        history = self.store.recent_messages(limit=20)
+        history = self.store.recent_messages(limit=6)
         provider_reply = self.provider.reply(
             user_text, [memory.text for memory in recalled], history
         )

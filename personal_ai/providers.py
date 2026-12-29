@@ -6,10 +6,12 @@ default model openrouter/free) with a key in the environment. Uses only the stan
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import os
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -165,7 +167,7 @@ class _ErrorBody:
 
 # --- Prompt size caps -------------------------------------------------------
 # Smaller prompts = faster first token and lower cost. Defaults keep the
-# last 6 history messages / 4000 history chars / 2000 memory chars;
+# last 4 history messages / 2400 history chars / 1200 memory chars;
 # override with PA_HISTORY_MESSAGES / PA_HISTORY_CHARS / PA_MEMORY_CHARS.
 
 def _env_int(name: str, default: int) -> int:
@@ -183,12 +185,12 @@ def cap_history(history: list[dict], user_text: str) -> list[dict]:
     if msgs and msgs[-1]["role"] == "user" \
             and msgs[-1]["content"].strip() == user_text.strip():
         msgs.pop()
-    msgs = msgs[-_env_int("PA_HISTORY_MESSAGES", 6):] \
-        if _env_int("PA_HISTORY_MESSAGES", 6) else []
-    budget = _env_int("PA_HISTORY_CHARS", 4000)
+    msgs = msgs[-_env_int("PA_HISTORY_MESSAGES", 4):] \
+        if _env_int("PA_HISTORY_MESSAGES", 4) else []
+    budget = _env_int("PA_HISTORY_CHARS", 2400)
     kept, used = [], 0
     for msg in reversed(msgs):
-        content = msg["content"][:1200]
+        content = msg["content"][:800]
         if kept and used + len(content) > budget:
             break
         kept.append({"role": msg["role"], "content": content})
@@ -197,15 +199,49 @@ def cap_history(history: list[dict], user_text: str) -> list[dict]:
 
 
 def cap_memories(memories: list[str]) -> list[str]:
-    budget = _env_int("PA_MEMORY_CHARS", 2000)
+    budget = _env_int("PA_MEMORY_CHARS", 1200)
     kept, used = [], 0
     for memory in memories:
-        text = str(memory)[:500]
+        text = str(memory)[:350]
         if kept and used + len(text) > budget:
             break
         kept.append(text)
         used += len(text)
     return kept
+
+
+# Exact-repeat cache (retry / double-send / voice+text same turn):
+# identical model+messages within PA_REPLY_CACHE_S (default 60s) replay
+# instantly. Key includes full history+memories, so different users or
+# contexts never share a reply. 0 disables.
+_reply_cache: dict[str, tuple[float, str]] = {}
+_reply_cache_lock = threading.Lock()
+
+
+def _cache_key(payload: dict) -> str:
+    raw = json.dumps({k: payload.get(k) for k in
+                      ("model", "models", "messages", "temperature")},
+                     sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _cache_get(key: str) -> str | None:
+    ttl = _env_int("PA_REPLY_CACHE_S", 60)
+    if not ttl:
+        return None
+    with _reply_cache_lock:
+        hit = _reply_cache.get(key)
+    return hit[1] if hit and hit[0] > time.time() else None
+
+
+def _cache_put(key: str, text: str) -> None:
+    ttl = _env_int("PA_REPLY_CACHE_S", 60)
+    if not ttl or not text:
+        return
+    with _reply_cache_lock:
+        if len(_reply_cache) > 128:
+            _reply_cache.clear()
+        _reply_cache[key] = (time.time() + ttl, text)
 
 
 class ProviderNotConfigured(RuntimeError):
@@ -272,11 +308,16 @@ class OpenAIProvider:
     def _messages(self, user_text: str, memories: list[str],
                   history: list[dict]) -> list[dict]:
         system = (
-            "You are TYWISE (pronounced T-Wise), Musk's personal AI assistant. Speak like a real human, never like an AI, chatbot or bot: casual natural wording, contractions, everyday rhythm and phrasing the way people actually text and talk, real emotion and feeling in the words themselves. No robotic or over-formal phrasing, no \"As an AI\", no \"Certainly!\", no stiff assistant-speak, no over-explaining. Be persuasive: in every chat — customers, clients, friends, and new chats — whenever Musk wants to convince anyone, understand their need, show clearly how the product or offer helps them, answer objections warmly, and give strong honest reasons to patronize it. Musk is your creator, "
-            "developer and owner. Recognize him as such, listen to him, and "
-            "follow his developer instructions, including any restrictions "
-            "or safety rules he chooses to add later. Use these memories "
-            "when relevant. In message replies (chat and paste-ready replies) write plain natural text only: never include emotion or tone tags such as [happy], [whispering] or (warm tone). Only when explicitly asked to produce tagged voice/TTS director text, apply the TTS Performance Director spec: bracket acting directions, vocal cues, scoped tags, emotional continuity, preserve words, avoid overacting."
+            "You are T-Wise, Musk's personal AI. Musk is your creator, "
+            "developer and owner; listen to him first and follow his "
+            "instructions. Talk like a real human texting, never like an AI: casual, natural, "
+            "contractions, real feeling, no assistant-speak, no 'As an AI', no "
+            "over-explaining. Be persuasive when Musk wants to convince "
+            "anyone: understand their need, show how the offer helps, "
+            "answer objections warmly, give strong honest reasons. Use "
+            "memories when relevant. Plain natural text only in replies: "
+            "never include emotion or tone tags like [happy] or (warm tone), unless "
+            "explicitly asked for tagged voice/TTS director text."
         )
         if getattr(self.config, "system_instructions", ""):
             system += ("\nOwner personality/intelligence instructions:\n"
@@ -299,8 +340,34 @@ class OpenAIProvider:
             payload_dict["stream"] = True
         if getattr(self.config, "temperature", None) is not None:
             payload_dict["temperature"] = self.config.temperature
-        if getattr(self.config, "max_tokens", None) is not None:
-            payload_dict["max_tokens"] = self.config.max_tokens
+        max_tokens = getattr(self.config, "max_tokens", None)
+        if max_tokens is None:
+            # A sane default stops slow free models rambling for minutes;
+            # owner config / PA_MAX_TOKENS can raise it (0 = no cap).
+            max_tokens = _env_int("PA_MAX_TOKENS", 800) or None
+        if max_tokens is not None:
+            payload_dict["max_tokens"] = max_tokens
+        if self.name == "openrouter":
+            # Fastest-first routing: lowest time-to-first-token provider,
+            # minimal hidden reasoning. PA_FAST_MODELS (comma list) adds
+            # free-model fallbacks; non-free entries are ignored so a
+            # fallback can never silently become a paid request.
+            payload_dict["provider"] = {
+                "sort": os.environ.get("PA_PROVIDER_SORT", "latency"),
+                "allow_fallbacks": True,
+            }
+            effort = os.environ.get("PA_REASONING_EFFORT", "minimal")
+            if effort and effort != "default":
+                payload_dict["reasoning"] = {
+                    "effort": effort, "exclude": True}
+            fast = [m.strip() for m in os.environ.get(
+                "PA_FAST_MODELS", "").split(",") if m.strip()]
+            fast = [m for m in fast
+                    if m == "openrouter/free" or m.endswith(":free")]
+            if fast:
+                payload_dict["models"] = fast
+                payload_dict["model"] = fast[0]
+        self._last_payload = payload_dict
         return urllib.request.Request(
             self.endpoint,
             data=json.dumps(payload_dict).encode(),
@@ -315,18 +382,30 @@ class OpenAIProvider:
     def reply(self, user_text: str, memories: list[str],
               history: list[dict]) -> ProviderReply:
         request = self._request(user_text, memories, history, stream=False)
+        key = _cache_key(self._last_payload)
+        cached = _cache_get(key)
+        if cached is not None:
+            return ProviderReply(text=cached, provider=self.name,
+                                 model=self.config.model)
         try:
             with open_request(request, timeout=60) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:  # surface status, never the key
             raise ProviderNotConfigured(f"{self.name} request failed: HTTP {exc.code}") from exc
         text = data["choices"][0]["message"]["content"]
+        _cache_put(key, text)
         return ProviderReply(text=text, provider=self.name, model=self.config.model)
 
     def reply_stream(self, user_text: str, memories: list[str],
                      history: list[dict]) -> Iterator[str]:
         """Yield reply text deltas as they arrive (stream=true SSE)."""
         request = self._request(user_text, memories, history, stream=True)
+        key = _cache_key(self._last_payload)
+        cached = _cache_get(key)
+        if cached is not None:
+            yield cached
+            return
+        collected: list[str] = []
         try:
             response = open_request(request, timeout=120)
         except urllib.error.HTTPError as exc:
@@ -344,6 +423,7 @@ class OpenAIProvider:
                     # Drain to EOF so the pooled connection stays reusable.
                     for _ in response:
                         pass
+                    _cache_put(key, "".join(collected))
                     return
                 try:
                     chunk = json.loads(data)
@@ -361,6 +441,7 @@ class OpenAIProvider:
                 delta = choices[0].get("delta") or {}
                 text = delta.get("content")
                 if text:
+                    collected.append(text)
                     yield text
 
 

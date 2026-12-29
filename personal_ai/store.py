@@ -92,18 +92,33 @@ class Store:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
-        self.conn.executescript(SCHEMA)
-        for key, value in DEFAULT_SETTINGS.items():
+        # Fast, durable-enough settings for a chat store on a small host.
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.conn.execute("PRAGMA temp_store=MEMORY")
+        # Schema/legacy migration once per database (user_version marker),
+        # not on every request's Store() construction.
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version < 1:
+            self.conn.executescript(SCHEMA)
+            for key, value in DEFAULT_SETTINGS.items():
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",
+                    (key, value))
             self.conn.execute(
-                "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (key, value)
-            )
-        self.conn.execute(
-            "DELETE FROM settings WHERE key IN ('learning_enabled', 'require_review')"
-        )
-        self.conn.execute(
-            "UPDATE memories SET status='active' WHERE status='pending'"
-        )
-        self.conn.commit()
+                "DELETE FROM settings WHERE key IN "
+                "('learning_enabled', 'require_review')")
+            self.conn.execute(
+                "UPDATE memories SET status='active' WHERE status='pending'")
+            self.conn.execute("PRAGMA user_version=1")
+            self.conn.commit()
+        elif self.conn.execute(
+                "SELECT 1 FROM memories WHERE status='pending' LIMIT 1"
+        ).fetchone():
+            # Legacy pending rows can still appear in an old database.
+            self.conn.execute(
+                "UPDATE memories SET status='active' WHERE status='pending'")
+            self.conn.commit()
 
     def close(self) -> None:
         self.conn.close()
