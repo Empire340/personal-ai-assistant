@@ -156,6 +156,11 @@ class ImageRequest(BaseModel):
     size: str = "square"  # square | portrait | landscape
 
 
+class ImageBackgroundRequest(BaseModel):
+    prompt: str  # the new background
+    image_base64: str  # JPG/PNG/WebP, 8 MB max decoded
+
+
 class ReplyRequest(BaseModel):
     incoming: str
     tone: str = "Like me"
@@ -226,6 +231,15 @@ def image(body: ImageRequest, user: dict = Depends(current_user)):
     Returns {image_base64, content_type, provider, size, cached};
     503 until PA_IMAGE_ENABLED=1 + Cloudflare secrets on the host."""
     return core.image(user["id"], body.prompt, body.size)
+
+
+@app.post("/image/background")
+def image_background(body: ImageBackgroundRequest,
+                     user: dict = Depends(current_user)):
+    """Change only the background of an uploaded photo (FLUX.2 Klein
+    reference editing); signed-in, gated tool.image_generate in core."""
+    return core.image_background(user["id"], body.prompt,
+                                 body.image_base64)
 
 
 @app.post("/reply")

@@ -996,6 +996,33 @@ def image(user_id: str, prompt: str, size: str = "square") -> dict:
         assistant.store.close()
 
 
+def image_background(user_id: str, background: str,
+                     image_base64: str) -> dict:
+    """Background change on an uploaded photo; same gate as /image."""
+    if not (background or "").strip():
+        raise ApiError(422, "Describe the new background first.")
+    encoded = (image_base64 or "").strip()
+    if encoded.startswith("data:") and "," in encoded:
+        encoded = encoded.split(",", 1)[1]
+    if not encoded or len(encoded) > 12_000_000:
+        raise ApiError(413, "Choose a photo up to 8 MB.")
+    try:
+        import base64 as _b64
+        image = _b64.b64decode(encoded, validate=True)
+    except Exception:
+        raise ApiError(422, "That photo upload could not be read.")
+    assistant = assistant_for(user_id)
+    try:
+        return _run_gated(
+            assistant, "tool.image_generate",
+            lambda: image_gen.edit_image_background(
+                user_id, background, image))
+    except image_gen.ImageError as exc:
+        raise ApiError(exc.status, exc.detail) from None
+    finally:
+        assistant.store.close()
+
+
 def voice(user_id: str, text: str,
           reference_id: str | None = None,
           preview: bool = False,
