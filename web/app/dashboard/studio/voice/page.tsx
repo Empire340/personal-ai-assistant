@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, isAbortError, savedToken } from "@/lib/api";
+import { api, API_URL, ApiError, freshToken, isAbortError, savedToken } from "@/lib/api";
 import VoicePicker from "@/components/VoicePicker";
 import { loadSelectedVoice, referenceIdFor, saveSelectedVoice, selectCustomVoice, selectedReference } from "@/lib/voices";
 
@@ -120,6 +120,54 @@ export default function VoiceStudioPage() {
     return { formats: extractFormats(response, format || "mp3"), voiceId: response.voice_id || undefined };
   }
 
+
+  /** POST /voice/preview-stream: play MP3 chunks as they arrive
+   *  (MediaSource where supported), collect the full note for
+   *  download/share. Returns null-ish via ApiError 404 on old backends. */
+  async function streamVoice(snapshot: { text: string; referenceId: string; speed: number; pitch: number }, signal: AbortSignal, id: number) {
+    const token = await freshToken(savedToken()); if (!token) throw new Error("Please sign in again to generate voice.");
+    const response = await fetch(`${API_URL}/voice/preview-stream`, {
+      method: "POST", cache: "no-store", signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ text: snapshot.text, speed: snapshot.speed, pitch: snapshot.pitch, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}) }),
+    });
+    if (!response.ok || !response.body) throw new ApiError(`Voice generation failed (${response.status}).`, "http", response.status);
+    const voiceId = response.headers.get("x-voice-id") || undefined;
+    const reader = response.body.getReader();
+    const parts: Uint8Array[] = []; let total = 0; let playing = false;
+    // MediaSource lets the preview start on the first chunk (desktop
+    // Chrome/Edge/Firefox); elsewhere we still skip base64 overhead.
+    let sourceBuffer: SourceBuffer | null = null; const queue: Uint8Array[] = [];
+    const pump = () => { if (sourceBuffer && !sourceBuffer.updating && queue.length) { try { sourceBuffer.appendBuffer(queue.shift()! as BufferSource); } catch { /* full note still collected */ } } };
+    const MediaSourceCtor = (window as unknown as { MediaSource?: typeof MediaSource }).MediaSource;
+    if (MediaSourceCtor && MediaSourceCtor.isTypeSupported("audio/mpeg")) {
+      const mediaSource = new MediaSourceCtor();
+      const url = URL.createObjectURL(mediaSource);
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+      previewRef.current = url; setPreviewUrl(url);
+      mediaSource.addEventListener("sourceopen", () => {
+        try { sourceBuffer = mediaSource.addSourceBuffer("audio/mpeg"); } catch { sourceBuffer = null; }
+        sourceBuffer?.addEventListener("updateend", pump); pump();
+      }, { once: true });
+      playing = true;
+      setResult({ ...snapshot, voiceId, formats: {} });
+      setNotice("Playing as it generates…");
+    }
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.length) continue;
+      parts.push(value); total += value.length;
+      if (playing && generation.current === id) { queue.push(value); pump(); }
+    }
+    if (!total) throw new Error("The service returned no playable audio. Please try again.");
+    const bytes = new Uint8Array(total); let offset = 0;
+    for (const part of parts) { bytes.set(part, offset); offset += part.length; }
+    let binary = ""; const STEP = 0x8000;
+    for (let i = 0; i < bytes.length; i += STEP) binary += String.fromCharCode(...bytes.subarray(i, i + STEP));
+    return { voiceId, base64: btoa(binary), playing };
+  }
+
   async function generate() {
     if (!savedToken()) { setError("Please sign in again to generate voice."); return; }
     const snapshot = { text, referenceId: referenceId.trim(), speed, pitch };
@@ -129,8 +177,19 @@ export default function VoiceStudioPage() {
     const controller = new AbortController(); request.current = controller;
     setBusy("generate"); setError(""); setNotice(""); setFallbackTarget(null);
     try {
-      // Preview first: MP3 plays as soon as synthesis finishes instead of
-      // waiting on OGG/M4A conversion nobody has asked for yet.
+      // Streaming preview: first chunk plays while the rest generates;
+      // falls back to the JSON preview on older backends.
+      const streamed = await streamVoice(snapshot, controller.signal, id).catch(caught => {
+        if (caught instanceof ApiError && [404, 405, 501].includes(caught.status ?? 0)) return null;
+        throw caught;
+      });
+      if (streamed) {
+        if (generation.current !== id) return;
+        setResult({ ...snapshot, voiceId: streamed.voiceId, formats: { mp3: streamed.base64 } });
+        if (!streamed.playing) showPreview(streamed.base64, "mp3");
+        setNotice("Preview ready — listen first. If it sounds good, download or share below; only the format you pick will be converted.");
+        return;
+      }
       const { formats, voiceId } = await postVoice(snapshot, true, controller.signal);
       if (generation.current !== id) return;
       const previewFormat = (["mp3", "ogg", "m4a"] as const).find(format => formats[format]);
@@ -268,10 +327,10 @@ export default function VoiceStudioPage() {
       <div className="voice-speed"><label className="studio-field-label" htmlFor="voice-speed">PACING / SPEED <span>{speed.toFixed(2)}×{speed === 1 ? " · normal" : speed < 1 ? " · slower" : " · faster"}</span></label>
         <div className="voice-speed-row"><span>Slower</span><input id="voice-speed" type="range" min={0.5} max={2} step={0.05} value={speed} onChange={event => setSpeed(Number(event.target.value))} aria-valuetext={`${speed.toFixed(2)} times normal speed`} /><span>Faster</span></div>
         <div className="voice-speed-presets">{[0.75, 1, 1.25, 1.5].map(value => <button key={value} type="button" className={speed === value ? "selected" : ""} onClick={() => setSpeed(value)}>{value.toFixed(2)}×</button>)}</div>
-        <label className="studio-field-label voice-pitch-label" htmlFor="voice-pitch">PITCH <span>{pitch > 0 ? `+${pitch}` : pitch} semitones{pitch === 0 ? " · normal" : pitch < 0 ? " · deeper" : " · higher"}</span></label>
-        <div className="voice-speed-row"><span>Deeper</span><input id="voice-pitch" type="range" min={-6} max={6} step={1} value={pitch} onChange={event => setPitch(Number(event.target.value))} aria-valuetext={`${pitch} semitones`} /><span>Higher</span></div>
-        <div className="voice-speed-presets">{[-3, 0, 3].map(value => <button key={value} type="button" className={pitch === value ? "selected" : ""} onClick={() => setPitch(value)}>{value > 0 ? `+${value}` : value}</button>)}</div>
-        <p>Applies to this voice note — the preview, downloads and shares all keep this speed. Change it and generate again for a different pace.</p></div>
+        <label className="studio-field-label voice-pitch-label" htmlFor="voice-pitch">PITCH <span>{pitch === 0 ? "normal" : pitch < 0 ? "calmer · lower" : "higher · brighter"}</span></label>
+        <div className="voice-speed-row"><span>Calmer</span><input id="voice-pitch" type="range" min={-3} max={3} step={0.5} value={pitch} onChange={event => setPitch(Number(event.target.value))} aria-valuetext={pitch === 0 ? "normal pitch" : pitch < 0 ? "calmer, lower pitch" : "higher pitch"} /><span>Higher</span></div>
+        <div className="voice-speed-presets">{[-1.5, 0, 1.5].map(value => <button key={value} type="button" className={pitch === value ? "selected" : ""} onClick={() => setPitch(value)}>{value < 0 ? "Calmer" : value > 0 ? "Higher" : "Normal"}</button>)}</div>
+        <p>Subtle and natural: left is calmer and lower, right is higher and brighter. Preview, downloads and shares keep this speed and pitch.</p></div>
       <button className="button button-gold studio-generate" onClick={generate} disabled={busy !== null || !text.trim()}>{busy === "generate" ? "Generating…" : "Generate voice"}<span>↗</span></button>
       {busy === "generate" && <button className="studio-action-button subtle" onClick={() => request.current?.abort()}>Cancel</button>}
       {error && <p className="studio-error" role="alert">{error}</p>}{notice && <p className="studio-notice" role="status">{notice}</p>}
