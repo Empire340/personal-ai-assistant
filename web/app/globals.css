@@ -972,3 +972,24 @@ input,textarea,select{font-size:16px!important;line-height:1.45}
  .muse-side-nav a,.muse-soon{font-size:14.5px}
  input,textarea,select{font-size:16px!important}
 }
+
+/* Musk font rule: Georgia headings (14px base scale), Arial 12px body */
+:root{--serif:Georgia,'Times New Roman',serif;--display:Georgia,'Times New Roman',serif;--sans:Arial,Helvetica,sans-serif;--mono:Arial,Helvetica,sans-serif}
+body{font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6}
+h1,h2,h3,h4{font-family:Georgia,'Times New Roman',serif;line-height:1.15}
+h1{font-size:clamp(28px,4vw,44px)}h2{font-size:clamp(21px,2.6vw,30px)}h3{font-size:17px}h4{font-size:14px}
+.hero h1{font-size:clamp(32px,5vw,52px)}
+.chat-heading h1,.page-heading h1{font-size:clamp(26px,3.4vw,38px)}
+p,li,small,label,button,a,span,div{font-family:Arial,Helvetica,sans-serif}
+h1 em,h2 em,h3 em{font-family:Georgia,'Times New Roman',serif}
+input,textarea,select{font-family:Arial,Helvetica,sans-serif;font-size:16px}
+@media(max-width:640px){body{font-size:12px}h1{font-size:26px}h2{font-size:20px}h3{font-size:16px}.hero h1{font-size:30px}}
+
+/* Muse-style chat: no straight border/container, full-width messages */
+.chat-workspace,.chat-thread{border:0!important;box-shadow:none!important;background:transparent!important;max-width:100%!important;width:100%;border-radius:0!important}
+.chat-thread{padding:8px 0!important}
+.message-list{width:100%;max-width:100%}
+.chat-message{width:100%;max-width:100%;border:0!important}
+.chat-message>div{min-width:0;flex:1}
+.chat-message p{font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.65;max-width:100%}
+.chat-composer{max-width:100%}
