@@ -83,6 +83,38 @@ class ApiCoreTests(unittest.TestCase):
         self.assertGreaterEqual(core.clear_conversations(self.user_a)["count"], 1)
         self.assertEqual(core.conversations(self.user_a)["messages"], [])
 
+    def test_supabase_backend_wired_with_verified_jwt(self):
+        # PA_STORE_BACKEND=supabase: assistant_for must build the cloud
+        # store from the verified user's own JWT (RLS), never silently
+        # fall back to SQLite, and fail 503 without a session token.
+        import base64
+        import json as _json
+
+        def jwt_for(uid):
+            payload = base64.urlsafe_b64encode(
+                _json.dumps({"sub": uid}).encode()).decode().rstrip("=")
+            return f"header.{payload}.signature"
+
+        env = {"PA_STORE_BACKEND": "supabase",
+               "SUPABASE_URL": "https://staging.example.supabase.co",
+               "SUPABASE_ANON_KEY": "public-test-key"}
+        with mock.patch.dict(os.environ, env):
+            core._request_token.set("")
+            with self.assertRaises(core.ApiError) as ctx:
+                core.assistant_for(self.user_a)
+            self.assertEqual(ctx.exception.status, 503)
+            # Token for a different user is rejected, not mixed.
+            with self.assertRaises(core.ApiError) as ctx:
+                core.assistant_for(self.user_a, token=jwt_for(self.user_b))
+            self.assertEqual(ctx.exception.status, 503)
+            with mock.patch.object(
+                    core.SupabaseStore, "get_setting", return_value=None):
+                assistant = core.assistant_for(
+                    self.user_a, token=jwt_for(self.user_a))
+            self.assertIsInstance(assistant.store, core.SupabaseStore)
+            self.assertEqual(assistant.store.user_id, self.user_a)
+            assistant.store.close()
+
     def test_empty_message_rejected(self):
         with self.assertRaises(core.ApiError) as ctx:
             core.chat(self.user_a, "   ")
@@ -528,6 +560,19 @@ class KeepAliveTransportTests(unittest.TestCase):
         finally:
             server.shutdown()
 
+
+class RefreshTests(unittest.TestCase):
+    def test_refresh_returns_new_session(self):
+        uid=str(uuid.uuid4())
+        res={"access_token":"new","refresh_token":"rotated","expires_at":9999999999,"user":{"id":uid,"email":"a@b.c"}}
+        with mock.patch.dict(os.environ,{"SUPABASE_URL":"https://x","SUPABASE_ANON_KEY":"k"}), mock.patch.object(core.pa_auth,"refresh_token_grant",return_value=res) as grant:
+            out=core.refresh("old-refresh")
+        grant.assert_called_once_with("old-refresh")
+        self.assertEqual(out["access_token"],"new"); self.assertEqual(out["refresh_token"],"rotated"); self.assertEqual(out["expires_at"],9999999999)
+    def test_refresh_empty_401(self):
+        with mock.patch.dict(os.environ,{"SUPABASE_URL":"https://x","SUPABASE_ANON_KEY":"k"}):
+            with self.assertRaises(core.ApiError) as c: core.refresh(" ")
+        self.assertEqual(c.exception.status,401)
 
 class VoicePreviewCacheTests(unittest.TestCase):
     def setUp(self):
