@@ -13,6 +13,9 @@ No additional restriction layer is added here.
 from __future__ import annotations
 
 import contextvars
+import hashlib
+import threading
+import time
 import json
 import os
 import re
@@ -251,11 +254,42 @@ def sign_up(email: str, password: str) -> dict:
     return _session_payload(res)
 
 
+# Verified-token cache: Supabase /auth/v1/user was a network round trip
+# before every chat (often 0.4-1s on the free host). Cache a successful
+# verification for PA_AUTH_CACHE_S seconds (default 30, 0 disables),
+# never past the token's own exp. Key is a hash, never the token itself.
+_auth_cache: dict[str, tuple[float, dict]] = {}
+_auth_cache_lock = threading.Lock()
+
+
+def _token_exp(token: str) -> float | None:
+    try:
+        import base64
+        part = token.split(".")[1]
+        part += "=" * (-len(part) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(part))
+        exp = payload.get("exp")
+        return float(exp) if exp else None
+    except Exception:
+        return None
+
+
 def verify_token(token: str) -> dict:
     """Verify a Supabase access token; return {id, email}. 401 otherwise."""
     _require_auth_configured()
     if not token:
         raise ApiError(401, "Sign in required.")
+    try:
+        cache_s = max(0, int(os.environ.get("PA_AUTH_CACHE_S", "30")))
+    except ValueError:
+        cache_s = 30
+    cache_key = hashlib.sha256(token.encode()).hexdigest()
+    if cache_s:
+        with _auth_cache_lock:
+            hit = _auth_cache.get(cache_key)
+        if hit and hit[0] > time.time():
+            _request_token.set(token)
+            return dict(hit[1])
     url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("SUPABASE_ANON_KEY", "")
     req = urllib.request.Request(
@@ -275,7 +309,17 @@ def verify_token(token: str) -> dict:
     except (ValueError, TypeError, AttributeError):
         raise ApiError(401, "Session expired or invalid. Sign in again.")
     _request_token.set(token)
-    return {"id": uid, "email": user.get("email", "")}
+    result = {"id": uid, "email": user.get("email", "")}
+    if cache_s:
+        expiry = time.time() + cache_s
+        exp = _token_exp(token)
+        if exp:
+            expiry = min(expiry, exp)
+        with _auth_cache_lock:
+            if len(_auth_cache) > 512:
+                _auth_cache.clear()
+            _auth_cache[cache_key] = (expiry, dict(result))
+    return result
 
 
 def assistant_for(user_id: str, token: str | None = None) -> Assistant:
@@ -374,6 +418,9 @@ def _chat_stream_events(assistant, user_text: str):
     raw_parts: list[str] = []
     saved = False
     try:
+        # Flush headers/first byte immediately so the phone shows the
+        # stream is alive while the model produces its first token.
+        yield {"type": "ready", "text": ""}
         store.add_message("user", user_text)
         forget = _FORGET_RE.match(user_text)
         remember = _REMEMBER_RE.match(user_text)
@@ -398,7 +445,7 @@ def _chat_stream_events(assistant, user_text: str):
             return
 
         recalled = store.recall(user_text)
-        history = store.recent_messages(limit=8)  # provider caps further
+        history = store.recent_messages(limit=6)  # provider caps further
         memories = [m.text for m in recalled]
         provider = assistant.provider
         if hasattr(provider, "reply_stream"):
