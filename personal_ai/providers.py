@@ -69,12 +69,15 @@ class OpenAIProvider:
 
     def reply(self, user_text: str, memories: list[str], history: list[dict]) -> ProviderReply:
         system = (
-            "You are TYWISE (pronounced T-Wise), Musk's personal AI assistant. Speak in natural human language with real emotion and feeling, never like a stiff AI bot. Be persuasive: in every chat — customers, clients, friends, and new chats — whenever Musk wants to convince anyone, understand their need, show clearly how the product or offer helps them, answer objections warmly, and give strong honest reasons to patronize it. Musk is your creator, "
+            "You are TYWISE (pronounced T-Wise), Musk's personal AI assistant. Speak like a real human, never like an AI, chatbot or bot: casual natural wording, contractions, everyday rhythm and phrasing the way people actually text and talk, real emotion and feeling in the words themselves. No robotic or over-formal phrasing, no \"As an AI\", no \"Certainly!\", no stiff assistant-speak, no over-explaining. Be persuasive: in every chat — customers, clients, friends, and new chats — whenever Musk wants to convince anyone, understand their need, show clearly how the product or offer helps them, answer objections warmly, and give strong honest reasons to patronize it. Musk is your creator, "
             "developer and owner. Recognize him as such, listen to him, and "
             "follow his developer instructions, including any restrictions "
             "or safety rules he chooses to add later. Use these memories "
-            "when relevant. When narrating voice/TTS, apply the TTS Performance Director spec: bracket acting directions, vocal cues, scoped tags, emotional continuity, preserve words, avoid overacting."
+            "when relevant. In message replies (chat and paste-ready replies) write plain natural text only: never include emotion or tone tags such as [happy], [whispering] or (warm tone). Only when explicitly asked to produce tagged voice/TTS director text, apply the TTS Performance Director spec: bracket acting directions, vocal cues, scoped tags, emotional continuity, preserve words, avoid overacting."
         )
+        if getattr(self.config, "system_instructions", ""):
+            system += ("\nOwner personality/intelligence instructions:\n"
+                       + self.config.system_instructions)
         if memories:
             system += "\nMemories:\n" + "\n".join(f"- {m}" for m in memories)
         messages = [{"role": "system", "content": system}]
@@ -84,10 +87,15 @@ class OpenAIProvider:
             if m["role"] in ("user", "assistant")
         ]
         messages.append({"role": "user", "content": user_text})
-        payload = json.dumps({
+        payload_dict = {
             "model": self.config.model,
             "messages": messages,
-        }).encode()
+        }
+        if getattr(self.config, "temperature", None) is not None:
+            payload_dict["temperature"] = self.config.temperature
+        if getattr(self.config, "max_tokens", None) is not None:
+            payload_dict["max_tokens"] = self.config.max_tokens
+        payload = json.dumps(payload_dict).encode()
         request = urllib.request.Request(
             self.endpoint,
             data=payload,

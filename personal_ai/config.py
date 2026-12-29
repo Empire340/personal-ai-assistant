@@ -17,6 +17,11 @@ class Config:
     model: str | None = None
     api_key_env: str = "OPENAI_API_KEY"
     store_backend: str = "sqlite"
+    # Owner personality/intelligence config (set via the Admin API, stored
+    # in the owner's private DB, applied by api/core.assistant_for).
+    system_instructions: str = ""
+    temperature: float | None = None
+    max_tokens: int | None = None
 
     @classmethod
     def from_env(cls) -> "Config":
