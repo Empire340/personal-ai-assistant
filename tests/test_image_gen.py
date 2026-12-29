@@ -146,12 +146,66 @@ class ImageGenTests(unittest.TestCase):
                 image_gen.generate_image("u1", "two", http=cf_ok)
         self.assertEqual(ctx.exception.status, 429)
 
-    def test_background_edit_multipart_and_resize(self):
+    def _mask(self, img):
+        from PIL import Image, ImageDraw
+        mask = Image.new("L", img.size, 0)
+        ImageDraw.Draw(mask).rectangle(
+            [img.width // 4, img.height // 4,
+             3 * img.width // 4, 3 * img.height // 4], fill=255)
+        return mask
+
+    def test_background_cutout_primary_exact_subject(self):
+        seen = {}
+        def capture(method, url, headers=None, body=None, timeout=60):
+            seen.update(url=url, body=json.loads(body))
+            return 200, "application/json", json.dumps({"result": {
+                "image": base64.b64encode(
+                    photo_bytes(1024, 1024)).decode()}}).encode()
+        with mock.patch.dict(os.environ, ENV, clear=True), \
+             mock.patch.object(image_gen, "_cutout_mask",
+                               side_effect=self._mask):
+            result = image_gen.edit_image_background(
+                "u1", "beachfront villa at sunset", photo_bytes(),
+                http=capture)
+        self.assertEqual(result["provider"], "cutout+cloudflare")
+        self.assertIn("flux-1-schnell", seen["url"])  # bg only, no photo
+        self.assertIn("Empty background scene only", seen["body"]["prompt"])
+        self.assertIn("no people, no vehicles", seen["body"]["prompt"])
+        import io
+        from PIL import Image
+        out = Image.open(io.BytesIO(
+            base64.b64decode(result["image_base64"])))
+        self.assertEqual(out.size, (1024, 768))
+        # Center = original red subject pixels, preserved.
+        r, g, b = out.convert("RGB").getpixel((512, 384))
+        self.assertGreater(r, 150)
+        self.assertLess(g, 90)
+
+    def test_background_cutout_pollinations_fallback(self):
+        def http(method, url, headers=None, body=None, timeout=60):
+            if "cloudflare" in url:
+                return 400, "application/json", json.dumps(
+                    {"errors": [{"code": 3030,
+                                 "message": "flagged"}]}).encode()
+            return 200, "image/jpeg", photo_bytes(1024, 1024)
+        with mock.patch.dict(os.environ, ENV, clear=True), \
+             mock.patch.object(image_gen, "_cutout_mask",
+                               side_effect=self._mask):
+            result = image_gen.edit_image_background(
+                "u1", "beach", photo_bytes(), http=http)
+        self.assertEqual(result["provider"],
+                         "cutout+pollinations-slow-free")
+        self.assertIn("3030", result["primary_diagnostic"])
+
+    def test_background_klein_last_fallback_multipart(self):
         seen = {}
         def capture(method, url, headers=None, body=None, timeout=60):
             seen.update(url=url, headers=headers, body=body)
             return cf_ok(method, url, headers, body, timeout)
-        with mock.patch.dict(os.environ, ENV, clear=True):
+        with mock.patch.dict(os.environ, ENV, clear=True), \
+             mock.patch.object(
+                 image_gen, "_cutout_mask",
+                 side_effect=image_gen.ImageError(503, "no model")):
             result = image_gen.edit_image_background(
                 "u1", "beachfront villa at sunset", photo_bytes(),
                 http=capture)
@@ -160,10 +214,7 @@ class ImageGenTests(unittest.TestCase):
         self.assertIn("multipart/form-data", seen["headers"]["Content-Type"])
         self.assertIn(b'name="input_image_0"', seen["body"])
         self.assertIn(b"keep every person, vehicle", seen["body"])
-        self.assertIn(b"beachfront villa at sunset", seen["body"])
         self.assertIn(b'name="width"\r\n\r\n1024', seen["body"])
-        self.assertIn(b'name="height"\r\n\r\n768', seen["body"])
-        # Reference shrunk below Cloudflare's 512x512 input limit.
         import io
         from PIL import Image
         start = seen["body"].index(b"\xff\xd8")
@@ -185,13 +236,19 @@ class ImageGenTests(unittest.TestCase):
         env = {**ENV, "PA_IMAGE_PER_USER_DAY": "1"}
         def fail(method, url, headers=None, body=None, timeout=60):
             return 500, "application/json", b"{}"
-        with mock.patch.dict(os.environ, env, clear=True):
+        def bg_ok(method, url, headers=None, body=None, timeout=60):
+            return 200, "application/json", json.dumps({"result": {
+                "image": base64.b64encode(
+                    photo_bytes(512, 512)).decode()}}).encode()
+        with mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch.object(image_gen, "_cutout_mask",
+                               side_effect=self._mask):
             with self.assertRaises(image_gen.ImageError):
                 image_gen.edit_image_background(
                     "u1", "beach", photo_bytes(), http=fail)
             ok = image_gen.edit_image_background(
-                "u1", "beach", photo_bytes(), http=cf_ok)
-        self.assertEqual(ok["provider"], "cloudflare")
+                "u1", "beach", photo_bytes(), http=bg_ok)
+        self.assertEqual(ok["provider"], "cutout+cloudflare")
 
 
 if __name__ == "__main__":
