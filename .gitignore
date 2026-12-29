@@ -11,3 +11,9 @@ __pycache__/
 venv/
 .pytest_cache/
 .coverage
+
+web/node_modules/
+web/.next/
+api/__pycache__/
+!api/.env.example
+!web/.env.example
