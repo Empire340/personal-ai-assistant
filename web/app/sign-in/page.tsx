@@ -3,7 +3,7 @@
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Brand from "@/components/Brand";
-import { api, Session } from "@/lib/api";
+import { api, Session, storeSession } from "@/lib/api";
 
 function SignInForm() {
   const [mode, setMode] = useState<"in" | "up">("in");
@@ -20,7 +20,7 @@ function SignInForm() {
     try {
       const result = await api<Session & { detail?: string }>(`/auth/sign-${mode === "in" ? "in" : "up"}`, { method: "POST", body: JSON.stringify({ email: email.trim(), password }) });
       if (!result.access_token) { setError(result.detail || "Your account is ready. Check your email to confirm, then sign in."); setMode("in"); return; }
-      localStorage.setItem("pa_token", result.access_token); localStorage.setItem("pa_email", result.user.email);
+      storeSession(result);
       router.push("/dashboard");
     } catch (e) { setError(e instanceof Error ? e.message : "Something went wrong. Please try again."); }
     finally { setBusy(false); }
