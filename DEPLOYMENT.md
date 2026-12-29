@@ -124,14 +124,28 @@ its local schema. Do not assume an app rollback reverses a database migration.
 
 `PA_STORE_BACKEND=supabase` is an opt-in staging feature. It requires applying
 `supabase/migrations/202612290001_personal_ai_store_rls.sql` to an isolated
-Supabase staging project and completing
-`SUPABASE_STAGING_TEST_PLAN.md`. Do not enable it on a live project until the
-owner chooses how to handle legacy shared rows and the RLS tests pass. The
-Permissions manager remains per-user local SQLite in this version.
+Supabase staging project and completing Phases A through C in
+`SUPABASE_STAGING_TEST_PLAN.md`.
+
+Before any migration, inspect the `pg_policies` inventory query at the top of
+the SQL file for `memories`, `messages`, `app_learning_events`, and
+`app_settings`. The migration's preflight permits only the exact old
+`own memories` and `own messages` predicates from this repository and its own
+exact owner-scoped policies. It raises an exception before the first schema
+change if it finds any other permissive policy. Stop and review that policy;
+do not drop, rename, or bypass it to make the migration pass. This catches
+permissive policies that PostgreSQL would OR together with the new policies.
+
+Phase D keeps approval separate: staging success is not merge approval, merge
+approval is not production-migration approval, and migration approval is not
+deployment approval. Inspect production policies again immediately before any
+production migration. The Permissions manager remains per-user local SQLite in
+this version.
 
 ## Before production approval
 
 The deployment is ready for owner review after a specific Oracle VM, DNS name,
 secrets, source commit, tested restore point, and operator account are prepared
-and the staging checks pass. Deploying to Oracle or changing the current
+and the staging checks pass. Production migration and deployment each require
+their own explicit Musk approval. Deploying to Oracle or changing the current
 production deployment still requires Musk's explicit approval.
