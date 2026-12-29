@@ -27,6 +27,8 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
   const [consent, setConsent] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [cloning, setCloning] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [cloneOpen, setCloneOpen] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -87,7 +89,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
       setNotice(result.ready
         ? `"${result.name}" cloned and selected. Generate a preview to hear it.`
         : `"${result.name}" was created and selected, but Fish reports state "${result.state}" — it may not speak until training finishes.`);
-      setCloneFile(null); setConsent(false); setTranscript("");
+      setCloneFile(null); setConsent(false); setTranscript(""); setCloneOpen(false);
       if (fileInput.current) fileInput.current.value = "";
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Voice clone failed. Nothing was selected.");
@@ -96,8 +98,14 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
     }
   }
 
-  const row: React.CSSProperties = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 };
-  const grow: React.CSSProperties = { flex: "1 1 180px", minWidth: 0 };
+  const row: React.CSSProperties = { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 10 };
+  const grow: React.CSSProperties = { flex: "1 1 220px", minWidth: 0, width: "100%", boxSizing: "border-box", fontSize: 15, lineHeight: 1.45 };
+  const dropdown: React.CSSProperties = { marginTop: 14, border: "1px solid #e3e3e3", borderRadius: 14, background: "#fff", overflow: "hidden" };
+  const dropdownButton: React.CSSProperties = { width: "100%", minHeight: 56, display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", border: 0, background: "transparent", color: "#191919", cursor: "pointer", textAlign: "left", fontFamily: "inherit" };
+  const dropdownTitle: React.CSSProperties = { display: "block", fontSize: 15, fontWeight: 700, lineHeight: 1.3, letterSpacing: ".01em" };
+  const dropdownSub: React.CSSProperties = { display: "block", marginTop: 2, fontSize: 13, fontWeight: 400, lineHeight: 1.45, color: "#777" };
+  const chevron = (open: boolean): React.CSSProperties => ({ marginLeft: "auto", flex: "0 0 auto", width: 30, height: 30, display: "grid", placeItems: "center", borderRadius: "50%", background: open ? "#e10600" : "#fff0ef", color: open ? "#fff" : "#e10600", fontSize: 16, lineHeight: 1, transform: open ? "rotate(180deg)" : "none", transition: "transform .18s ease, background .18s ease" });
+  const dropdownBody: React.CSSProperties = { padding: "2px 16px 16px", borderTop: "1px solid #f0f0f0" };
 
   return <div className="voice-picker">
     <span className="voice-picker-label">VOICE</span>
@@ -130,8 +138,14 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
       </button>)}
     </div>}
 
-    <div style={{ marginTop: 16 }}>
-      <span className="voice-picker-label">SEARCH FISH VOICES</span>
+    <div style={dropdown}>
+      <button type="button" style={dropdownButton} aria-expanded={searchOpen}
+        aria-controls="fish-voice-search-panel" onClick={() => setSearchOpen(open => !open)}>
+        <span><span style={dropdownTitle}>Search Fish voices</span>
+        <span style={dropdownSub}>Find a voice by name or style</span></span>
+        <span style={chevron(searchOpen)} aria-hidden="true">⌄</span>
+      </button>
+      {searchOpen && <div id="fish-voice-search-panel" style={dropdownBody}>
       <div style={row}>
         <input className="studio-input" style={grow} value={query}
           onChange={event => setQuery(event.target.value)}
@@ -165,10 +179,17 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
           </button>
         </div>)}
       </div>}
+      </div>}
     </div>
 
-    <div style={{ marginTop: 16 }}>
-      <span className="voice-picker-label">CLONE A VOICE</span>
+    <div style={dropdown}>
+      <button type="button" style={dropdownButton} aria-expanded={cloneOpen}
+        aria-controls="voice-clone-panel" onClick={() => setCloneOpen(open => !open)}>
+        <span><span style={dropdownTitle}>Clone a voice</span>
+        <span style={dropdownSub}>Upload a 10–30 second sample</span></span>
+        <span style={chevron(cloneOpen)} aria-hidden="true">⌄</span>
+      </button>
+      {cloneOpen && <div id="voice-clone-panel" style={dropdownBody}>
       <p className="voice-picker-note">
         Upload 10–30 seconds of one clear speaker (wav, mp3, m4a or opus, 15 MB max).
         Clean, quiet, single-speaker audio clones best. The clone is created private
@@ -188,7 +209,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
           placeholder="Exact transcript of the sample (optional — Fish transcribes it if left blank)"
           aria-label="Sample transcript (optional)" />
       </div>
-      <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8, fontSize: 13 }}>
+      <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8, fontSize: 14, lineHeight: 1.5, color: "#444" }}>
         <input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
         <span>This is my own voice, or I have the speaker&apos;s permission to clone it.</span>
       </label>
@@ -198,6 +219,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
         </button>
         {cloneFile && <small>{cloneFile.name} · {(cloneFile.size / 1024 / 1024).toFixed(2)} MB</small>}
       </div>
+      </div>}
     </div>
 
     {error && <p className="studio-error" role="alert">{error}</p>}

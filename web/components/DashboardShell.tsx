@@ -91,7 +91,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   }, [router]);
 
   function signOut() {
-    localStorage.removeItem("pa_token");
+    localStorage.removeItem("pa_token"); localStorage.removeItem("pa_refresh_token"); localStorage.removeItem("pa_expires_at");
     localStorage.removeItem("pa_email");
     router.replace("/sign-in");
   }
@@ -181,9 +181,9 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         <nav aria-label="Primary">
           {mainNav.map(([href, icon, label]) => (
             <Fragment key={href}>
-              <div className="category-row">
+              <div className={`category-row category-row-${label.toLowerCase()}`}>
                 <a href={href} className={activeClass(href)} aria-current={current(href)}>
-                  <span aria-hidden="true">{icon}</span>{label}
+                  <span aria-hidden="true">{icon}</span><span className="nav-label">{label}</span>
                 </a>
                 {label !== "Home" && (
                   <button type="button" className="category-dropdown-button"
