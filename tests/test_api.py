@@ -981,5 +981,49 @@ class PreviewFirstSingleFormatTests(unittest.TestCase):
         self.assertIsNone(out["formats"]["m4a"])
 
 
+class VoiceSpeedTests(unittest.TestCase):
+    def test_chunks_split_on_sentences(self):
+        text = " ".join(f"Sentence number {i} is here now."
+                        for i in range(30))
+        chunks = core._split_voice_chunks(text)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(c) <= 240 for c in chunks))
+        self.assertEqual(core._split_voice_chunks("Hi."), ["Hi."])
+
+    def test_long_note_synthesizes_in_parallel(self):
+        import time as _t
+        text = " ".join(f"Sentence number {i} is here now today."
+                        for i in range(40))
+        calls = []
+        def fake(chunk, ref=None):
+            calls.append(chunk); _t.sleep(0.3); return b"mp3"
+        start = _t.time()
+        with mock.patch.object(core, "_fish_tts_one", side_effect=fake), \
+             mock.patch.object(core, "_concat_mp3",
+                               side_effect=lambda p: b"".join(p)):
+            out = core._fish_tts_raw(text)
+        elapsed = _t.time() - start
+        self.assertGreaterEqual(len(calls), 4)
+        self.assertLess(elapsed, 0.3 * len(calls) * 0.75)  # parallel
+        self.assertEqual(out, b"mp3" * len(calls))
+
+    def test_fish_payload_low_latency(self):
+        seen = {}
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b"audio"
+        def fake_open(req, timeout=None):
+            import json as _json
+            seen.update(_json.loads(req.data)); seen["timeout"] = timeout
+            return Resp()
+        with mock.patch.dict(os.environ, {"FISH_API_KEY": "test"}), \
+             mock.patch.object(core, "open_request", side_effect=fake_open):
+            self.assertEqual(core._fish_tts_one("Hello"), b"audio")
+        self.assertEqual(seen["latency"], "balanced")
+        self.assertEqual(seen["mp3_bitrate"], 64)
+        self.assertEqual(seen["timeout"], 30.0)
+
+
 if __name__ == "__main__":
     unittest.main()
