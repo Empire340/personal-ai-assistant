@@ -181,26 +181,25 @@ export default function AIPage() {
   return <div className="chat-page muse-chat plain-chat">
   <div className="plain-chat-top">
     <button type="button" className="muse-hamburger" aria-label="Open menu" aria-expanded={sidebarOpen} onClick={()=>{setSidebarOpen(true); void loadHistory();}}>☰</button>
-    <span className="plain-chat-title"><img src="/musk-ai-orb.webp" alt=""/>Musk AI</span>
+    <span className="plain-chat-title"><span aria-hidden="true">🤖</span> Musk AI</span>
     <div className="plain-chat-controls">
-      <div className="voice-dropdown"><button type="button" className="voice-dropdown-button plain-control" aria-haspopup="listbox" aria-expanded={voiceMenuOpen} onClick={() => { setCustomVoices(loadCustomVoices()); setVoiceMenuOpen(o => !o); }}>🎙 {voiceName} <span aria-hidden="true">⌄</span></button>{voiceMenuOpen && <div className="voice-dropdown-menu" role="listbox" aria-label="Pick a voice">{VOICE_OPTIONS.map(v => <button key={v.id} type="button" role="option" aria-selected={voiceId === v.id} className={voiceId === v.id ? "selected" : ""} onClick={() => pickVoiceFromDropdown(v.id)}><b>{v.name}</b><small>{v.gender} · {v.description}</small></button>)}{customVoices.map(v => { const id = customVoiceId(v.referenceId); return <button key={id} type="button" role="option" aria-selected={voiceId === id} className={voiceId === id ? "selected" : ""} onClick={() => pickVoiceFromDropdown(id)}><b>{v.name}</b><small>Saved voice</small></button>; })}</div>}</div>
       <button type="button" className={`chat-voice-toggle plain-control ${voiceOn ? "on" : ""}`} role="switch" aria-checked={voiceOn} onClick={toggleVoice}><span className="chat-voice-toggle-track"><i/></span> Voice {voiceOn ? "on" : "off"}</button>
     </div>
   </div>
   {sidebarOpen&&<><button type="button" className="muse-scrim" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}/>
   <aside className="muse-sidebar" aria-label="Chat menu">
-    <div className="muse-side-brand"><img src="/musk-ai-orb.webp" alt=""/><b>Musk AI</b><button type="button" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}>×</button></div>
+    <div className="muse-side-brand"><span aria-hidden="true">🤖</span><b>Musk AI</b><button type="button" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}>×</button></div>
     <div className="muse-side-scroll">
       <div className="muse-side-label">TABS</div>
       <nav className="muse-side-nav">
-        <a className="active" href="/dashboard/ai">💬 Main chat</a>
+        <a className="active" href="/dashboard/ai">🤖 Main chat</a>
         <span className="muse-soon">📰 Feed <small>Coming Soon</small></span>
         <span className="muse-soon">💡 Ideas <small>Coming Soon</small></span>
         <span className="muse-soon">☑ Goals <small>Coming Soon</small></span>
       </nav>
       <div className="muse-side-label">MORE</div>
       <nav className="muse-side-nav">
-        <a href="/dashboard/studio">▦ Library</a>
+        <a href="/dashboard/studio">🎙 Studio</a>
         <a href="/dashboard/settings">🔌 Connectors</a>
         <a href="/dashboard">🤖 Personal AI Assistant</a>
         <a href="/preview">⊞ Create a space</a>
@@ -226,7 +225,7 @@ export default function AIPage() {
     </div>}
   <div className="plain-thread">
     {messages.length === 0
-      ? <div className="chat-welcome center-avatar-stage plain-welcome"><div className="welcome-orb center-avatar" aria-hidden="true"><img src="/musk-ai-orb.webp" alt=""/></div><h2>What’s on your mind?</h2><div className="plain-suggestions">{ideas.map(idea => <button key={idea} type="button" onClick={() => send(undefined, idea)}>{idea}</button>)}</div></div>
+      ? <div className="chat-welcome plain-welcome"><h2>What’s on your mind?</h2><div className="plain-suggestions">{ideas.map(idea => <button key={idea} type="button" onClick={() => send(undefined, idea)}>{idea}</button>)}</div></div>
       : <div className="message-list plain-messages">{messages.map(m => <div className={`chat-message plain-message ${m.role}`} key={m.id}>
           {m.pending && !m.content
             ? <p className="typing" aria-label="Your AI is thinking"><i/><i/><i/></p>
