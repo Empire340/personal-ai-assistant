@@ -1,10 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { api, savedToken } from "@/lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, isAbortError, savedToken } from "@/lib/api";
+import VoicePicker from "@/components/VoicePicker";
+import { loadSelectedVoice, referenceIdFor, saveSelectedVoice, selectCustomVoice, selectedReference } from "@/lib/voices";
 
 const emotionTags = ["happy", "excited", "calm", "sad", "angry", "whispering", "laughing", "serious", "surprised", "confident", "curious", "sighing"];
-type VoiceResult = { audio_base64: string; formats: { mp3?: string; ogg?: string; m4a?: string } };
+type AudioFormat = "mp3" | "ogg" | "m4a";
+type VoiceResponse = {
+  audio_base64?: string | null;
+  format?: string | null;
+  formats?: Partial<Record<AudioFormat | "opus", string | null>> | null;
+  missing_formats?: string[] | null;
+  /** Preview responses: fetch pending formats from GET /voice/formats/{voice_id}. */
+  voice_id?: string | null;
+  pending_formats?: string[] | null;
+};
+/** A generated voice note plus the exact inputs that produced it, so lazy
+ *  format requests and captions still match after the editor text changes. */
+type VoiceResult = { text: string; referenceId: string; voiceId?: string; formats: Partial<Record<AudioFormat, string>> };
 type ShareTarget = "WhatsApp" | "Telegram" | "Signal" | "Discord";
 type ShareSpec = { format: "ogg" | "m4a"; filename: string; mime: string; title: string; url?: string };
 const shareSpecs: Record<ShareTarget, ShareSpec> = {
@@ -13,6 +27,7 @@ const shareSpecs: Record<ShareTarget, ShareSpec> = {
   Signal: { format: "m4a", filename: "voice-note.m4a", mime: "audio/mp4", title: "Voice note for Signal" },
   Discord: { format: "ogg", filename: "voice-note.ogg", mime: "audio/ogg", title: "Voice note for Discord", url: "https://discord.com/channels/@me" },
 };
+const mimeFor: Record<AudioFormat, string> = { mp3: "audio/mpeg", ogg: "audio/ogg", m4a: "audio/mp4" };
 
 function audioBlob(value: string, type: string) {
   const raw = value.startsWith("data:") && value.includes(",") ? value.slice(value.indexOf(",") + 1) : value;
@@ -23,42 +38,184 @@ function saveBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob); const link = document.createElement("a");
   link.href = url; link.download = filename; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+/** Pull every usable format out of a /voice response, whichever shape the
+ *  backend used: a formats map, or a single audio_base64 + format label. */
+function extractFormats(response: VoiceResponse, requested: AudioFormat): Partial<Record<AudioFormat, string>> {
+  const found: Partial<Record<AudioFormat, string>> = {};
+  for (const format of ["mp3", "ogg", "m4a"] as const) {
+    const value = response.formats?.[format] || (format === "ogg" ? response.formats?.opus : undefined);
+    if (typeof value === "string" && value) found[format] = value;
+  }
+  const single = typeof response.audio_base64 === "string" ? response.audio_base64 : "";
+  if (single) {
+    const labelled = (response.format || "").toLowerCase();
+    // Unlabelled audio_base64 has always been the MP3; only trust it as the
+    // requested format when the backend says so (or we asked for MP3).
+    if (labelled === "mp3" || labelled === "ogg" || labelled === "m4a") found[labelled] ??= single;
+    else if (!labelled && requested === "mp3") found.mp3 ??= single;
+  }
+  return found;
+}
 
 export default function VoiceStudioPage() {
   const [text, setText] = useState("Hello Musk I am Empire Personal AI");
-  const [referenceId, setReferenceId] = useState("03397b4c4be74759b72533b663fbd001");
+  // Selected Fish voice (search/clone/preset) is shared with Voice Chat
+  // via localStorage; empty referenceId = server-configured default voice.
+  const [voiceId, setVoiceId] = useState("aria");
+  const [referenceId, setReferenceId] = useState("");
   const [result, setResult] = useState<VoiceResult | null>(null);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [notice, setNotice] = useState("");
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [busy, setBusy] = useState<"generate" | "tags" | null>(null);
+  const [preparing, setPreparing] = useState<AudioFormat | null>(null);
+  const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [webhook, setWebhook] = useState(""); const [fallbackTarget, setFallbackTarget] = useState<ShareTarget | null>(null);
   const count = useMemo(() => text.length, [text]);
-  function addTag(tag: string) { setText(current => `${current}${current && !current.endsWith(" ") ? " " : ""}[${tag}]`); }
-  function download(format: "mp3" | "ogg" | "m4a", filename: string) {
-    const encoded = result?.formats?.[format] || (format === "mp3" ? result?.audio_base64 : undefined);
-    if (!encoded) { setError(`The generated ${format.toUpperCase()} audio is not available.`); return; }
-    const mime = format === "mp3" ? "audio/mpeg" : format === "m4a" ? "audio/mp4" : "audio/ogg";
-    saveBlob(audioBlob(encoded, mime), filename);
+  const request = useRef<AbortController | null>(null);
+  const generation = useRef(0);
+  const inflight = useRef(new Map<AudioFormat, Promise<string>>());
+  const previewRef = useRef("");
+  useEffect(() => {
+    setVoiceId(loadSelectedVoice());
+    setReferenceId(selectedReference()?.referenceId || "");
+  }, []);
+  useEffect(() => () => {
+    request.current?.abort();
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+  }, []);
+  function showPreview(encoded: string, format: AudioFormat) {
+    const url = URL.createObjectURL(audioBlob(encoded, mimeFor[format]));
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    previewRef.current = url; setPreviewUrl(url);
   }
+  function addTag(tag: string) { setText(current => `${current}${current && !current.endsWith(" ") ? " " : ""}[${tag}]`); }
+
+  /**
+   * Musk flow: POST /voice with preview=true returns ONLY the MP3
+   * preview + voice_id — nothing else is converted. The user listens;
+   * only pressing download/share fetches that one chosen format.
+   * `format` (preview=false) is the expired-cache fallback and likewise
+   * converts only that single format, never all of them.
+   */
+  async function postVoice(snapshot: { text: string; referenceId: string }, preview: boolean, signal?: AbortSignal, format?: AudioFormat) {
+    const token = savedToken(); if (!token) throw new Error("Please sign in again to generate voice.");
+    const response = await api<VoiceResponse>("/voice", {
+      method: "POST",
+      body: JSON.stringify({ text: snapshot.text, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}), preview, ...(format ? { format } : {}) }),
+      signal, timeoutMs: 90_000,
+    }, token);
+    return { formats: extractFormats(response, format || "mp3"), voiceId: response.voice_id || undefined };
+  }
+
   async function generate() {
-    const token = savedToken(); if (!token) { setError("Please sign in again to generate voice."); return; }
-    setBusy(true); setError(""); setNotice(""); setFallbackTarget(null);
-    try { setResult(await api<VoiceResult>("/voice", { method: "POST", body: JSON.stringify({ text, ...(referenceId.trim() ? { reference_id: referenceId.trim() } : {}) }) }, token)); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : "Voice generation failed."); }
-    finally { setBusy(false); }
+    if (!savedToken()) { setError("Please sign in again to generate voice."); return; }
+    const snapshot = { text, referenceId: referenceId.trim() };
+    const id = ++generation.current;
+    inflight.current.clear();
+    request.current?.abort();
+    const controller = new AbortController(); request.current = controller;
+    setBusy("generate"); setError(""); setNotice(""); setFallbackTarget(null);
+    try {
+      // Preview first: MP3 plays as soon as synthesis finishes instead of
+      // waiting on OGG/M4A conversion nobody has asked for yet.
+      const { formats, voiceId } = await postVoice(snapshot, true, controller.signal);
+      if (generation.current !== id) return;
+      const previewFormat = (["mp3", "ogg", "m4a"] as const).find(format => formats[format]);
+      if (!previewFormat) throw new Error("The service returned no playable audio. Please try again.");
+      setResult({ ...snapshot, voiceId, formats });
+      showPreview(formats[previewFormat]!, previewFormat);
+      setNotice("Preview ready — listen first. If it sounds good, download or share below; only the format you pick will be converted.");
+    } catch (caught) {
+      if (generation.current !== id) return;
+      if (isAbortError(caught)) setNotice("Generation cancelled.");
+      else setError(caught instanceof Error ? caught.message : "Voice generation failed.");
+    } finally {
+      if (request.current === controller) request.current = null;
+      if (generation.current === id) setBusy(null);
+    }
+  }
+
+  /**
+   * Fetch ONLY the chosen format: GET /voice/formats/{voice_id}?format=ogg
+   * (or m4a/mp3). If that 404s (preview cache expired, or an older backend
+   * without the route) re-POST /voice with that same single format. The
+   * other formats are never converted unless the user picks them too.
+   */
+  async function fetchChosenFormat(snapshot: { text: string; referenceId: string }, voiceId: string | undefined, id: number, format: AudioFormat) {
+    let fetched: { formats: Partial<Record<AudioFormat, string>>; voiceId?: string } | null = null;
+    if (voiceId) {
+      const token = savedToken(); if (!token) throw new Error("Please sign in again to generate voice.");
+      try {
+        const response = await api<VoiceResponse>(`/voice/formats/${encodeURIComponent(voiceId)}?format=${format}`, { timeoutMs: 60_000 }, token);
+        fetched = { formats: extractFormats(response, format), voiceId: response.voice_id || voiceId };
+      } catch (caught) {
+        if (!(caught instanceof ApiError && [404, 405, 501].includes(caught.status ?? 0))) throw caught;
+      }
+    }
+    fetched ??= await postVoice(snapshot, false, undefined, format);
+    if (generation.current === id) {
+      const { formats, voiceId: nextVoiceId } = fetched;
+      setResult(current => current && generation.current === id
+        ? { ...current, voiceId: nextVoiceId ?? current.voiceId, formats: { ...current.formats, ...formats } }
+        : current);
+    }
+    return fetched.formats;
+  }
+
+  /** Cached format, or convert only this chosen format now (share/download time). */
+  function ensureFormat(format: AudioFormat): Promise<string> {
+    if (!result) return Promise.reject(new Error("Generate a voice note first."));
+    const cached = result.formats[format];
+    if (cached) return Promise.resolve(cached);
+    const pending = inflight.current.get(format);
+    if (pending) return pending;
+    const snapshot = { text: result.text, referenceId: result.referenceId };
+    const voiceId = result.voiceId;
+    const id = generation.current;
+    const promise = (async () => {
+      setPreparing(format);
+      try {
+        const formats = await fetchChosenFormat(snapshot, voiceId, id, format);
+        const encoded = formats[format];
+        if (!encoded) throw new Error(`The service could not provide the ${format.toUpperCase()} file.`);
+        return encoded;
+      } finally {
+        inflight.current.delete(format);
+        setPreparing(current => current === format ? null : current);
+      }
+    })();
+    inflight.current.set(format, promise);
+    return promise;
+  }
+
+  async function download(format: AudioFormat, filename: string) {
+    setError("");
+    try {
+      const encoded = await ensureFormat(format);
+      saveBlob(audioBlob(encoded, mimeFor[format]), filename);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : `The ${format.toUpperCase()} download failed.`); }
   }
   async function addEmotionTags() {
     const token = savedToken(); if (!token) { setError("Please sign in again to add emotion tags."); return; }
-    setBusy(true); setError("");
-    try { const tagged = await api<{ text: string }>("/voice/tags", { method: "POST", body: JSON.stringify({ text }) }, token); setText(tagged.text); setNotice("Emotion tags added."); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : "Could not add emotion tags."); }
-    finally { setBusy(false); }
+    request.current?.abort();
+    const controller = new AbortController(); request.current = controller;
+    setBusy("tags"); setError("");
+    try { const tagged = await api<{ text: string }>("/voice/tags", { method: "POST", body: JSON.stringify({ text }), signal: controller.signal, timeoutMs: 30_000 }, token); setText(tagged.text); setNotice("Emotion tags added."); }
+    catch (caught) { if (!isAbortError(caught)) setError(caught instanceof Error ? caught.message : "Could not add emotion tags."); }
+    finally { if (request.current === controller) request.current = null; setBusy(null); }
   }
   function removeTags() { setText(current => current.replace(/\s*\[[^\]]+\]/g, "").replace(/\s+/g, " ").trim()); setNotice("Emotion tags removed."); }
   async function shareTo(target: ShareTarget) {
     if (!result) return;
     setError(""); setNotice(""); setFallbackTarget(null);
-    const spec = shareSpecs[target]; const encoded = result.formats[spec.format];
-    if (!encoded) { setError(`${target} sharing needs the generated ${spec.format.toUpperCase()} file, which the service did not return.`); return; }
-    const file = new File([audioBlob(encoded, spec.mime)], spec.filename, { type: spec.mime });
+    const spec = shareSpecs[target];
+    let file: File;
+    try {
+      const encoded = await ensureFormat(spec.format);
+      file = new File([audioBlob(encoded, spec.mime)], spec.filename, { type: spec.mime });
+    } catch (caught) {
+      setError(caught instanceof Error ? `${target} sharing needs the ${spec.format.toUpperCase()} file: ${caught.message}` : `${target} sharing failed.`);
+      return;
+    }
     try {
       if (!navigator.canShare || !navigator.share || !navigator.canShare({ files: [file] })) {
         saveBlob(file, spec.filename); setFallbackTarget(target);
@@ -68,44 +225,52 @@ export default function VoiceStudioPage() {
       setNotice(`The ${target} share sheet closed. Check the selected chat to confirm delivery.`);
     } catch (caught) {
       if (caught instanceof DOMException && caught.name === "AbortError") { setNotice(`${target} sharing was cancelled. No message was sent.`); return; }
-      setError(caught instanceof Error ? `Could not open the ${target} share sheet: ${caught.message}` : `Could not open the ${target} share sheet.`);
+      // A lazy format fetch can outlast the tap's user-activation window, so
+      // some browsers refuse the share sheet: hand over the file instead.
+      saveBlob(file, spec.filename); setFallbackTarget(target);
+      setNotice(`${spec.filename} downloaded instead. Follow the ${target} steps below to attach it yourself.`);
     }
   }
   async function sendDiscord() {
     if (!result) return; if (!webhook.trim()) { setError("Enter a Discord webhook URL first."); return; }
-    const encoded = result.formats.ogg;
-    if (!encoded) { setError("The generated OGG audio is not available for Discord webhook delivery."); return; }
+    setError("");
     try {
+      const encoded = await ensureFormat("ogg");
       const blob = audioBlob(encoded, "audio/ogg"); const { waveform, durationSecs } = await makeWaveform(blob);
       const form = new FormData();
-      form.append("payload_json", JSON.stringify({ content: text, flags: 8192, attachments: [{ id: 0, filename: "voice-note.ogg", description: "Voice note", duration_secs: durationSecs, waveform }] }));
+      form.append("payload_json", JSON.stringify({ content: result.text, flags: 8192, attachments: [{ id: 0, filename: "voice-note.ogg", description: "Voice note", duration_secs: durationSecs, waveform }] }));
       form.append("files[0]", blob, "voice-note.ogg");
-      const response = await fetch(webhook.trim(), { method: "POST", body: form });
+      const response = await fetch(webhook.trim(), { method: "POST", body: form, signal: AbortSignal.timeout(30_000) });
       if (!response.ok) throw new Error(`Discord returned ${response.status}.`);
       setNotice("Discord webhook accepted the voice note in the channel this webhook belongs to. This did not send a DM."); setError("");
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not send the Discord voice note."); }
   }
   return <><div className="page-heading"><div><div className="eyebrow">VOICE STUDIO</div><h1>Make it <em>sound like you.</em></h1><p>Shape a message, add emotion, and generate a voice note.</p></div><a className="studio-back-link" href="/dashboard/studio">← Studio</a></div>
     <section className="studio-form-panel"><label className="studio-field-label" htmlFor="voice-text">YOUR MESSAGE <span>{count} characters</span></label><textarea id="voice-text" className="studio-textarea" value={text} onChange={event => setText(event.target.value)} rows={5} placeholder="Write what you want to say…" />
-      <div className="studio-field-row"><label className="studio-field-label" htmlFor="voice-reference">VOICE REFERENCE ID</label><input id="voice-reference" className="studio-input" value={referenceId} onChange={event => setReferenceId(event.target.value)} /></div>
-      <div className="studio-actions"><button className="studio-action-button" onClick={addEmotionTags} disabled={busy}>Add Emotion Tags</button><button className="studio-action-button subtle" onClick={removeTags}>Remove tags</button></div>
+      <VoicePicker value={voiceId} onChange={id => { setVoiceId(id); saveSelectedVoice(id); setReferenceId(referenceIdFor(id) || ""); }} />
+      <div className="studio-field-row"><label className="studio-field-label" htmlFor="voice-reference">VOICE REFERENCE ID</label><input id="voice-reference" className="studio-input" value={referenceId} placeholder="Server default voice" onChange={event => setReferenceId(event.target.value)} onBlur={() => { const ref = referenceId.trim(); if (ref && ref !== referenceIdFor(voiceId)) setVoiceId(selectCustomVoice({ referenceId: ref, name: "Custom voice", source: "manual" })); }} /></div>
+      <div className="studio-actions"><button className="studio-action-button" onClick={addEmotionTags} disabled={busy !== null}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button className="studio-action-button subtle" onClick={removeTags}>Remove tags</button></div>
       <div className="emotion-picker"><span className="studio-field-label">MANUAL EMOTION TAGS</span><div>{emotionTags.map(tag => <button key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>
-      <button className="button button-gold studio-generate" onClick={generate} disabled={busy || !text.trim()}>{busy ? "Working…" : "Generate voice"}<span>↗</span></button>
+      <button className="button button-gold studio-generate" onClick={generate} disabled={busy !== null || !text.trim()}>{busy === "generate" ? "Generating…" : "Generate voice"}<span>↗</span></button>
+      {busy === "generate" && <button className="studio-action-button subtle" onClick={() => request.current?.abort()}>Cancel</button>}
       {error && <p className="studio-error" role="alert">{error}</p>}{notice && <p className="studio-notice" role="status">{notice}</p>}
     </section>
-    {result && <VoiceOutput result={result} download={download} text={text} webhook={webhook} setWebhook={setWebhook} sendDiscord={sendDiscord} shareTo={shareTo} fallbackTarget={fallbackTarget} setNotice={setNotice} />}
+    {result && <VoiceOutput result={result} previewUrl={previewUrl} preparing={preparing} generating={busy === "generate"} download={download} webhook={webhook} setWebhook={setWebhook} sendDiscord={sendDiscord} shareTo={shareTo} fallbackTarget={fallbackTarget} setNotice={setNotice} />}
     </>;
 }
 
-function VoiceOutput({ result, download, text, webhook, setWebhook, sendDiscord, shareTo, fallbackTarget, setNotice }: { result: VoiceResult; download: (format: "mp3" | "ogg" | "m4a", filename: string) => void; text: string; webhook: string; setWebhook: (value: string) => void; sendDiscord: () => void; shareTo: (target: ShareTarget) => void; fallbackTarget: ShareTarget | null; setNotice: (value: string) => void }) {
-  const audioUrl = useMemo(() => URL.createObjectURL(audioBlob(result.formats.mp3 || result.audio_base64, "audio/mpeg")), [result]);
-  return <section className="studio-form-panel result-panel"><h2>Generated voice</h2><audio controls src={audioUrl} />
-    <h3>Share a voice note</h3><p>Choose an app to open its system share sheet and pick a chat. Delivery is completed in that app.</p>
-    <div className="share-app-grid">{(["WhatsApp", "Telegram", "Signal", "Discord"] as const).map(target => <button className="share-app-button" key={target} onClick={() => shareTo(target)}>{target}</button>)}</div>
+function VoiceOutput({ result, previewUrl, preparing, generating, download, webhook, setWebhook, sendDiscord, shareTo, fallbackTarget, setNotice }: { result: VoiceResult; previewUrl: string; preparing: AudioFormat | null; generating: boolean; download: (format: AudioFormat, filename: string) => void; webhook: string; setWebhook: (value: string) => void; sendDiscord: () => void; shareTo: (target: ShareTarget) => void; fallbackTarget: ShareTarget | null; setNotice: (value: string) => void }) {
+  const label = (format: AudioFormat, idle: string) => preparing === format ? `Preparing ${format.toUpperCase()}…` : idle;
+  return <section className="studio-form-panel result-panel"><h2>Generated voice</h2>
+    {/* key remounts the player per generation so the new preview autoplays;
+        lazy format merges keep the same URL and never interrupt playback. */}
+    <audio key={previewUrl} controls autoPlay src={previewUrl} />
+    <h3>Share a voice note</h3><p>Listened to the preview and it sounds good? Choose an app — only that app's format is converted, then its system share sheet opens so you can pick a chat. Delivery is completed in that app.</p>
+    <div className="share-app-grid">{(["WhatsApp", "Telegram", "Signal", "Discord"] as const).map(target => <button className="share-app-button" key={target} disabled={generating || preparing !== null} onClick={() => shareTo(target)}>{label(shareSpecs[target].format, target)}</button>)}</div>
     {fallbackTarget && <ShareFallback target={fallbackTarget} />}
-    <div className="download-grid"><button onClick={() => download("mp3", "voice-note.mp3")}>Download MP3 <small>voice-note.mp3</small></button><button onClick={() => download("ogg", "voice-note.ogg")}>Download OGG <small>voice-note.ogg</small></button><button onClick={() => download("m4a", "voice-note.m4a")}>Download M4A <small>voice-note.m4a</small></button></div>
-    <div className="discord-send"><h3>Discord webhook delivery</h3><p>Posts a voice message in the channel this webhook belongs to. The webhook URL determines the channel; this does not send a DM.</p><input className="studio-input" type="url" value={webhook} onChange={event => setWebhook(event.target.value)} placeholder="Discord webhook URL" aria-label="Discord webhook URL"/><button className="studio-action-button" onClick={sendDiscord}>Send to webhook channel</button></div>
-    <div className="social-caption"><h3>Social caption</h3><p>Use the generated voice note with Instagram, Facebook, or X. These platforms do not accept an imported voice note directly.</p><button className="studio-action-button" onClick={() => { navigator.clipboard.writeText(text).then(() => setNotice("Caption copied."), () => setNotice("Caption could not be copied. Select and copy the message text instead.")); }}>Copy caption</button></div>
+    <div className="download-grid"><button disabled={generating || preparing !== null} onClick={() => download("mp3", "voice-note.mp3")}>{label("mp3", "Download MP3")} <small>voice-note.mp3</small></button><button disabled={generating || preparing !== null} onClick={() => download("ogg", "voice-note.ogg")}>{label("ogg", "Download OGG")} <small>voice-note.ogg</small></button><button disabled={generating || preparing !== null} onClick={() => download("m4a", "voice-note.m4a")}>{label("m4a", "Download M4A")} <small>voice-note.m4a</small></button></div>
+    <div className="discord-send"><h3>Discord webhook delivery</h3><p>Posts a voice message in the channel this webhook belongs to. The webhook URL determines the channel; this does not send a DM.</p><input className="studio-input" type="url" value={webhook} onChange={event => setWebhook(event.target.value)} placeholder="Discord webhook URL" aria-label="Discord webhook URL"/><button className="studio-action-button" disabled={generating || preparing !== null} onClick={sendDiscord}>{label("ogg", "Send to webhook channel")}</button></div>
+    <div className="social-caption"><h3>Social caption</h3><p>Use the generated voice note with Instagram, Facebook, or X. These platforms do not accept an imported voice note directly.</p><button className="studio-action-button" onClick={() => { navigator.clipboard.writeText(result.text).then(() => setNotice("Caption copied."), () => setNotice("Caption could not be copied. Select and copy the message text instead.")); }}>Copy caption</button></div>
   </section>;
 }
 function ShareFallback({ target }: { target: ShareTarget }) {
