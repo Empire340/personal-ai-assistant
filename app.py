@@ -203,6 +203,48 @@ if "user" not in st.session_state:
     @media(min-width:1025px){.block-container{max-width:1020px}.landing-title{font-size:3.9rem}h1{font-size:3.4rem!important}}
     @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
     </style>""", unsafe_allow_html=True)
+    st.markdown("""<style>
+    /* Personal AI by TYWISE: warm, restrained landing palette */
+    .stApp{background:#080807;color:#f6f0e4;background-image:radial-gradient(ellipse 70% 34% at 92% 0%,rgba(194,151,82,.19),transparent 72%),radial-gradient(ellipse 46% 28% at 5% 36%,rgba(133,78,133,.11),transparent 72%);background-attachment:fixed}
+    .stApp:before{opacity:.18}
+    .block-container{max-width:1180px!important;padding:1rem clamp(1rem,4vw,3.5rem) 4rem!important}
+    h1,h2,h3{color:#fbf4e7!important}
+    .landing-nav{padding:10px 0 22px;border-bottom:1px solid rgba(240,222,186,.14);margin-bottom:28px}
+    .nav-brand{letter-spacing:0;color:#f8e9c8}
+    .logo-mark{background:linear-gradient(135deg,#f7dfad,#c99b56 58%,#e8a0a8);box-shadow:0 7px 25px rgba(201,155,86,.22);animation:none}
+    .logo-word{background:linear-gradient(95deg,#fff7e8,#e8c990);-webkit-background-clip:text;background-clip:text}
+    .logo-sub{color:#c9b897}
+    .drop-btn{background:#171613;border-color:rgba(228,207,166,.2);font-weight:600}
+    .drop-menu{background:rgba(20,19,17,.98);border-color:rgba(228,207,166,.22)}
+    .landing-hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(320px,.95fr);align-items:center;gap:28px;padding:clamp(25px,5vw,58px);border-radius:30px;background:linear-gradient(135deg,rgba(30,28,24,.96),rgba(13,13,12,.96));border:1px solid rgba(232,210,171,.19);box-shadow:0 30px 90px rgba(0,0,0,.36)}
+    .landing-title{font-size:clamp(2.65rem,6vw,5rem);letter-spacing:-.045em;line-height:.98}
+    .landing-kicker{color:#dfbd7a;letter-spacing:.17em}
+    .landing-sub{font-size:clamp(1rem,1.6vw,1.2rem);max-width:570px;color:#d1c9b9}
+    .easy-steps{gap:12px}.easy-step{background:#171614;border-color:rgba(232,210,171,.15);border-radius:18px}
+    .easy-step b{background:linear-gradient(135deg,#f3d69d,#d6a75c);color:#17130d}
+    .landing-visual{min-height:380px;position:relative;display:grid;place-items:center;border-radius:24px;overflow:hidden;background:radial-gradient(circle at 51% 48%,rgba(225,177,99,.22),transparent 28%),radial-gradient(circle at 50% 50%,#252018 0%,#151411 48%,#0e0e0d 75%);border:1px solid rgba(231,211,173,.16)}
+    .landing-visual:before,.landing-visual:after{content:"";position:absolute;border:1px solid rgba(230,201,146,.22);border-radius:50%;width:270px;height:270px;box-shadow:0 0 60px rgba(203,157,88,.1)}
+    .landing-visual:after{width:205px;height:205px;border-color:rgba(236,191,126,.3)}
+    .visual-core{z-index:1;width:130px;height:130px;border-radius:38px;display:grid;place-items:center;font-size:3rem;color:#19140c;background:linear-gradient(145deg,#fff0ca,#cf9c51 65%,#d5849a);box-shadow:0 12px 65px rgba(224,173,95,.24);transform:rotate(-8deg)}
+    .visual-orbit{position:absolute;color:#eddbb3;border:1px solid rgba(235,213,174,.22);background:rgba(21,20,17,.9);padding:11px 15px;border-radius:99px;font-size:.8rem;letter-spacing:.04em;box-shadow:0 12px 28px #0008}
+    .visual-orbit.one{top:18%;left:9%}.visual-orbit.two{right:7%;top:28%}.visual-orbit.three{bottom:17%;left:14%}.visual-orbit.four{bottom:13%;right:10%}
+    .main-heading{margin:32px auto 18px}.heading-line{background:linear-gradient(90deg,#c99b56,#f0c78b,#cf7f9a)}
+    .landing-video{border:1px solid rgba(233,210,170,.22);box-shadow:0 24px 70px #0009}
+    .codex-card,.info-card,.faq{background:#151513;border-color:rgba(235,218,185,.17);box-shadow:0 15px 40px #0005}
+    .codex-card:hover,.info-card:hover{border-color:rgba(220,182,113,.5)}
+    .section-lead,.info-card p,.info-card li,.faq-body{color:#d0cabc}
+    .info-card{min-height:190px}.info-card h3{font-size:1.35rem}
+    .example-chip{background:#171512;border-color:rgba(231,205,157,.25);color:#ead7b0}
+    .stButton>button[kind="primary"]{background:linear-gradient(100deg,#dfb66f,#f0c996 55%,#d988a2)!important;color:#17120c!important;box-shadow:0 10px 32px rgba(213,169,98,.2)!important}
+    .landing-extra{margin:52px 0;padding:clamp(22px,4vw,42px);border:1px solid rgba(229,208,169,.15);border-radius:26px;background:linear-gradient(135deg,rgba(27,25,21,.9),rgba(15,15,14,.8))}
+    .landing-extra .eyebrow{font-size:.75rem;letter-spacing:.17em;color:#dabb7f;font-weight:800}
+    .landing-extra h2{font-size:clamp(2rem,4vw,3rem);margin:.5rem 0 1rem}
+    .landing-extra p{color:#cec6b6;line-height:1.7;max-width:760px}
+    .landing-pill-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+    .landing-pill{padding:10px 14px;border-radius:14px;background:#1c1a16;border:1px solid rgba(224,199,151,.16);color:#e8d9ba}
+    .landing-footer{border-top:1px solid rgba(238,220,184,.15);padding:26px 2px 8px;color:#a9a293;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+    @media(max-width:760px){.landing-hero{grid-template-columns:1fr;padding:24px 20px}.landing-visual{min-height:290px}.visual-core{width:100px;height:100px}.visual-orbit{font-size:.7rem;padding:8px 10px}.landing-title{font-size:clamp(2.5rem,12vw,4rem)}.landing-nav{padding-bottom:15px}}
+    </style>""", unsafe_allow_html=True)
     st.markdown('''<nav class="landing-nav" aria-label="Landing menu">
     <div class="nav-brand brand-logo"><span class="logo-mark">✦</span><span><span class="logo-word">Personal AI</span><span class="logo-sub">BY TYWISE</span></span></div>
     <details class="dropdown"><summary class="drop-btn">Explore <span class="drop-arrow">▾</span></summary><div class="drop-menu">
@@ -230,7 +272,12 @@ if "user" not in st.session_state:
       <div class="drop-item"><b>2 · Sign in or sign up</b><small>Your own private dashboard.</small></div>
       <div class="drop-item"><b>3 · Chat &amp; create</b><small>Replies, plans and voice notes.</small></div></div></details>
     </nav>''', unsafe_allow_html=True)
-    st.markdown('<div class="landing-hero"><div class="landing-kicker">● AN AI THAT LEARNS YOU</div><div class="landing-title motion-font"><span class="word" style="animation-delay:.05s">An</span> <span class="word" style="animation-delay:.14s">AI</span> <span class="word" style="animation-delay:.23s">that</span> <span class="word" style="animation-delay:.32s">gets</span> <span class="word" style="animation-delay:.41s">to</span> <span class="word" style="animation-delay:.50s">know</span> <em class="word" style="animation-delay:.62s">your</em> <em class="word" style="animation-delay:.74s">voice.</em></div><p class="landing-sub">Chat, memory that learns how you chat, and Voice Studio voice notes with emotion — simple to start, beautiful to use.</p><div class="easy-steps"><div class="easy-step"><b>1</b><span>Tap Get started</span><small>One tap below — no confusion.</small></div><div class="easy-step"><b>2</b><span>Sign in or sign up</span><small>Your own private dashboard.</small></div><div class="easy-step"><b>3</b><span>Chat &amp; create</span><small>Replies, plans and voice notes.</small></div></div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="landing-hero"><div><div class="landing-kicker">● PERSONAL AI BY TYWISE</div><div class="landing-title motion-font">YOUR PERSONAL AI.<br><em>YOUR WAY.</em></div><p class="landing-sub">An AI that learns how you think, remembers what matters and understands how you communicate.</p><div class="easy-steps"><div class="easy-step"><b>1</b><span>Start a conversation</span><small>Bring a question, idea or draft.</small></div><div class="easy-step"><b>2</b><span>Make it personal</span><small>Teach it the details and tone you prefer.</small></div><div class="easy-step"><b>3</b><span>Create and share</span><small>Draft replies and make voice notes.</small></div></div></div><div class="landing-visual" aria-label="Abstract AI assistant illustration"><span class="visual-orbit one">✦ Personal memory</span><span class="visual-orbit two">⌁ AI chat</span><span class="visual-orbit three">♫ Voice Studio</span><span class="visual-orbit four">✧ Your style</span><div class="visual-core">✦</div></div></div>', unsafe_allow_html=True)
+    _hero_start, _hero_explore = st.columns([1, 1], gap="small")
+    if _hero_start.button("Get started ↗", type="primary", use_container_width=True, key="hero_get_started"):
+        st.session_state.show_auth = True
+        st.rerun()
+    _hero_explore.markdown('<a class="drop-btn" href="#recommended" style="display:block;text-align:center;text-decoration:none;padding:.75rem 1rem">Explore features ↓</a>', unsafe_allow_html=True)
     st.markdown('<div class="main-heading motion-font" role="heading" aria-level="1"><span class="word" style="animation-delay:.05s">Musk\'s</span> <span class="word" style="animation-delay:.18s">Personal</span> <span class="word" style="animation-delay:.31s">AI</span> <span class="word" style="animation-delay:.44s">Assistant</span><span class="heading-line"></span></div>', unsafe_allow_html=True)
     import base64 as _b64
     try:
@@ -238,7 +285,8 @@ if "user" not in st.session_state:
         st.markdown(f'<video class="landing-video" autoplay muted loop playsinline style="width:100%" src="data:video/mp4;base64,{_vid}"></video>', unsafe_allow_html=True)
     except Exception: pass
     st.caption("Hello, I'm Tywise, your personal AI assistant. I can help you with basically anything — just ask!")
-    st.markdown('<div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:85%"></div>', unsafe_allow_html=True)
+    st.markdown('<div class="landing-extra"><span class="eyebrow">A PERSONAL INTELLIGENCE</span><h2>More context. Better help.</h2><p>TYWISE brings conversation and your saved preferences into one private workspace. Ask a question, work through an idea, or return to a conversation with details you chose to keep.</p><div class="landing-pill-row"><span class="landing-pill">✦ Thoughtful assistance</span><span class="landing-pill">⌁ Useful context</span><span class="landing-pill">◉ You stay in control</span></div></div>', unsafe_allow_html=True)
+    st.markdown('<span id="recommended"></span>', unsafe_allow_html=True)
     st.markdown("## Recommended for you")
     _c1,_c2,_c3=st.columns(3)
     _c1.markdown('<div class="codex-card"><h3>✦ Creators</h3><p>Draft captions and replies in your style.</p></div>', unsafe_allow_html=True)
@@ -263,6 +311,8 @@ if "user" not in st.session_state:
     <div class="info-card"><h3>✨ Writing help</h3><p>Clear, warm words for any chat.</p><ul><li>Replies in your style</li><li>Captions, plans and ideas</li><li>Friends, work and new chats</li></ul></div>
     <div class="info-card"><h3>🎨 Templates</h3><p>Start fast, ready-made.</p><ul><li>Creators: captions, replies</li><li>Voice notes with emotion</li><li>Everyday: plans, writing</li></ul></div>
     </div>""", unsafe_allow_html=True)
+    st.markdown('<div class="landing-extra"><span class="eyebrow">INTELLIGENCE · PERSONALITY · MEMORY</span><h2>Built around the way you think.</h2><p><b>Intelligence</b> helps you plan, write, explore and make sense of a problem. <b>Personality</b> lets you shape how your assistant communicates. <b>Memory</b> keeps the preferences and details you choose to save, with tools to review and forget them.</p><div class="landing-pill-row"><span class="landing-pill">01 &nbsp; Think together</span><span class="landing-pill">02 &nbsp; Set your tone</span><span class="landing-pill">03 &nbsp; Keep what matters</span></div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="landing-extra"><span class="eyebrow">YOUR CREATIVE WORKSPACE</span><h2>One Studio. Room to make more.</h2><p>Voice Studio is ready for expressive voice notes, with emotion tags and supported downloads. Reply Studio helps prepare a message in your style. Writing, image, video, research and planning tools are coming soon.</p><div class="landing-pill-row"><span class="landing-pill">♫ Voice Studio · Available</span><span class="landing-pill">✉ Reply Studio · Available</span><span class="landing-pill">✧ Writing · Coming soon</span><span class="landing-pill">▧ Image · Coming soon</span><span class="landing-pill">◫ Video · Coming soon</span><span class="landing-pill">⌕ Research · Coming soon</span></div></div>', unsafe_allow_html=True)
     st.markdown("## How it works")
     st.markdown("""<div class="easy-steps">
     <div class="easy-step"><b>1</b><span>Tap Get started</span><small>Button below → sign in / sign up.</small></div>
@@ -271,7 +321,13 @@ if "user" not in st.session_state:
     <div class="easy-step"><b>4</b><span>Create &amp; share</span><small>Replies to paste, voice notes to send.</small></div>
     </div>""", unsafe_allow_html=True)
     st.markdown("### Try saying…")
-    st.markdown('<span class="example-chip">Plan my day in 5 steps</span><span class="example-chip">Write a caption in my style</span><span class="example-chip">Remember that I like short, warm replies</span><span class="example-chip">Help me write a warm reply</span>', unsafe_allow_html=True)
+    _prompt_examples = ["Plan my day in 5 steps", "Write a caption in my style", "Remember that I like short, warm replies", "Help me write a warm reply"]
+    _prompt_cols = st.columns(2)
+    for _prompt_index, _prompt_example in enumerate(_prompt_examples):
+        if _prompt_cols[_prompt_index % 2].button(_prompt_example, key=f"landing_prompt_{_prompt_index}", use_container_width=True):
+            st.session_state.pending_prompt = _prompt_example
+            st.session_state.show_auth = True
+            st.rerun()
     st.markdown("## Who is it for?")
     st.markdown("""<div class="info-grid">
     <div class="info-card"><h3>✦ Creators</h3><p>Captions, replies, ideas in your voice.</p></div>
@@ -286,7 +342,7 @@ if "user" not in st.session_state:
         ("How does memory work?","Say remember that… in AI chat. Search/forget in Settings."),
         ("How do voice notes work?","Voice Studio: paste, Add Emotion Tags, Generate Voice, share in the right format."),
         ("What is Reply for me?","Paste their messages, pick tone, copy a reply in your style, send as yourself."),
-        ("Can I connect my social accounts?","Yes — open Settings in your dashboard to connect Instagram, Facebook, WhatsApp, Telegram, TikTok or X."),
+        ("Can I connect my social accounts?","Social account connections are not available yet. You can download voice notes and share them from your preferred app."),
         ("Is my dashboard private?","Yes, your own account. Memory/backup/account in Settings."),
         ("Which templates?","Creators, Voice Studio, Everyday, Messages — preview above."),
     ]:
@@ -295,6 +351,7 @@ if "user" not in st.session_state:
     if not st.session_state.get("show_auth"):
         if st.button("Get started ↗", type="primary", use_container_width=True):
             st.session_state.show_auth=True; st.rerun()
+    st.markdown('<footer class="landing-footer"><span><b>Personal AI by TYWISE</b> · Your personal AI, your way.</span><span>Private by design · Memory you control</span></footer>', unsafe_allow_html=True)
     st.stop()
 
 _auth_uid = _session_user_id()
@@ -356,30 +413,37 @@ st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,700;1,9..144,600&family=Manrope:wght@400;600;700;800&display=swap');
 .stApp{background:linear-gradient(180deg,#f7f5f0 0%,#fdf8ef 55%,#f3efff 100%);color:#1c1c1c;font-family:Manrope,sans-serif}
-.block-container{max-width:1080px;padding-top:1.2rem}
+.stApp{background:radial-gradient(ellipse 70% 40% at 100% 0%,rgba(186,145,76,.12),transparent 70%),#090908;color:#eee7d9}
+.block-container{max-width:1260px;padding:1.2rem clamp(1rem,3vw,2.4rem) 3rem}
 h1,h2,h3{font-family:Fraunces,serif!important}
 .dash-hero{position:relative;overflow:hidden;border-radius:28px;padding:30px 32px;margin:6px 0 18px;color:#fff;
- background:linear-gradient(120deg,#2b1055 0%,#7597de 55%,#f6c177 130%);box-shadow:0 18px 40px rgba(43,16,85,.28);animation:fadeUp .8s ease both}
+ background:radial-gradient(circle at 88% 10%,rgba(207,162,89,.22),transparent 34%),linear-gradient(120deg,#201d17 0%,#151411 65%,#11100f 100%);border:1px solid rgba(226,203,162,.19);box-shadow:0 18px 50px rgba(0,0,0,.32);animation:fadeUp .8s ease both}
 .dash-hero:before,.dash-hero:after{content:"";position:absolute;border-radius:50%;background:rgba(255,255,255,.22)}
 .dash-hero:before{width:260px;height:260px;right:-70px;top:-110px}.dash-hero:after{width:150px;height:150px;right:110px;bottom:-90px}
 .dash-hero small{letter-spacing:.22em;font-weight:800;opacity:.92}.dash-hero h1{color:#fff!important;margin:.25rem 0;font-size:2.5rem;line-height:1.05}
 .dash-hero p{margin:0;opacity:.95;font-size:1.02rem;max-width:620px}
 .avatar{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.5rem;font-weight:800;color:#2b1055;
  background:linear-gradient(135deg,#ffe9c7,#f6c177);border:3px solid rgba(255,255,255,.85);margin-bottom:12px;position:relative;z-index:1}
-.stat-card,.feature-card,.soft-card{background:#fff;border-radius:22px;padding:20px 22px;box-shadow:0 10px 30px rgba(28,28,28,.07);border:1px solid rgba(43,16,85,.06);animation:fadeUp .8s ease both;height:100%}
+.stat-card,.feature-card,.soft-card{background:#151513;color:#eee7d9;border-radius:22px;padding:20px 22px;box-shadow:0 10px 30px rgba(0,0,0,.2);border:1px solid rgba(231,211,173,.16);animation:fadeUp .8s ease both;height:100%}
 .stat-card .num{font-family:Fraunces,serif;font-size:2rem;font-weight:700;line-height:1}
 .stat-card .lbl{color:#6b6478;font-weight:700;margin-top:6px}
-.stat-card h3{margin:.2rem 0}.stat-card p{color:#5c556e;margin:0 0 12px}
+.stat-card h3{margin:.2rem 0}.stat-card p{color:#bdb6a9;margin:0 0 12px}
 .placeholder-line{height:14px;border-radius:999px;margin:9px 0;background:linear-gradient(90deg,#efe9ff,#fff6e0,#dff7ec,#efe9ff);background-size:220% 100%;animation:shimmer 2.2s ease-in-out infinite}
 .placeholder-line.short{width:58%}.placeholder-line.mid{width:82%}
 @keyframes shimmer{0%{background-position:0% 0}50%{background-position:100% 0}100%{background-position:0% 0}}
 .feature-card h3{margin:.2rem 0}.feature-card p{color:#5c556e;margin:0}
-.pill{display:inline-block;padding:5px 12px;border-radius:999px;background:#efe9ff;color:#4c2a85;font-weight:800;font-size:.8rem;margin-bottom:10px}
-.pill.gold{background:#fff1d6;color:#8a5a00}.pill.mint{background:#dff7ec;color:#0c6b4f}
+.pill{display:inline-block;padding:5px 12px;border-radius:999px;background:#24211c;color:#e4c991;font-weight:800;font-size:.8rem;margin-bottom:10px}
+.pill.gold{background:#292318;color:#e9c681}.pill.mint{background:#19231d;color:#a8d1b1}
 div[data-testid="stTabs"] button{font-weight:800;font-size:1rem}
 .stButton>button{border-radius:999px!important;font-weight:800!important;padding:.55rem 1.2rem!important}
-.stButton>button[kind="primary"]{background:linear-gradient(120deg,#2b1055,#7c4dff)!important;border:none!important;color:#fff!important;box-shadow:0 8px 20px rgba(76,42,133,.3)}
-div[data-testid="stChatMessage"]{background:#fff;border-radius:20px;box-shadow:0 6px 18px rgba(28,28,28,.05);margin-bottom:10px}
+.stButton>button{background:#1b1a17!important;color:#eee7d9!important;border:1px solid rgba(230,210,172,.2)!important}
+.stButton>button[kind="primary"]{background:linear-gradient(110deg,#d9ae68,#f0cc91 65%,#d78fa0)!important;border:none!important;color:#1c170f!important;box-shadow:0 8px 20px rgba(176,135,67,.2)}
+div[data-testid="stChatMessage"]{background:#171614;border:1px solid rgba(231,211,173,.12);border-radius:20px;box-shadow:0 6px 18px rgba(0,0,0,.2);margin-bottom:10px}
+div[data-testid="stSidebar"]{background:#11110f;border-right:1px solid rgba(230,210,172,.14)}
+div[data-testid="stTabs"] button{color:#d6cdbd!important}
+div[data-testid="stTabs"] button[aria-selected="true"]{color:#efcf91!important;border-bottom-color:#d8ae6d!important}
+input,textarea,[data-baseweb="select"]>div{background:#171614!important;color:#f5eee1!important;border-color:rgba(231,211,173,.2)!important}
+.home-action{background:#191815;border:1px solid rgba(228,207,166,.15);border-radius:18px;padding:18px 20px;margin:16px 0}
 textarea,input{border-radius:16px!important}
 @keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 .dash-logo{display:flex;align-items:center;gap:12px;margin-bottom:14px;position:relative;z-index:1}.dash-logo-mark{width:54px;height:54px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:1.7rem;color:#241040;background:linear-gradient(135deg,#ffe9c7,#f6c177 45%,#ff8fb3);box-shadow:0 10px 26px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.7);animation:floaty 4s ease-in-out infinite}.dash-logo-word{font-family:Fraunces,serif;font-size:1.45rem;font-weight:700;line-height:1}.dash-logo-sub{font-size:.65rem;letter-spacing:.28em;font-weight:800;opacity:.85}@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
@@ -408,9 +472,9 @@ st.markdown(f"""<div class="dash-hero"><div class="avatar">{_initial}</div>
 <p>Chat with TYWISE, draft replies in your voice, and turn any sentence into a warm voice note.</p></div>""", unsafe_allow_html=True)
 
 _s1, _s2, _s3 = st.columns(3)
-_s1.markdown('<div class="stat-card"><span class="pill">🕘 HISTORY</span><h3>Your history</h3><p>Generated responses, messages and voices will appear here — pick up right where you left off.</p><div class="placeholder-line"></div><div class="placeholder-line mid"></div><div class="placeholder-line short"></div></div>', unsafe_allow_html=True)
-_s2.markdown('<div class="stat-card"><span class="pill gold">🎙️ VOICES</span><h3>Voice notes</h3><p>Your generated voices, ready to replay and share as voice notes.</p><div class="placeholder-line mid"></div><div class="placeholder-line"></div><div class="placeholder-line short"></div></div>', unsafe_allow_html=True)
-_s3.markdown('<div class="stat-card"><span class="pill mint">✨ FOR YOU</span><h3>Fresh ideas</h3><p>Captions, replies and plans in your style — new suggestions as T-Wise learns you.</p><div class="placeholder-line short"></div><div class="placeholder-line"></div><div class="placeholder-line mid"></div></div>', unsafe_allow_html=True)
+_s1.markdown('<div class="stat-card"><span class="pill">⌁ YOUR SPACE</span><h3>Conversations</h3><p>Return to your private conversation history and keep working through an idea.</p></div>', unsafe_allow_html=True)
+_s2.markdown('<div class="stat-card"><span class="pill gold">✦ PERSONAL</span><h3>Memory &amp; style</h3><p>Review the preferences TYWISE remembers, or remove details whenever you choose.</p></div>', unsafe_allow_html=True)
+_s3.markdown('<div class="stat-card"><span class="pill mint">◈ CREATE</span><h3>Your Studio</h3><p>Open Voice Studio or prepare a reply. New creative tools are clearly marked as they arrive.</p></div>', unsafe_allow_html=True)
 st.write("")
 
 def _fish_tts_raw(text, reference_id=None):
@@ -432,9 +496,52 @@ _d1,_d2=st.columns(2)
 _d1.markdown('<div class="feature-card"><span class="pill">START HERE</span><h3>🤖 Chat with TYWISE</h3><p>Ask anything, plan your day, or say “remember that…” and it learns you.</p></div>', unsafe_allow_html=True)
 _d2.markdown('<div class="feature-card"><span class="pill gold">VOICE NOTES</span><h3>🎙️ Voice Studio</h3><p>Add emotion tags, generate a natural voice, share it as a voice note.</p></div>', unsafe_allow_html=True)
 st.write("")
-chat_tab, voice_tab, backup_tab = st.tabs(["🤖 AI", "🎙️ Voice", "⚙️ Settings"])
+chat_tab, conversations_tab, studio_tab, voice_tab, backup_tab = st.tabs(["⌂ Home", "🤖 AI Assistant", "◷ Conversations", "✦ Studio", "⚙️ Settings"])
+_tone_options = ["Like me", "Warm", "Funny", "Short", "Professional"]
+if "default_reply_tone" not in st.session_state:
+    st.session_state.default_reply_tone = "Like me"
 with chat_tab:
+    st.markdown("### Your personal workspace")
+    _home_a, _home_b = st.columns(2)
+    with _home_a:
+        st.markdown('<div class="home-action"><span class="pill">AI ASSISTANT</span><h3>Think it through with TYWISE</h3><p>Ask a question, plan your day or get help finding the right words.</p></div>', unsafe_allow_html=True)
+    with _home_b:
+        st.markdown('<div class="home-action"><span class="pill gold">STUDIO</span><h3>Make something worth sharing</h3><p>Create a voice note or prepare a reply in your own style.</p></div>', unsafe_allow_html=True)
+    _recent_home = store.recent_messages(limit=6)
+    st.markdown("### Recent conversation activity")
+    if _recent_home:
+        for _entry in _recent_home[-4:]:
+            st.markdown(f'<div class="home-action"><span class="pill">{_html.escape(str(_entry["role"]).upper())}</span><p>{_html.escape(str(_entry["content"])[:220])}</p></div>', unsafe_allow_html=True)
+    else:
+        st.caption("Your recent conversations will appear here after you start chatting.")
+    st.markdown("### Projects")
+    st.caption("Project spaces are coming soon. Your conversations and saved memories remain available in the meantime.")
+with studio_tab:
+    st.markdown("### Studio")
+    st.markdown('<div class="home-action"><span class="pill gold">AVAILABLE NOW</span><h3>♫ Voice Studio</h3><p>Shape a written note with emotion tags, generate speech with your configured voice provider, and download supported voice note formats.</p></div>', unsafe_allow_html=True)
+    _studio_cols = st.columns(2)
+    for _col, _name, _desc in [(_studio_cols[0], "✉ Reply Studio", "Draft paste-ready replies in your selected tone."), (_studio_cols[1], "✧ Writing Studio", "A dedicated writing workspace for longer projects.")]:
+        _col.markdown(f'<div class="home-action"><span class="pill">{_html.escape(_name.upper())}</span><h3>{_html.escape(_name)}</h3><p>{_html.escape(_desc)}</p></div>', unsafe_allow_html=True)
+        _col.caption("Reply drafting is available from AI Assistant." if "Reply" in _name else "Coming soon")
+    _coming_cols = st.columns(3)
+    for _col, _label in zip(_coming_cols, ("▧ Image Studio", "◫ Video Studio", "⌕ Research & Planning")):
+        _col.markdown(f'<div class="home-action"><span class="pill">COMING SOON</span><h3>{_html.escape(_label)}</h3><p>This tool is not available yet.</p></div>', unsafe_allow_html=True)
+with conversations_tab:
+    st.markdown("### Your conversations")
+    st.caption("Recent messages from your private assistant history.")
+    _conversation_entries = store.recent_messages(limit=50)
+    if not _conversation_entries:
+        st.info("No conversations yet. Start one in AI Assistant.")
+    for _entry in _conversation_entries:
+        with st.chat_message(_entry["role"]):
+            st.write(_entry["content"])
+with conversations_tab:
     st.markdown("#### ✨ Try one tap")
+    if st.session_state.get("pending_prompt"):
+        st.info(f"Ready to try: {st.session_state.pending_prompt}")
+        if st.button("Send this example to TYWISE ↗", key="send_landing_example", type="primary"):
+            assistant.chat(st.session_state.pop("pending_prompt"))
+            st.rerun()
     _suggestions=["Plan my day in 5 steps","Write a caption in my style","Help me write a warm reply","Remember that I like short, warm replies"]
     _sc=st.columns(2)
     for _i,_sg in enumerate(_suggestions):
@@ -442,7 +549,7 @@ with chat_tab:
             assistant.chat(_sg); st.rerun()
     with st.popover("💬 Reply for me — TYWISE"):
         _incoming=st.text_area("Paste the last few messages from them", height=120, key="reply_incoming")
-        _tone=st.selectbox("Tone", ["Like me", "Warm", "Funny", "Short", "Professional"], key="reply_tone")
+        _tone=st.selectbox("Tone", ["Like me", "Warm", "Funny", "Short", "Professional"], index=_tone_options.index(st.session_state.get("default_reply_tone", "Like me")), key="reply_tone")
         if st.button("✨ Get reply ready to paste", type="primary"):
             if _incoming.strip():
                 _r=assistant.chat(f"Write ONLY a reply I can paste, in my style, tone: {_tone}. Reply to these last messages:\n{_incoming}")
@@ -450,7 +557,7 @@ with chat_tab:
         if st.session_state.get("reply_ready"):
             st.code(st.session_state.reply_ready, language=None)
             st.caption("Tap copy icon, paste in WhatsApp/Instagram/Messenger, send as you.")
-with chat_tab:
+with conversations_tab:
     if st.button("🔊 Speak latest reply"):
         _msgs=[m for m in store.recent_messages(limit=50) if m["role"]=="assistant"]
         if _msgs:
@@ -458,7 +565,7 @@ with chat_tab:
             if _audio: st.audio(_audio, format="audio/mp3")
             else: st.info("Add FISH_API_KEY in Streamlit Secrets first.")
 
-with chat_tab:
+with conversations_tab:
     for message in store.recent_messages(limit=50):
         with st.chat_message(message["role"]):
             st.write(message["content"])
@@ -546,8 +653,19 @@ with voice_tab:
         st.caption("Instagram, Facebook, X: no external voice-note import — share via app recording or waveform video/file. Messenger may show audio clip/file.")
 
 with backup_tab:
-    st.markdown('<div class="soft-card"><span class="pill">⚙️ SETTINGS</span><h3>Your memory, account &amp; backup</h3><p>Everything personal lives here — your dashboard stays clean with just AI and Voice.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="soft-card"><span class="pill">⚙️ SETTINGS</span><h3>Your preferences and account</h3><p>Review personal memory, set a reply tone, manage privacy controls and account exports.</p></div>', unsafe_allow_html=True)
     st.write("")
+    st.markdown("### 👤 Personal profile")
+    _profile_col1, _profile_col2 = st.columns(2)
+    _profile_col1.text_input("Signed-in email", value=_user_email, disabled=True, key="profile_email_readonly")
+    _profile_col2.caption("Your profile is tied to this authenticated account. Account changes are managed by the configured sign-in provider.")
+    st.markdown("### ✨ Assistant personality & communication")
+    st.selectbox("Default reply tone", _tone_options, key="default_reply_tone", help="Used as the starting tone in Reply for me. You can change it for each reply.")
+    st.caption("The tone selector also remains available for each individual reply.")
+    st.markdown("### 🎨 Appearance & notifications")
+    st.caption("Appearance and notification preferences are not configurable yet.")
+    st.markdown("### 🛡️ Privacy, security & permissions")
+    st.caption("Your signed-in account scopes its conversations and memory. Sensitive actions continue to use the existing per-account permission manager.")
     st.markdown("### 🧠 Memory")
     memories = store.list_memories()
     _mem_q = st.text_input("🔎 Search memories", key="mem_search")
@@ -564,7 +682,7 @@ with backup_tab:
         st.rerun()
 
     st.markdown("### 🔗 Connect social media")
-    st.caption("Integrate your accounts here. Tap Connect and sign in securely on that platform — no password is typed into this app.")
+    st.caption("Social account connections are coming soon. No social platform is currently connected to this account.")
     _socials=[("📸 Instagram","instagram"),("👍 Facebook","facebook"),("💬 WhatsApp","whatsapp"),("✈️ Telegram","telegram"),("🎵 TikTok","tiktok"),("𝕏 X","x")]
     _scols=st.columns(2)
     for _i,(_label,_key) in enumerate(_socials):
@@ -607,7 +725,7 @@ with backup_tab:
             if st.button("Exit customer preview"):
                 st.session_state.view_as_customer=False; st.rerun()
     st.caption(f"Provider: {assistant.provider.name} · Model: {assistant.config.model}") if st.session_state.get("admin_ok") else st.caption("")
-    st.markdown("### 👤 Profile & Account")
+    st.markdown("### 👤 Account")
     st.caption("Profile, credentials/account, backup, export and import live here.")
     st.markdown("### 🛡️ Backup")
     if assistant.config.store_backend == "supabase":
