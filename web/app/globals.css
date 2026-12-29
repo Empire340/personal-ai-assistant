@@ -914,3 +914,61 @@ a:hover{color:#c40000}
 .chat-started-avatar img{width:54px;height:54px;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(225,6,0,.25))}
 @media(max-width:640px){.chat-thread{min-height:58vh}.center-avatar-stage{padding:24px 14px}.center-avatar-stage .welcome-orb.center-avatar{width:clamp(150px,52vw,200px);height:clamp(150px,52vw,200px)}}
 @media(prefers-reduced-motion:reduce){.center-avatar-stage,.center-avatar-stage .welcome-orb.center-avatar img{animation:none}}
+
+
+/* Reduced Georgia scale: neat premium luxury, next batch. */
+html{font-size:16px}
+body{font-size:15.5px;line-height:1.6}
+h1{font-size:clamp(2rem,4.6vw,3.35rem)!important;line-height:1.08}
+h2{font-size:clamp(1.55rem,3vw,2.3rem)!important;line-height:1.16}
+h3{font-size:clamp(1.12rem,1.8vw,1.35rem)!important;line-height:1.28}
+h4{font-size:1.02rem!important;line-height:1.35}
+p,li{font-size:15.5px;line-height:1.62}
+button{font-size:14.5px;line-height:1.4}
+input,textarea,select{font-size:16px;line-height:1.45}
+small{font-size:12.5px;line-height:1.5}
+.eyebrow,.voice-picker-label,.studio-field-label,.side-label,.muse-side-label{font-size:11px!important;letter-spacing:.14em}
+.hero h1{font-size:clamp(2.25rem,5.2vw,3.8rem)!important}
+.hero-sub,.section-head>p,.feature-card p,.studio-copy p,.auth-aside p{font-size:15.5px!important;line-height:1.65}
+.page-heading h1,.chat-heading h1,.studio-page-hero h1{font-size:clamp(1.9rem,4vw,2.9rem)!important}
+.center-avatar-stage h2{font-size:clamp(26px,4.5vw,38px)!important}
+.center-avatar-stage p{font-size:15px}
+.muse-side-brand b{font-size:22px}
+.muse-side-nav a,.muse-soon{font-size:15.5px;min-height:48px}
+.muse-side-chat button:first-child{font-size:14.5px}
+.muse-plus-menu a,.muse-plus-menu span{font-size:14.5px}
+@media(max-width:640px){
+ body{font-size:15px;line-height:1.58}
+ h1{font-size:clamp(1.85rem,8.5vw,2.45rem)!important}
+ h2{font-size:clamp(1.45rem,6.5vw,1.9rem)!important}
+ h3{font-size:1.12rem!important}
+ p,li{font-size:15px}
+ .hero h1{font-size:clamp(2rem,9.5vw,2.7rem)!important}
+ .muse-side-nav a,.muse-soon{font-size:15px}
+}
+
+/* Musk font size: Georgia body 15px desktop / 14px phone; inputs 16px anti-zoom */
+body{font-size:15px;line-height:1.6}
+p,li{font-size:15px;line-height:1.62}
+h1{font-size:clamp(1.95rem,4.5vw,3.25rem)!important}
+h2{font-size:clamp(1.5rem,2.9vw,2.2rem)!important}
+h3{font-size:clamp(1.08rem,1.7vw,1.3rem)!important}
+.hero h1{font-size:clamp(2.15rem,5vw,3.65rem)!important}
+.hero-sub,.section-head>p,.feature-card p,.studio-copy p,.auth-aside p,.center-avatar-stage p{font-size:15px!important}
+.page-heading h1,.chat-heading h1,.studio-page-hero h1{font-size:clamp(1.85rem,3.9vw,2.8rem)!important}
+.center-avatar-stage h2{font-size:clamp(25px,4.3vw,37px)!important}
+.muse-side-nav a,.muse-soon{font-size:15px}
+.muse-side-chat button:first-child,.muse-plus-menu a,.muse-plus-menu span{font-size:14px}
+button{font-size:14px}
+input,textarea,select{font-size:16px!important;line-height:1.45}
+@media(max-width:640px){
+ body{font-size:14px;line-height:1.58}
+ p,li{font-size:14px}
+ h1{font-size:clamp(1.75rem,8vw,2.3rem)!important}
+ h2{font-size:clamp(1.38rem,6.2vw,1.8rem)!important}
+ h3{font-size:1.08rem!important}
+ .hero h1{font-size:clamp(1.9rem,9vw,2.55rem)!important}
+ .hero-sub,.section-head>p,.feature-card p,.studio-copy p,.auth-aside p,.center-avatar-stage p{font-size:14px!important}
+ .muse-side-nav a,.muse-soon{font-size:14.5px}
+ input,textarea,select{font-size:16px!important}
+}
