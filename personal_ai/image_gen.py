@@ -42,7 +42,8 @@ from dataclasses import dataclass, field
 #                or @cf/black-forest-labs/flux-2-klein-4b (quality, ~96/day)
 # PA_IMAGE_PER_USER_DAY=5             owner quota per user per UTC day
 # PA_IMAGE_GLOBAL_DAY=90              owner cap under the free allowance
-# PA_IMAGE_EDIT_MODEL=@cf/black-forest-labs/flux-2-klein-4b (editing)
+# PA_IMAGE_EDIT_MODEL=@cf/black-forest-labs/flux-2-klein-4b (last fallback)
+# PA_CUTOUT_MODEL_PATH=/app/models/u2netp.onnx  local background cutout
 # PA_IMAGE_OWNER_RULES_JSON={}        e.g. {"blocked_terms":[...],
 #                                          "style_prefix":"...", "max_prompt_chars":500}
 
@@ -253,15 +254,14 @@ def _pollinations(prompt: str, size: tuple, http=_http) -> bytes:
 
 
 
-def _prepare_reference(image: bytes) -> tuple[bytes, tuple[int, int]]:
-    """Validate + shrink an upload to Cloudflare's <512x512 reference
-    limit. Returns (jpeg_bytes, output_size preserving aspect, max 1024)."""
+def _load_upload(image: bytes):
+    """Validate an upload; return PIL RGB image capped at 1024px."""
     if not image:
         raise ImageError(422, "Choose a photo first.")
     if len(image) > MAX_UPLOAD_BYTES:
         raise ImageError(413, "That photo is too large (8 MB max).")
-    kinds = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"))
-    if not (image.startswith(kinds[0][0]) or image.startswith(kinds[1][0])
+    if not (image.startswith(b"\x89PNG\r\n\x1a\n")
+            or image.startswith(b"\xff\xd8\xff")
             or (image[:4] == b"RIFF" and image[8:12] == b"WEBP")):
         raise ImageError(422, "Upload a JPG, PNG, or WebP photo.")
     try:
@@ -281,6 +281,13 @@ def _prepare_reference(image: bytes) -> tuple[bytes, tuple[int, int]]:
         raise
     except Exception:
         raise ImageError(422, "That file could not be read as a photo.")
+    img.thumbnail((1024, 1024))
+    return img
+
+
+def _prepare_reference(image: bytes) -> tuple[bytes, tuple[int, int]]:
+    """JPEG reference under Cloudflare's <512x512 limit (Klein fallback)."""
+    img = _load_upload(image)
     scale = min(1024 / img.width, 1024 / img.height)
     out = (max(256, round(img.width * scale / 16) * 16),
            max(256, round(img.height * scale / 16) * 16))
@@ -288,6 +295,98 @@ def _prepare_reference(image: bytes) -> tuple[bytes, tuple[int, int]]:
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=90)
     return buf.getvalue(), out
+
+
+_cutout_session = None
+_cutout_lock = threading.Lock()
+
+
+def _cutout_mask(img):
+    """Local u2netp (4.7MB, Apache-2.0) salient-subject mask.
+
+    The uploaded photo never leaves the server on this route, so a
+    provider content flag (Cloudflare code 3030 on the Tesla photo)
+    cannot block it, and subject pixels are preserved exactly.
+    Full u2net/silueta peak near/over the 512MB free host; u2netp
+    measured ~346MB RSS including Python/NumPy/ONNX Runtime.
+    """
+    global _cutout_session
+    try:
+        import numpy as np
+        import onnxruntime as ort
+        from PIL import Image, ImageFilter
+    except ImportError:
+        raise ImageError(503, "Background cutout is not configured "
+                              "yet (onnxruntime missing on the host).")
+    with _cutout_lock:
+        if _cutout_session is None:
+            candidates = [_env("PA_CUTOUT_MODEL_PATH"),
+                          "/app/models/u2netp.onnx",
+                          os.path.join(os.path.dirname(__file__),
+                                       "models", "u2netp.onnx")]
+            path = next((c for c in candidates if c and os.path.exists(c)),
+                        "")
+            if not path:
+                raise ImageError(503, "Background cutout is not "
+                                      "configured yet (u2netp model "
+                                      "missing on the host).")
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = 1
+            opts.inter_op_num_threads = 1
+            opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+            opts.enable_mem_pattern = False
+            _cutout_session = ort.InferenceSession(
+                path, opts, providers=["CPUExecutionProvider"])
+        small = img.resize((320, 320))
+        arr = np.asarray(small).astype(np.float32) / 255.0
+        arr = (arr - np.array([.485, .456, .406], dtype=np.float32)) / \
+            np.array([.229, .224, .225], dtype=np.float32)
+        arr = arr.transpose(2, 0, 1)[None].astype(np.float32)
+        name = _cutout_session.get_inputs()[0].name
+        out = _cutout_session.run(None, {name: arr})[0][0, 0]
+    lo, hi = float(out.min()), float(out.max())
+    if hi - lo < 1e-6:
+        raise ImageError(502, "Could not find the subject in that photo.")
+    out = (out - lo) / (hi - lo)
+    mask = Image.fromarray((out * 255).astype("uint8")).resize(
+        img.size, Image.LANCZOS)
+    # Sharpen alpha + 1px erode to drop background fringe.
+    mask = mask.point(lambda v: max(0, min(255, (v - 20) * 255 // 215)))
+    mask = mask.filter(ImageFilter.MinFilter(3))
+    frac = sum(1 for v in mask.resize((160, 160)).getdata()
+               if v > 128) / 25600
+    if frac < 0.02 or frac > 0.92:
+        raise ImageError(502, "Could not separate the subject from "
+                              "that background. Try another photo.")
+    return mask
+
+
+def _composite(img, mask, background: bytes) -> bytes:
+    """Exact subject pixels over a generated background + soft shadow."""
+    from PIL import Image, ImageFilter, ImageOps
+    try:
+        bg = ImageOps.exif_transpose(
+            Image.open(io.BytesIO(background))).convert("RGB")
+    except Exception:
+        raise ImageError(502, "The generated background could not be "
+                              "read. Try again.")
+    # Center-crop fill to the photo's aspect.
+    scale = max(img.width / bg.width, img.height / bg.height)
+    bg = bg.resize((max(img.width, round(bg.width * scale)),
+                    max(img.height, round(bg.height * scale))),
+                   Image.LANCZOS)
+    left, top = (bg.width - img.width) // 2, (bg.height - img.height) // 2
+    bg = bg.crop((left, top, left + img.width, top + img.height))
+    shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    alpha = mask.filter(ImageFilter.GaussianBlur(12)).point(
+        lambda v: v * 90 // 255)
+    shadow.putalpha(alpha)
+    canvas = bg.convert("RGBA")
+    canvas.alpha_composite(shadow, (0, max(4, img.height // 90)))
+    canvas.paste(img, (0, 0), mask)
+    buf = io.BytesIO()
+    canvas.convert("RGB").save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
 
 
 def _cloudflare_edit(prompt: str, reference: bytes, size: tuple,
@@ -346,24 +445,62 @@ def edit_image_background(user_id: str, background: str, image: bytes,
                           http=_http) -> dict:
     """Change only the background of an uploaded photo.
 
-    FLUX.2 Klein 4B reference editing on the same free Workers AI
-    allowance. No text-to-image fallback: Pollinations cannot edit an
-    upload, so failure is reported honestly. Uploads are not cached.
+    Route order (all free):
+      1. Local u2netp cutout (exact subject pixels, photo stays on
+         server) + Cloudflare FLUX.1 Schnell generated background.
+      2. Same cutout + Pollinations slow-free background.
+      3. FLUX.2 Klein reference edit — last resort only; it can be
+         content-flagged (code 3030) and may alter the subject.
+    Cloudflare's own background-removal models (Bria RMBG) are paid
+    per image, so they are not used. Uploads are not cached.
     """
     if os.environ.get("PA_IMAGE_ENABLED", "") != "1":
         raise ImageError(503, "Image Studio is coming soon.")
     rules = OwnerRules.from_env()
     wanted = rules.check(background)
-    reference, size = _prepare_reference(image)
-    prompt = ("Edit image 0: keep every person, vehicle, object, face, "
-              "clothing, pose, and foreground subject exactly the same, "
-              "in the same position and scale. Change only the "
-              f"background to: {wanted}. Photorealistic, natural light "
-              "matching the subjects, seamless edges, no new people, "
-              "no text, no watermark.")
+    img = _load_upload(image)
     _quota.take(user_id, rules)
+    diagnostic = ""
     try:
-        edited = _cloudflare_edit(prompt, reference, size, http)
+        try:
+            mask = _cutout_mask(img)
+        except ImageError as cutout_exc:
+            diagnostic = f"Cutout: {cutout_exc.detail}"
+            print(f"image cutout fallback: {diagnostic}", file=sys.stderr)
+            reference, size = _prepare_reference(image)
+            prompt = ("Edit image 0: keep every person, vehicle, object, "
+                      "face, clothing, pose, and foreground subject "
+                      "exactly the same, in the same position and scale. "
+                      f"Change only the background to: {wanted}. "
+                      "Photorealistic, natural light matching the "
+                      "subjects, seamless edges, no new people, no text, "
+                      "no watermark.")
+            edited = _cloudflare_edit(prompt, reference, size, http)
+            provider = "cloudflare"
+            model = _env("PA_IMAGE_EDIT_MODEL") or EDIT_MODEL
+        else:
+            bg_prompt = (f"Empty background scene only: {wanted}. "
+                         "Photorealistic, wide establishing view, clear "
+                         "ground or floor in the lower third, natural "
+                         "daylight, no people, no vehicles, no animals, "
+                         "no text, no watermark, nothing in the "
+                         "foreground.")
+            try:
+                bg = _cloudflare(bg_prompt, img.size, http)
+                provider = "cutout+cloudflare"
+                model = "u2netp+" + (_env("PA_IMAGE_MODEL")
+                                     or DEFAULT_MODEL)
+            except ImageError as exc:
+                if exc.status == 503:
+                    raise
+                diagnostic = exc.detail
+                print(f"image background fallback: {diagnostic}",
+                      file=sys.stderr)
+                bg = _pollinations(bg_prompt, img.size, http)
+                provider = "cutout+pollinations-slow-free"
+                model = "u2netp+pollinations-sana"
+            edited = _composite(img, mask, bg)
+            size = img.size
     except BaseException:
         _quota.refund(user_id)
         raise
@@ -376,10 +513,9 @@ def edit_image_background(user_id: str, background: str, image: bytes,
                     else "image/webp" if edited[:4] == b"RIFF"
                     else "image/png")
     return {"image_base64": base64.b64encode(edited).decode(),
-            "content_type": content_type, "provider": "cloudflare",
-            "model": _env("PA_IMAGE_EDIT_MODEL") or EDIT_MODEL,
-            "size": f"{size[0]}x{size[1]}", "cached": False,
-            "primary_diagnostic": ""}
+            "content_type": content_type, "provider": provider,
+            "model": model, "size": f"{size[0]}x{size[1]}",
+            "cached": False, "primary_diagnostic": diagnostic}
 
 
 def generate_image(user_id: str, prompt: str, size: str = "square",
