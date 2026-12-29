@@ -552,23 +552,97 @@ def _fish_api_key() -> str:
     return key
 
 
-def _fish_tts_raw(text: str, reference_id: str | None = None) -> bytes:
+def _fish_tts_one(text: str, reference_id: str | None = None) -> bytes:
+    """One Fish synthesis. Low-latency settings: balanced latency,
+    small internal chunk, 64k MP3 (voice-note quality, ~half the
+    transfer of 128k). Short timeout + one retry on connection
+    failure only, so a hung request fails fast instead of 60s."""
     key = _fish_api_key()
     ref = reference_id or os.environ.get("FISH_REFERENCE_ID",
                                          DEFAULT_REFERENCE_ID)
-    req = urllib.request.Request(
-        "https://api.fish.audio/v1/tts",
-        data=json.dumps({"text": text[:1000], "reference_id": ref}).encode(),
-        headers={"Authorization": f"Bearer {key}",
-                 "Content-Type": "application/json",
-                 "model": "s3-pro-free"})
     try:
-        with open_request(req, timeout=60) as resp:  # pooled keep-alive
-            return resp.read()
-    except urllib.error.HTTPError as exc:
-        raise ApiError(502, f"Fish Audio error ({exc.code}). Try again.")
+        timeout = float(os.environ.get("PA_FISH_TIMEOUT") or 30)
+    except ValueError:
+        timeout = 30.0
+    payload = {"text": text[:1000], "reference_id": ref,
+               "format": "mp3", "mp3_bitrate": 64,
+               "latency": os.environ.get("PA_FISH_LATENCY") or "balanced",
+               "chunk_length": 120}
+    last = None
+    for _attempt in range(2):
+        req = urllib.request.Request(
+            "https://api.fish.audio/v1/tts",
+            data=json.dumps(payload).encode(),
+            headers={"Authorization": f"Bearer {key}",
+                     "Content-Type": "application/json",
+                     "model": "s3-pro-free"})
+        try:
+            with open_request(req, timeout=timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as exc:
+            raise ApiError(502,
+                           f"Fish Audio error ({exc.code}). Try again.")
+        except Exception as exc:  # connection/timeout: retry once
+            last = exc
+    raise ApiError(502, "Could not reach Fish Audio. Try again.") from last
+
+
+def _split_voice_chunks(text: str, limit: int = 240) -> list[str]:
+    """Sentence chunks for parallel synthesis of long notes."""
+    import re as _re
+    parts = _re.split(r"(?<=[.!?…])\s+", text.strip())
+    chunks, current = [], ""
+    for part in parts:
+        while len(part) > limit:
+            cut = part.rfind(" ", 0, limit) or limit
+            if current:
+                chunks.append(current); current = ""
+            chunks.append(part[:cut].strip()); part = part[cut:].strip()
+        if current and len(current) + 1 + len(part) > limit:
+            chunks.append(current); current = part
+        else:
+            current = f"{current} {part}".strip()
+    if current:
+        chunks.append(current)
+    return [c for c in chunks if c] or [text.strip()]
+
+
+def _concat_mp3(parts: list[bytes]) -> bytes:
+    if len(parts) == 1:
+        return parts[0]
+    try:
+        import tempfile as _tempfile
+        with _tempfile.TemporaryDirectory() as tmp:
+            listing = []
+            for i, part in enumerate(parts):
+                path = Path(tmp) / f"part{i}.mp3"
+                path.write_bytes(part)
+                listing.append(f"file '{path}'")
+            list_path = Path(tmp) / "list.txt"
+            list_path.write_text("\n".join(listing))
+            out_path = Path(tmp) / "out.mp3"
+            proc = _subprocess.run(
+                ["ffmpeg", "-y", "-f", "concat", "-safe", "0",
+                 "-i", str(list_path), "-c", "copy", str(out_path)],
+                capture_output=True, timeout=30)
+            if proc.returncode == 0 and out_path.exists():
+                return out_path.read_bytes()
     except Exception:
-        raise ApiError(502, "Could not reach Fish Audio. Try again.")
+        pass
+    return b"".join(parts)  # MP3 frames: playable fallback
+
+
+def _fish_tts_raw(text: str, reference_id: str | None = None) -> bytes:
+    """Long notes synthesize sentence chunks in parallel (up to 4
+    Fish calls at once) instead of one slow whole-text request."""
+    chunks = _split_voice_chunks(text[:1000])
+    if len(chunks) == 1:
+        return _fish_tts_one(chunks[0], reference_id)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+        parts = list(pool.map(
+            lambda c: _fish_tts_one(c, reference_id), chunks))
+    return _concat_mp3(parts)
 
 
 def _convert(audio: bytes, args: list[str]) -> bytes:
@@ -647,6 +721,7 @@ import time as _time
 
 _voice_cache: dict[str, dict] = {}
 _voice_cache_lock = _threading.Lock()
+_voice_flights: dict[str, _threading.Lock] = {}
 
 
 def _validate_voice_speed(speed) -> float:
@@ -749,10 +824,10 @@ def _voice_cache_get(key: str) -> dict | None:
 def _voice_cache_put(key: str, audio: bytes,
                      user_id: str = "") -> dict:
     try:
-        ttl = max(1, int(os.environ.get("PA_VOICE_CACHE_TTL") or 600))
-        max_entries = max(1, int(os.environ.get("PA_VOICE_CACHE_MAX") or 16))
+        ttl = max(1, int(os.environ.get("PA_VOICE_CACHE_TTL") or 3600))
+        max_entries = max(1, int(os.environ.get("PA_VOICE_CACHE_MAX") or 32))
     except ValueError:
-        ttl, max_entries = 600, 16
+        ttl, max_entries = 3600, 32
     now = _time.monotonic()
     with _voice_cache_lock:
         entry = _voice_cache.get(key)
@@ -780,6 +855,19 @@ def _tts_cached(user_id: str, text: str,
     entry = _voice_cache_get(key)
     if entry is not None:
         return key, entry
+    # Single-flight: concurrent identical requests share one Fish
+    # synthesis instead of racing duplicate calls.
+    with _voice_cache_lock:
+        flight = _voice_flights.setdefault(key, _threading.Lock())
+    with flight:
+        entry = _voice_cache_get(key)
+        if entry is not None:
+            return key, entry
+        return _tts_cached_locked(user_id, text, reference_id,
+                                  speed, pitch, key)
+
+
+def _tts_cached_locked(user_id, text, reference_id, speed, pitch, key):
     # Reuse the normal-speed synthesis for the same text+voice when it
     # is cached, so changing only the pacing does not re-call Fish.
     raw_entry = _voice_cache_get(
