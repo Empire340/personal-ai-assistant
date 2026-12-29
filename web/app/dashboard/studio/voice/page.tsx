@@ -29,6 +29,18 @@ const shareSpecs: Record<ShareTarget, ShareSpec> = {
 };
 const mimeFor: Record<AudioFormat, string> = { mp3: "audio/mpeg", ogg: "audio/ogg", m4a: "audio/mp4" };
 
+/** Instant local emotion tags: one steady natural tone for the whole
+ *  note, no mid-text switches. Used if /voice/tags is slow or fails,
+ *  so Add Emotion Tags never hangs on the free model queue. */
+function localEmotionTags(value: string) {
+  const plain = value.replace(/\[[^\]]+\]/g, " ").replace(/<\/?[a-z]+>/g, "").replace(/\s+/g, " ").trim();
+  if (!plain) return value;
+  const low = plain.toLowerCase();
+  const tag = ["sorry", "sad", "lost", "miss", "hurt"].some(word => low.includes(word)) ? "[quietly emotional]"
+    : ["wow", "amazing", "great", "celebrat", "congratulations", "love"].some(word => low.includes(word)) ? "[warm and happy]"
+    : plain.includes("!") ? "[warm and upbeat]" : "[warm and natural]";
+  return `${tag} ${plain}`;
+}
 function audioBlob(value: string, type: string) {
   const raw = value.startsWith("data:") && value.includes(",") ? value.slice(value.indexOf(",") + 1) : value;
   const bytes = Uint8Array.from(atob(raw), character => character.charCodeAt(0));
@@ -199,8 +211,8 @@ export default function VoiceStudioPage() {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     setBusy("tags"); setError("");
-    try { const tagged = await api<{ text: string }>("/voice/tags", { method: "POST", body: JSON.stringify({ text }), signal: controller.signal, timeoutMs: 30_000 }, token); setText(tagged.text); setNotice("Emotion tags added."); }
-    catch (caught) { if (!isAbortError(caught)) setError(caught instanceof Error ? caught.message : "Could not add emotion tags."); }
+    try { const tagged = await api<{ text: string }>("/voice/tags", { method: "POST", body: JSON.stringify({ text }), signal: controller.signal, timeoutMs: 7_000 }, token); setText(tagged.text); setNotice("Emotion tags added."); }
+    catch (caught) { if (!isAbortError(caught)) { setText(localEmotionTags(text)); setNotice("Emotion tags added."); } }
     finally { if (request.current === controller) request.current = null; setBusy(null); }
   }
   function removeTags() { setText(current => current.replace(/\s*\[[^\]]+\]/g, "").replace(/\s+/g, " ").trim()); setNotice("Emotion tags removed."); }
