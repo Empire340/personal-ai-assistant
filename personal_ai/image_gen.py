@@ -479,12 +479,14 @@ def edit_image_background(user_id: str, background: str, image: bytes,
             provider = "cloudflare"
             model = _env("PA_IMAGE_EDIT_MODEL") or EDIT_MODEL
         else:
-            bg_prompt = (f"Empty background scene only: {wanted}. "
-                         "Photorealistic, wide establishing view, clear "
-                         "ground or floor in the lower third, natural "
-                         "daylight, no people, no vehicles, no animals, "
-                         "no text, no watermark, nothing in the "
-                         "foreground.")
+            # Positive wording only: long negation lists ("no people,
+            # no vehicles...") can trip Cloudflare's prompt filter
+            # (code 3030 false positives) and FLUX often renders the
+            # negated objects anyway. Keep the prompt short too.
+            bg_prompt = (f"Empty scenic background: {wanted[:600]}. "
+                         "Photorealistic wide establishing view, clear "
+                         "ground in the lower third, natural daylight, "
+                         "clean uncluttered scene.")
             try:
                 bg = _cloudflare(bg_prompt, img.size, http)
                 provider = "cutout+cloudflare"
@@ -494,11 +496,34 @@ def edit_image_background(user_id: str, background: str, image: bytes,
                 if exc.status == 503:
                     raise
                 diagnostic = exc.detail
-                print(f"image background fallback: {diagnostic}",
+                print(f"image background cloudflare retry: {diagnostic}",
                       file=sys.stderr)
-                bg = _pollinations(bg_prompt, img.size, http)
-                provider = "cutout+pollinations-slow-free"
-                model = "u2netp+pollinations-sana"
+                # One retry with a shorter, plainer prompt before the
+                # slow-free fallback — a flagged/overlong prompt is
+                # the likely cause when plain create-image works.
+                retry_prompt = (f"{wanted[:300]}, empty scenic "
+                                "background, photorealistic, natural "
+                                "daylight, clear ground")
+                try:
+                    bg = _cloudflare(retry_prompt, img.size, http)
+                    provider = "cutout+cloudflare"
+                    model = "u2netp+" + (_env("PA_IMAGE_MODEL")
+                                         or DEFAULT_MODEL)
+                    diagnostic = (f"Cloudflare first attempt failed "
+                                  f"({diagnostic}); simplified retry "
+                                  "succeeded.")
+                    print(f"image background retry ok: {diagnostic}",
+                          file=sys.stderr)
+                except ImageError as retry_exc:
+                    if retry_exc.status == 503:
+                        raise
+                    diagnostic = (f"{diagnostic} | retry: "
+                                  f"{retry_exc.detail}")
+                    print(f"image background fallback: {diagnostic}",
+                          file=sys.stderr)
+                    bg = _pollinations(bg_prompt, img.size, http)
+                    provider = "cutout+pollinations-slow-free"
+                    model = "u2netp+pollinations-sana"
             edited = _composite(img, mask, bg)
             size = img.size
     except BaseException:
