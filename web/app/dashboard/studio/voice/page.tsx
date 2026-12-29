@@ -5,7 +5,14 @@ import { api, API_URL, ApiError, freshToken, isAbortError, savedToken } from "@/
 import VoicePicker from "@/components/VoicePicker";
 import { loadSelectedVoice, referenceIdFor, saveSelectedVoice, selectCustomVoice, selectedReference } from "@/lib/voices";
 
-const emotionTags = ["happy", "excited", "calm", "sad", "angry", "whispering", "laughing", "serious", "surprised", "confident", "curious", "sighing"];
+/** Fish Audio bracket tags, grouped for the Tags dropdown. Tap a tag to
+ *  drop it into the message where the voice should do it. */
+const tagGroups: { label: string; tags: string[] }[] = [
+  { label: "Sounds", tags: ["cough", "laughing", "chuckling", "giggling", "sighing", "gasping", "yawning", "humming", "crying", "sobbing", "sniffling", "clearing throat", "sneezing", "hiccup", "gulping", "panting", "groaning", "moaning", "whistling", "clicking tongue", "smacking lips", "deep breath", "exhaling"] },
+  { label: "Feelings", tags: ["happy", "smiling", "excited", "joyful", "cheerful", "calm", "relaxed", "sad", "angry", "annoyed", "frustrated", "serious", "surprised", "shocked", "confident", "curious", "nervous", "anxious", "embarrassed", "shy", "playful", "proud", "relieved", "grateful", "loving", "romantic", "jealous", "bored", "tired", "sleepy", "confused", "determined", "hopeful", "disappointed", "scared", "amused", "sarcastic"] },
+  { label: "Delivery", tags: ["soft", "whispering", "gentle", "warm", "tender", "shouting", "yelling", "breathless", "slowly", "quickly", "pausing", "singing", "rapping", "storytelling", "announcer voice", "dramatic", "mysterious", "seductive", "commanding", "pleading", "teasing", "joking", "deadpan", "energetic", "soothing", "intense", "quietly", "loudly", "hesitating", "stuttering", "trailing off"] },
+];
+const tagCount = tagGroups.reduce((total, group) => total + group.tags.length, 0);
 type AudioFormat = "mp3" | "ogg" | "m4a";
 type VoiceResponse = {
   audio_base64?: string | null;
@@ -80,6 +87,7 @@ export default function VoiceStudioPage() {
   const [result, setResult] = useState<VoiceResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [busy, setBusy] = useState<"generate" | "tags" | null>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
   const [preparing, setPreparing] = useState<AudioFormat | null>(null);
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [webhook, setWebhook] = useState(""); const [fallbackTarget, setFallbackTarget] = useState<ShareTarget | null>(null);
@@ -101,7 +109,7 @@ export default function VoiceStudioPage() {
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
     previewRef.current = url; setPreviewUrl(url);
   }
-  function addTag(tag: string) { setText(current => `${current}${current && !current.endsWith(" ") ? " " : ""}[${tag}]`); }
+  function addTag(tag: string) { setText(current => `${current}${current && !current.endsWith(" ") ? " " : ""}[${tag}] `); setNotice(`[${tag}] added to your message.`); }
 
   /**
    * Musk flow: POST /voice with preview=true returns ONLY the MP3
@@ -322,8 +330,8 @@ export default function VoiceStudioPage() {
     <section className="studio-form-panel"><label className="studio-field-label" htmlFor="voice-text">YOUR MESSAGE <span>{count} characters</span></label><textarea id="voice-text" className="studio-textarea" value={text} onChange={event => setText(event.target.value)} rows={5} placeholder="Write what you want to say…" />
       <VoicePicker value={voiceId} onChange={id => { setVoiceId(id); saveSelectedVoice(id); setReferenceId(referenceIdFor(id) || ""); }} />
       <div className="studio-field-row"><label className="studio-field-label" htmlFor="voice-reference">VOICE REFERENCE ID</label><input id="voice-reference" className="studio-input" value={referenceId} placeholder="Server default voice" onChange={event => setReferenceId(event.target.value)} onBlur={() => { const ref = referenceId.trim(); if (ref && ref !== referenceIdFor(voiceId)) setVoiceId(selectCustomVoice({ referenceId: ref, name: "Custom voice", source: "manual" })); }} /></div>
-      <div className="studio-actions"><button className="studio-action-button" onClick={addEmotionTags} disabled={busy !== null}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button className="studio-action-button subtle" onClick={removeTags}>Remove tags</button></div>
-      <div className="emotion-picker"><span className="studio-field-label">MANUAL EMOTION TAGS</span><div>{emotionTags.map(tag => <button key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>
+      <div className="studio-actions"><button className="studio-action-button" onClick={addEmotionTags} disabled={busy !== null}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button type="button" className="studio-action-button tags-toggle" aria-expanded={tagsOpen} aria-controls="voice-tags-dropdown" onClick={() => setTagsOpen(open => !open)}>Tags <small>{tagCount}</small><span className={tagsOpen ? "tags-chevron open" : "tags-chevron"} aria-hidden="true">⌄</span></button><button className="studio-action-button subtle" onClick={removeTags}>Remove tags</button></div>
+      {tagsOpen && <div className="emotion-picker tags-dropdown" id="voice-tags-dropdown"><p className="tags-dropdown-note">Tap a tag to drop it into your message where the voice should do it.</p>{tagGroups.map(group => <div className="tags-group" key={group.label}><span className="studio-field-label">{group.label.toUpperCase()}</span><div>{group.tags.map(tag => <button type="button" key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>)}</div>}
       <div className="voice-speed"><label className="studio-field-label" htmlFor="voice-speed">PACING / SPEED <span>{speed.toFixed(2)}×{speed === 1 ? " · normal" : speed < 1 ? " · slower" : " · faster"}</span></label>
         <div className="voice-speed-row"><span>Slower</span><input id="voice-speed" type="range" min={0.5} max={2} step={0.05} value={speed} onChange={event => setSpeed(Number(event.target.value))} aria-valuetext={`${speed.toFixed(2)} times normal speed`} /><span>Faster</span></div>
         <div className="voice-speed-presets">{[0.75, 1, 1.25, 1.5].map(value => <button key={value} type="button" className={speed === value ? "selected" : ""} onClick={() => setSpeed(value)}>{value.toFixed(2)}×</button>)}</div>
