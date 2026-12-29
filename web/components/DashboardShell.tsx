@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import Brand from "@/components/Brand";
 import ReplyOverlay from "@/components/ReplyOverlay";
 import { api, savedToken } from "@/lib/api";
-import { VOICE_OPTIONS, customVoiceId, loadCustomVoices, loadSelectedVoice, saveSelectedVoice } from "@/lib/voices";
 
 // Simplified menu (Musk): only four categories. Voice Chat lives inside
 // AI (dropdown: voice on/off + pick a voice, History beside it) and
@@ -13,14 +12,14 @@ import { VOICE_OPTIONS, customVoiceId, loadCustomVoices, loadSelectedVoice, save
 // Voice Chat / Conversations / Voice Studio menu items.
 const mainNav = [
   ["/dashboard", "⌂", "Home"],
-  ["/dashboard/ai", "✳", "AI"],
-  ["/dashboard/studio", "◇", "Studio"],
+  ["/dashboard/ai", "🤖", "AI"],
+  ["/dashboard/studio", "🎙", "Studio"],
   ["/dashboard/settings", "⚙", "Settings"],
 ];
 const mobileNav: [string, string, string, string?][] = [
   ["/dashboard", "⌂", "Home"],
-  ["/dashboard/ai", "✳", "AI", "AI Assistant"],
-  ["/dashboard/studio", "◇", "Studio"],
+  ["/dashboard/ai", "🤖", "AI", "AI Assistant"],
+  ["/dashboard/studio", "🎙", "Studio"],
   ["/dashboard/settings", "⚙", "Settings"],
 ];
 
@@ -33,15 +32,14 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState("");
   const [admin, setAdmin] = useState(false);
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const [voiceOn, setVoiceOn] = useState(false);
-  const [voiceId, setVoiceId] = useState("aria");
-  const [customVoices, setCustomVoices] = useState<{ referenceId: string; name: string }[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyItems, setHistoryItems] = useState<{id?:number;role:string;content:string}[]>([]);
+  const [historyNote, setHistoryNote] = useState("");
   const [overlayEnabled, setOverlayEnabled] = useState(true);
   const path = usePathname();
   const router = useRouter();
 
-  useEffect(() => { setOpenMenu(null); }, [path]);
+  useEffect(() => { setHistoryOpen(false); }, [path]);
 
   useEffect(() => {
     const token = savedToken();
@@ -53,9 +51,6 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     setReady(true);
     const saved = localStorage.getItem("pa_overlay_enabled");
     setOverlayEnabled(saved !== "0");
-    setVoiceOn(localStorage.getItem("pa_chat_voice_enabled") === "1");
-    setVoiceId(loadSelectedVoice());
-    setCustomVoices(loadCustomVoices());
     let alive = true;
     api<AdminCheck>("/me", {}, token)
       .then((value) => {
@@ -76,17 +71,10 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener("pa-overlay-change", sync);
     window.addEventListener("storage", sync);
-    const voiceSync = () => {
-      setVoiceOn(localStorage.getItem("pa_chat_voice_enabled") === "1");
-      setVoiceId(loadSelectedVoice());
-      setCustomVoices(loadCustomVoices());
-    };
-    window.addEventListener("pa-voice-change", voiceSync);
     return () => {
       alive = false;
       window.removeEventListener("pa-overlay-change", sync);
       window.removeEventListener("storage", sync);
-      window.removeEventListener("pa-voice-change", voiceSync);
     };
   }, [router]);
 
@@ -95,60 +83,22 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     localStorage.removeItem("pa_email");
     router.replace("/sign-in");
   }
-  function toggleOverlay() {
+  function toggleOverlay() { // kept for Settings sync
     const next = !overlayEnabled;
     localStorage.setItem("pa_overlay_enabled", next ? "1" : "0");
     setOverlayEnabled(next);
     window.dispatchEvent(new Event("pa-overlay-change"));
   }
 
-  function toggleVoice() {
-    const next = !voiceOn;
-    setVoiceOn(next);
-    localStorage.setItem("pa_chat_voice_enabled", next ? "1" : "0");
-    window.dispatchEvent(new Event("pa-voice-change"));
-    setOpenMenu(null);
-    if (next && !path.startsWith("/dashboard/ai")) router.push("/dashboard/ai");
+  async function toggleHistory() {
+    const next = !historyOpen; setHistoryOpen(next);
+    if (!next) return;
+    const token = savedToken(); if (!token) { setHistoryNote("Sign in again."); return; }
+    setHistoryNote("Loading…");
+    try { const r = await api<{messages:{id?:number;role:string;content:string}[]}>("/conversations?limit=1000", {}, token); setHistoryItems((r.messages||[]).filter(m=>m.role==="user").slice(-12).reverse()); setHistoryNote(""); }
+    catch (e) { setHistoryNote(e instanceof Error ? e.message : "Could not load history."); }
   }
-  function pickVoice(id: string) {
-    setVoiceId(id);
-    saveSelectedVoice(id);
-    window.dispatchEvent(new Event("pa-voice-change"));
-    setOpenMenu(null); // dropdown returns/closes, keyboard opens in AI chat
-    if (path.startsWith("/dashboard/ai")) window.dispatchEvent(new Event("pa-focus-composer"));
-  }
-  const voiceName = VOICE_OPTIONS.find((v) => v.id === voiceId)?.name
-    || customVoices.find((v) => customVoiceId(v.referenceId) === voiceId)?.name || "Voice";
-  // Shared dropdown for a category: voice on/off + pick a voice.
-  function voiceDropdown(category: string) {
-    if (openMenu !== category) return null;
-    return (
-      <div className="category-dropdown" role="menu" aria-label={`${category} voice options`}>
-        <button type="button" role="switch" aria-checked={voiceOn} className="category-dropdown-row" onClick={toggleVoice}>
-          <span>🎙 Voice {voiceOn ? "on" : "off"}</span><i aria-hidden="true">{voiceOn ? "●" : "○"}</i>
-        </button>
-        <div className="category-dropdown-label">Pick a voice · {voiceName}</div>
-        {VOICE_OPTIONS.map((v) => (
-          <button key={v.id} type="button" role="menuitemradio" aria-checked={voiceId === v.id}
-            className={`category-dropdown-row ${voiceId === v.id ? "selected" : ""}`} onClick={() => pickVoice(v.id)}>
-            <span>{v.name}<small>{v.gender} · {v.description}</small></span>{voiceId === v.id && <i aria-hidden="true">✓</i>}
-          </button>
-        ))}
-        {customVoices.map((v) => { const id = customVoiceId(v.referenceId); return (
-          <button key={id} type="button" role="menuitemradio" aria-checked={voiceId === id}
-            className={`category-dropdown-row ${voiceId === id ? "selected" : ""}`} onClick={() => pickVoice(id)}>
-            <span>{v.name}<small>Saved voice</small></span>{voiceId === id && <i aria-hidden="true">✓</i>}
-          </button> ); })}
-        {category === "Studio" && <>
-          <a className="category-dropdown-row" href="/dashboard/studio/voice"><span>♫ Voice Studio<small>Voice notes, preview before sending</small></span></a>
-          <a className="category-dropdown-row" href="/dashboard/studio/reply"><span>↗ Reply Studio<small>Human replies, no tags</small></span></a>
-        </>}
-        {category === "Settings" && admin && (
-          <a className="category-dropdown-row" href="/dashboard/admin"><span>⌘ Admin<small>Owner Control</small></span></a>
-        )}
-      </div>
-    );
-  }
+  function openHistoryItem(content: string) { localStorage.setItem("pa_prompt", content); router.push("/dashboard/ai"); }
 
   // Studio stays highlighted for its sub-pages, except Voice Studio which
   // has its own entry; Home only matches exactly so it isn't always active.
@@ -172,7 +122,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     );
 
   return (
-    <div className="dashboard-app">
+    <div className={`dashboard-app${aiActive ? " chat-route" : ""}`}>
       <aside className="sidebar" aria-label="Dashboard sidebar">
         <Brand compact />
         <div className="side-label" aria-hidden="true">
@@ -185,30 +135,28 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
                 <a href={href} className={activeClass(href)} aria-current={current(href)}>
                   <span aria-hidden="true">{icon}</span><span className="nav-label">{label}</span>
                 </a>
-                {label !== "Home" && (
-                  <button type="button" className="category-dropdown-button"
-                    aria-haspopup="menu" aria-expanded={openMenu === label}
-                    aria-label={`${label} voice options`}
-                    onClick={() => { setCustomVoices(loadCustomVoices()); setOpenMenu(openMenu === label ? null : label); }}>
-                    🎙 {voiceName} ⌄
-                  </button>
-                )}
-                {label === "AI" && (
-                  <a href="/dashboard/ai?history=1" className="history-side-button" aria-label="History — past conversations">◷ History</a>
-                )}
               </div>
-              {voiceDropdown(label)}
+              {label === "AI" && (
+                <div className="history-dropdown">
+                  <button type="button" className="history-dropdown-button" aria-haspopup="true" aria-expanded={historyOpen} onClick={() => void toggleHistory()}>
+                    <span aria-hidden="true">◷</span> History <span aria-hidden="true">{historyOpen ? "▴" : "▾"}</span>
+                  </button>
+                  {historyOpen && (
+                    <div className="history-dropdown-list">
+                      {historyNote ? <p>{historyNote}</p> : historyItems.length ? historyItems.map((m, i) => (
+                        <button key={m.id ?? i} type="button" onClick={() => openHistoryItem(m.content)}>{m.content}</button>
+                      )) : <p>No past chats yet.</p>}
+                    </div>
+                  )}
+                </div>
+              )}
+              {label === "Settings" && admin && (
+                <div className="category-row"><a href="/dashboard/admin"><span aria-hidden="true">⌘</span><span className="nav-label">Admin</span></a></div>
+              )}
             </Fragment>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-note">
-            <span aria-hidden="true">✧</span>
-            <div>
-              <b>Your AI, your way.</b>
-              <small>A space to think out loud.</small>
-            </div>
-          </div>
           <button type="button" className="profile-row" onClick={signOut} aria-label={`Sign out (${email})`}>
             <span className="avatar" aria-hidden="true">
               {email.charAt(0).toUpperCase()}
@@ -231,18 +179,6 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
             YOUR PERSONAL SPACE
           </div>
           <div className="top-actions">
-            <button
-              type="button"
-              className={`overlay-header-toggle ${overlayEnabled ? "enabled" : ""}`}
-              role="switch"
-              aria-checked={overlayEnabled}
-              aria-label="Reply Overlay / PiP"
-              title="Toggle the Reply Overlay / picture-in-picture"
-              onClick={toggleOverlay}
-            >
-              <span aria-hidden="true">Overlay/PiP</span>
-              <i aria-hidden="true" />
-            </button>
             <div className="top-user">
               <span className="status-dot" aria-hidden="true" /> Private workspace{" "}
               <span className="avatar avatar-small" aria-hidden="true">
@@ -273,14 +209,15 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         )}
       </nav>
 
-      <ReplyOverlay
+      {/* No floating overlay orb over the plain chat composer. */}
+      {!aiActive && <ReplyOverlay
         enabled={overlayEnabled}
         setEnabled={(value) => {
           localStorage.setItem("pa_overlay_enabled", value ? "1" : "0");
           setOverlayEnabled(value);
           window.dispatchEvent(new Event("pa-overlay-change"));
         }}
-      />
+      />}
     </div>
   );
 }

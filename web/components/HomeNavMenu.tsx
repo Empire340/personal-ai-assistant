@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 /** Homepage menu: Preview / Features / FAQ / Sign in in one dropdown
  *  sitting close to the Musk AI letter-heading logo. */
-export default function HomeNavMenu() {
+export default function HomeNavMenu({ items }: { items?: [string, string][] }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement | null>(null);
 
@@ -38,10 +38,9 @@ export default function HomeNavMenu() {
       </button>
       {open && (
         <nav id="home-nav-dropdown" className="home-nav-dropdown" aria-label="Primary">
-          <a href="#preview" onClick={() => setOpen(false)}>Preview</a>
-          <a href="#features" onClick={() => setOpen(false)}>Features</a>
-          <a href="#faq" onClick={() => setOpen(false)}>FAQ</a>
-          <a className="home-signin-link" href="/sign-in" onClick={() => setOpen(false)}>Sign in ↗</a>
+          {(items ?? [["#preview", "Preview"], ["#features", "Features"], ["#faq", "FAQ"], ["/sign-in", "Sign in ↗"]] as [string, string][]).map(([href, label]) => (
+            <a key={href} href={href} onClick={() => setOpen(false)}>{label}</a>
+          ))}
         </nav>
       )}
     </div>
