@@ -45,7 +45,7 @@ secret env vars above, CORS origin = web URL) and `web` (Dockerfile
 `web/Dockerfile`, port 3000, `NEXT_PUBLIC_API_URL` = api public URL).
 
 ## Phase 2 parity
-Voice Studio (Fish Audio + ffmpeg conversion), Reply Studio, Memory UI
+DONE locally 2026-12-29: Voice Studio (Fish Audio + ffmpeg mp3/ogg/m4a, emotion tags, Discord webhook), Reply Studio, Layout A ChatGPT Clean + Red & White, Musk AI orb logo lockup in brand (app naming elsewhere unchanged per Musk), landing info sections, dead-card audit (web/AUDIT.md). Still: Memory UI
 (edit/forget), Settings wiring (personality/communication/permissions),
 admin, Supabase store backend (Phase C RLS), streaming chat, custom domain.
 Studio Writing/Image/Video/Research/Planning stay "Coming Soon" until real.
