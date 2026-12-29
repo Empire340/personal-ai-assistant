@@ -16,7 +16,7 @@ export async function api<T>(path: string, options: RequestInit = {}, token?: st
     throw new Error("Could not reach the Personal AI service. Check the API URL and try again.");
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof data?.detail === "string" ? data.detail : `Request failed (${response.status}).`);
+  if (!response.ok) throw new Error(typeof data?.detail === "string" ? `${data.detail} (HTTP ${response.status})` : `Request failed (${response.status}).`);
   return data as T;
 }
 
