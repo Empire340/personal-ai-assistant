@@ -2,7 +2,6 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, isAbortError, savedToken, streamChat } from "@/lib/api";
-import VoicePicker from "@/components/VoicePicker";
 import { VOICE_OPTIONS, customVoiceId, loadCustomVoices, loadSelectedVoice, referenceIdFor, saveSelectedVoice, useLiveVoice, voiceStatusNote } from "@/lib/voices";
 
 type ChatMessage = { id: number; role: "user" | "assistant"; content: string; audioUrl?: string; audioNote?: string; pending?: boolean; failed?: boolean; retryText?: string };
@@ -218,7 +217,7 @@ export default function AIPage() {
       </div>
       {(live.heard || live.interim) && <div className="voice-live-transcript" aria-live="polite"><span>{live.heard}</span>{live.interim && <em>{live.heard ? " " : ""}{live.interim}</em>}</div>}
       <p className="voice-picker-note" role="status">{voiceStatusNote(voiceId)}</p>
-      <VoicePicker value={voiceId} onChange={chooseVoice}/>
+      <p className="voice-picker-note">Voices live in <a href="/dashboard/settings#voices">Settings → Voices</a> — pick, search, clone and reference IDs there.</p>
       {(voiceNote || live.micError || live.micNote) && <p className="voice-picker-note" role="status">{voiceNote || live.micError || live.micNote}</p>}
       <p className="voice-picker-note">Live voice works best in Chrome or Edge (Firefox has no speech recognition; Safari varies). On speakers the mic can hear the reply itself — headphones prevent that echo.</p>
     </section>}
