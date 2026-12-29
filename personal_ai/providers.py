@@ -6,12 +6,206 @@ default model openrouter/free) with a key in the environment. Uses only the stan
 
 from __future__ import annotations
 
+import http.client
 import json
+import os
+import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from typing import Iterator
 
 from .config import Config
+
+
+# --- Keep-alive HTTP transport ---------------------------------------------
+# urllib opens a fresh TCP+TLS connection per request (~100-300ms each).
+# This pools one http.client connection per (scheme, host, port) per
+# thread and reuses it (Connection: keep-alive); FastAPI's threadpool
+# threads are long-lived, so chat/TTS/auth calls reuse warm connections.
+# If a proxy is configured in the environment, fall back to a shared
+# urllib opener (http.client cannot do proxies). HTTP >= 400 raises
+# urllib.error.HTTPError exactly as urlopen did, so callers are unchanged.
+
+_thread_state = threading.local()
+_shared_opener = urllib.request.build_opener()
+
+
+class _PooledResponse:
+    """Minimal urlopen-like response wrapping an http.client response."""
+
+    def __init__(self, conn, raw, key):
+        self._conn, self._raw, self._key = conn, raw, key
+        self.status = raw.status
+        self.headers = raw.headers
+        self._exhausted = False
+
+    def read(self, amt=None):
+        data = self._raw.read() if amt is None else self._raw.read(amt)
+        if amt is None or len(data) < amt:
+            self._exhausted = True
+        return data
+
+    def readline(self, limit=-1):
+        line = self._raw.readline(limit)
+        if not line:
+            self._exhausted = True
+        return line
+
+    def __iter__(self):
+        while True:
+            line = self.readline()
+            if not line:
+                return
+            yield line
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+        return False
+
+    def close(self):
+        # Keep the connection only if the body was fully consumed and
+        # the server did not ask to close it; otherwise evict it.
+        reusable = self._exhausted and not self._raw.will_close
+        if not reusable:
+            pool = getattr(_thread_state, "pool", {})
+            if pool.get(self._key) is self._conn:
+                del pool[self._key]
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+
+
+def _proxy_configured(host: str | None) -> bool:
+    if not any(os.environ.get(k) for k in
+               ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")):
+        return False
+    return not (host and urllib.request.proxy_bypass(host))
+
+
+def open_request(request: urllib.request.Request, timeout: float = 60):
+    """urlopen replacement with connection reuse. Returns a response
+    usable as a context manager with .read()/.readline()/iteration."""
+    url = urllib.parse.urlsplit(request.full_url)
+    if _proxy_configured(url.hostname):
+        return _shared_opener.open(request, timeout=timeout)
+    scheme = url.scheme or "https"
+    port = url.port or (443 if scheme == "https" else 80)
+    key = (scheme, url.hostname, port)
+    pool = getattr(_thread_state, "pool", None)
+    if pool is None:
+        pool = _thread_state.pool = {}
+    path = url.path or "/"
+    if url.query:
+        path += "?" + url.query
+    headers = dict(request.header_items())
+    headers["Connection"] = "keep-alive"
+    body = request.data
+    if body is not None:
+        headers.setdefault("Content-Length", str(len(body)))
+    last_exc = None
+    for attempt in (0, 1):
+        conn = pool.get(key)
+        reused = conn is not None
+        if conn is None:
+            cls = (http.client.HTTPSConnection if scheme == "https"
+                   else http.client.HTTPConnection)
+            conn = cls(url.hostname, port, timeout=timeout)
+            pool[key] = conn
+        else:
+            conn.timeout = timeout
+            if conn.sock is not None:
+                conn.sock.settimeout(timeout)
+        try:
+            conn.request(request.get_method(), path, body=body,
+                         headers=headers)
+            raw = conn.getresponse()
+            break
+        except (http.client.RemoteDisconnected, ConnectionResetError,
+                BrokenPipeError, http.client.CannotSendRequest) as exc:
+            # Stale pooled connection the server closed while idle: the
+            # request never reached it, so one retry on a fresh
+            # connection is safe. A fresh connection failing is real.
+            pool.pop(key, None)
+            try:
+                conn.close()
+            except Exception:
+                pass
+            last_exc = exc
+            if not reused or attempt == 1:
+                raise
+    else:  # pragma: no cover
+        raise last_exc
+    if raw.status >= 400:
+        payload = raw.read()
+        response = _PooledResponse(conn, raw, key)
+        response._exhausted = True
+        response.close()
+        raise urllib.error.HTTPError(
+            request.full_url, raw.status, raw.reason, raw.headers,
+            _ErrorBody(payload))
+    return _PooledResponse(conn, raw, key)
+
+
+class _ErrorBody:
+    """File-like body for HTTPError so exc.read() works as with urlopen."""
+
+    def __init__(self, payload: bytes):
+        self._payload = payload
+
+    def read(self, *args):
+        payload, self._payload = self._payload, b""
+        return payload
+
+
+# --- Prompt size caps -------------------------------------------------------
+# Smaller prompts = faster first token and lower cost. Defaults keep the
+# last 6 history messages / 4000 history chars / 2000 memory chars;
+# override with PA_HISTORY_MESSAGES / PA_HISTORY_CHARS / PA_MEMORY_CHARS.
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(0, int(os.environ.get(name, "") or default))
+    except ValueError:
+        return default
+
+
+def cap_history(history: list[dict], user_text: str) -> list[dict]:
+    msgs = [{"role": m["role"], "content": str(m["content"])}
+            for m in history if m.get("role") in ("user", "assistant")]
+    # Assistant.chat stores the user message before calling the provider,
+    # so history already ends with it; sending it again wastes tokens.
+    if msgs and msgs[-1]["role"] == "user" \
+            and msgs[-1]["content"].strip() == user_text.strip():
+        msgs.pop()
+    msgs = msgs[-_env_int("PA_HISTORY_MESSAGES", 6):] \
+        if _env_int("PA_HISTORY_MESSAGES", 6) else []
+    budget = _env_int("PA_HISTORY_CHARS", 4000)
+    kept, used = [], 0
+    for msg in reversed(msgs):
+        content = msg["content"][:1200]
+        if kept and used + len(content) > budget:
+            break
+        kept.append({"role": msg["role"], "content": content})
+        used += len(content)
+    return list(reversed(kept))
+
+
+def cap_memories(memories: list[str]) -> list[str]:
+    budget = _env_int("PA_MEMORY_CHARS", 2000)
+    kept, used = [], 0
+    for memory in memories:
+        text = str(memory)[:500]
+        if kept and used + len(text) > budget:
+            break
+        kept.append(text)
+        used += len(text)
+    return kept
 
 
 class ProviderNotConfigured(RuntimeError):
@@ -50,6 +244,14 @@ class MockProvider:
             self.name,
         )
 
+    def reply_stream(self, user_text: str, memories: list[str],
+                     history: list[dict]) -> Iterator[str]:
+        text = self.reply(user_text, memories, history).text
+        words = text.split(" ")
+        for i in range(0, len(words), 4):
+            chunk = " ".join(words[i:i + 4])
+            yield chunk + (" " if i + 4 < len(words) else "")
+
 
 class OpenAIProvider:
     name = "openai"
@@ -67,7 +269,8 @@ class OpenAIProvider:
                 f"PA_PROVIDER={config.provider} but no API key in {self.key_env}."
             )
 
-    def reply(self, user_text: str, memories: list[str], history: list[dict]) -> ProviderReply:
+    def _messages(self, user_text: str, memories: list[str],
+                  history: list[dict]) -> list[dict]:
         system = (
             "You are TYWISE (pronounced T-Wise), Musk's personal AI assistant. Speak like a real human, never like an AI, chatbot or bot: casual natural wording, contractions, everyday rhythm and phrasing the way people actually text and talk, real emotion and feeling in the words themselves. No robotic or over-formal phrasing, no \"As an AI\", no \"Certainly!\", no stiff assistant-speak, no over-explaining. Be persuasive: in every chat — customers, clients, friends, and new chats — whenever Musk wants to convince anyone, understand their need, show clearly how the product or offer helps them, answer objections warmly, and give strong honest reasons to patronize it. Musk is your creator, "
             "developer and owner. Recognize him as such, listen to him, and "
@@ -78,40 +281,87 @@ class OpenAIProvider:
         if getattr(self.config, "system_instructions", ""):
             system += ("\nOwner personality/intelligence instructions:\n"
                        + self.config.system_instructions)
+        memories = cap_memories(memories)
         if memories:
             system += "\nMemories:\n" + "\n".join(f"- {m}" for m in memories)
         messages = [{"role": "system", "content": system}]
-        messages += [
-            {"role": m["role"], "content": m["content"]}
-            for m in history[-10:]
-            if m["role"] in ("user", "assistant")
-        ]
+        messages += cap_history(history, user_text)
         messages.append({"role": "user", "content": user_text})
+        return messages
+
+    def _request(self, user_text: str, memories: list[str],
+                 history: list[dict], stream: bool):
         payload_dict = {
             "model": self.config.model,
-            "messages": messages,
+            "messages": self._messages(user_text, memories, history),
         }
+        if stream:
+            payload_dict["stream"] = True
         if getattr(self.config, "temperature", None) is not None:
             payload_dict["temperature"] = self.config.temperature
         if getattr(self.config, "max_tokens", None) is not None:
             payload_dict["max_tokens"] = self.config.max_tokens
-        payload = json.dumps(payload_dict).encode()
-        request = urllib.request.Request(
+        return urllib.request.Request(
             self.endpoint,
-            data=payload,
+            data=json.dumps(payload_dict).encode(),
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.config.api_key()}",
+                **({"Accept": "text/event-stream"} if stream else {}),
             },
             method="POST",
         )
+
+    def reply(self, user_text: str, memories: list[str],
+              history: list[dict]) -> ProviderReply:
+        request = self._request(user_text, memories, history, stream=False)
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with open_request(request, timeout=60) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:  # surface status, never the key
             raise ProviderNotConfigured(f"{self.name} request failed: HTTP {exc.code}") from exc
         text = data["choices"][0]["message"]["content"]
         return ProviderReply(text=text, provider=self.name, model=self.config.model)
+
+    def reply_stream(self, user_text: str, memories: list[str],
+                     history: list[dict]) -> Iterator[str]:
+        """Yield reply text deltas as they arrive (stream=true SSE)."""
+        request = self._request(user_text, memories, history, stream=True)
+        try:
+            response = open_request(request, timeout=120)
+        except urllib.error.HTTPError as exc:
+            raise ProviderNotConfigured(
+                f"{self.name} request failed: HTTP {exc.code}") from exc
+        with response:
+            for raw_line in response:
+                line = raw_line.decode("utf-8", "replace").strip()
+                if not line or line.startswith(":"):
+                    continue  # blank line / OpenRouter keep-alive comment
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    # Drain to EOF so the pooled connection stays reusable.
+                    for _ in response:
+                        pass
+                    return
+                try:
+                    chunk = json.loads(data)
+                except ValueError:
+                    continue
+                if chunk.get("error"):
+                    message = (chunk["error"].get("message")
+                               if isinstance(chunk["error"], dict)
+                               else str(chunk["error"]))
+                    raise ProviderNotConfigured(
+                        f"{self.name} stream error: {message}")
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                text = delta.get("content")
+                if text:
+                    yield text
 
 
 class OpenRouterProvider(OpenAIProvider):

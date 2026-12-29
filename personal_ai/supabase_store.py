@@ -227,9 +227,21 @@ class SupabaseStore:
         }, prefer="return=minimal")
 
     def recent_messages(self, limit: int = 20) -> list[dict]:
+        # Permanent history, user-scoped; deleted only by the user.
         rows = self._request("GET", "messages", query=self._owned(
-            select="role,content,created_at", order="id.desc", limit=str(limit)))
+            select="id,role,content,created_at", order="id.desc", limit=str(limit)))
         return list(reversed(rows))
+
+    def delete_message(self, message_id: int) -> bool:
+        rows = self._request("DELETE", "messages", query=self._owned(
+            id=f"eq.{int(message_id)}", select="id"),
+            prefer="return=representation")
+        return bool(rows)
+
+    def delete_all_messages(self) -> int:
+        rows = self._request("DELETE", "messages", query=self._owned(
+            select="id"), prefer="return=representation")
+        return len(rows) if isinstance(rows, list) else 0
 
     def log_event(self, event: str, memory_id: int | None = None, detail: str = "") -> None:
         self._request("POST", "app_learning_events", body={

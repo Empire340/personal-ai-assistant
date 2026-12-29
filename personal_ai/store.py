@@ -243,11 +243,23 @@ class Store:
         self.conn.commit()
 
     def recent_messages(self, limit: int = 20) -> list[dict]:
+        # History is permanent: no expiry/auto-delete. Rows are removed
+        # only when the user explicitly deletes them (below).
         rows = self.conn.execute(
-            "SELECT role, content, created_at FROM messages ORDER BY id DESC LIMIT ?",
+            "SELECT id, role, content, created_at FROM messages ORDER BY id DESC LIMIT ?",
             (limit,),
         ).fetchall()
         return [dict(r) for r in reversed(rows)]
+
+    def delete_message(self, message_id: int) -> bool:
+        cur = self.conn.execute("DELETE FROM messages WHERE id=?", (int(message_id),))
+        self.conn.commit()
+        return cur.rowcount > 0
+
+    def delete_all_messages(self) -> int:
+        cur = self.conn.execute("DELETE FROM messages")
+        self.conn.commit()
+        return cur.rowcount
 
     def log_event(self, event: str, memory_id: int | None = None, detail: str = "") -> None:
         self.conn.execute(
