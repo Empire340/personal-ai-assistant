@@ -18,7 +18,7 @@ type VoiceResponse = {
 };
 /** A generated voice note plus the exact inputs that produced it, so lazy
  *  format requests and captions still match after the editor text changes. */
-type VoiceResult = { text: string; referenceId: string; voiceId?: string; formats: Partial<Record<AudioFormat, string>> };
+type VoiceResult = { text: string; referenceId: string; speed: number; pitch: number; voiceId?: string; formats: Partial<Record<AudioFormat, string>> };
 type ShareTarget = "WhatsApp" | "Telegram" | "Signal" | "Discord";
 type ShareSpec = { format: "ogg" | "m4a"; filename: string; mime: string; title: string; url?: string };
 const shareSpecs: Record<ShareTarget, ShareSpec> = {
@@ -75,6 +75,8 @@ export default function VoiceStudioPage() {
   // via localStorage; empty referenceId = server-configured default voice.
   const [voiceId, setVoiceId] = useState("aria");
   const [referenceId, setReferenceId] = useState("");
+  const [speed, setSpeed] = useState(1);
+  const [pitch, setPitch] = useState(0);
   const [result, setResult] = useState<VoiceResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [busy, setBusy] = useState<"generate" | "tags" | null>(null);
@@ -108,11 +110,11 @@ export default function VoiceStudioPage() {
    * `format` (preview=false) is the expired-cache fallback and likewise
    * converts only that single format, never all of them.
    */
-  async function postVoice(snapshot: { text: string; referenceId: string }, preview: boolean, signal?: AbortSignal, format?: AudioFormat) {
+  async function postVoice(snapshot: { text: string; referenceId: string; speed: number; pitch: number }, preview: boolean, signal?: AbortSignal, format?: AudioFormat) {
     const token = savedToken(); if (!token) throw new Error("Please sign in again to generate voice.");
     const response = await api<VoiceResponse>("/voice", {
       method: "POST",
-      body: JSON.stringify({ text: snapshot.text, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}), preview, ...(format ? { format } : {}) }),
+      body: JSON.stringify({ text: snapshot.text, speed: snapshot.speed, pitch: snapshot.pitch, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}), preview, ...(format ? { format } : {}) }),
       signal, timeoutMs: 90_000,
     }, token);
     return { formats: extractFormats(response, format || "mp3"), voiceId: response.voice_id || undefined };
@@ -120,7 +122,7 @@ export default function VoiceStudioPage() {
 
   async function generate() {
     if (!savedToken()) { setError("Please sign in again to generate voice."); return; }
-    const snapshot = { text, referenceId: referenceId.trim() };
+    const snapshot = { text, referenceId: referenceId.trim(), speed, pitch };
     const id = ++generation.current;
     inflight.current.clear();
     request.current?.abort();
@@ -152,7 +154,7 @@ export default function VoiceStudioPage() {
    * without the route) re-POST /voice with that same single format. The
    * other formats are never converted unless the user picks them too.
    */
-  async function fetchChosenFormat(snapshot: { text: string; referenceId: string }, voiceId: string | undefined, id: number, format: AudioFormat) {
+  async function fetchChosenFormat(snapshot: { text: string; referenceId: string; speed: number; pitch: number }, voiceId: string | undefined, id: number, format: AudioFormat) {
     let fetched: { formats: Partial<Record<AudioFormat, string>>; voiceId?: string } | null = null;
     if (voiceId) {
       const token = savedToken(); if (!token) throw new Error("Please sign in again to generate voice.");
@@ -180,7 +182,7 @@ export default function VoiceStudioPage() {
     if (cached) return Promise.resolve(cached);
     const pending = inflight.current.get(format);
     if (pending) return pending;
-    const snapshot = { text: result.text, referenceId: result.referenceId };
+    const snapshot = { text: result.text, referenceId: result.referenceId, speed: result.speed, pitch: result.pitch };
     const voiceId = result.voiceId;
     const id = generation.current;
     const promise = (async () => {
@@ -263,6 +265,13 @@ export default function VoiceStudioPage() {
       <div className="studio-field-row"><label className="studio-field-label" htmlFor="voice-reference">VOICE REFERENCE ID</label><input id="voice-reference" className="studio-input" value={referenceId} placeholder="Server default voice" onChange={event => setReferenceId(event.target.value)} onBlur={() => { const ref = referenceId.trim(); if (ref && ref !== referenceIdFor(voiceId)) setVoiceId(selectCustomVoice({ referenceId: ref, name: "Custom voice", source: "manual" })); }} /></div>
       <div className="studio-actions"><button className="studio-action-button" onClick={addEmotionTags} disabled={busy !== null}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button className="studio-action-button subtle" onClick={removeTags}>Remove tags</button></div>
       <div className="emotion-picker"><span className="studio-field-label">MANUAL EMOTION TAGS</span><div>{emotionTags.map(tag => <button key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>
+      <div className="voice-speed"><label className="studio-field-label" htmlFor="voice-speed">PACING / SPEED <span>{speed.toFixed(2)}×{speed === 1 ? " · normal" : speed < 1 ? " · slower" : " · faster"}</span></label>
+        <div className="voice-speed-row"><span>Slower</span><input id="voice-speed" type="range" min={0.5} max={2} step={0.05} value={speed} onChange={event => setSpeed(Number(event.target.value))} aria-valuetext={`${speed.toFixed(2)} times normal speed`} /><span>Faster</span></div>
+        <div className="voice-speed-presets">{[0.75, 1, 1.25, 1.5].map(value => <button key={value} type="button" className={speed === value ? "selected" : ""} onClick={() => setSpeed(value)}>{value.toFixed(2)}×</button>)}</div>
+        <label className="studio-field-label voice-pitch-label" htmlFor="voice-pitch">PITCH <span>{pitch > 0 ? `+${pitch}` : pitch} semitones{pitch === 0 ? " · normal" : pitch < 0 ? " · deeper" : " · higher"}</span></label>
+        <div className="voice-speed-row"><span>Deeper</span><input id="voice-pitch" type="range" min={-6} max={6} step={1} value={pitch} onChange={event => setPitch(Number(event.target.value))} aria-valuetext={`${pitch} semitones`} /><span>Higher</span></div>
+        <div className="voice-speed-presets">{[-3, 0, 3].map(value => <button key={value} type="button" className={pitch === value ? "selected" : ""} onClick={() => setPitch(value)}>{value > 0 ? `+${value}` : value}</button>)}</div>
+        <p>Applies to this voice note — the preview, downloads and shares all keep this speed. Change it and generate again for a different pace.</p></div>
       <button className="button button-gold studio-generate" onClick={generate} disabled={busy !== null || !text.trim()}>{busy === "generate" ? "Generating…" : "Generate voice"}<span>↗</span></button>
       {busy === "generate" && <button className="studio-action-button subtle" onClick={() => request.current?.abort()}>Cancel</button>}
       {error && <p className="studio-error" role="alert">{error}</p>}{notice && <p className="studio-notice" role="status">{notice}</p>}
@@ -273,7 +282,7 @@ export default function VoiceStudioPage() {
 
 function VoiceOutput({ result, previewUrl, preparing, generating, download, webhook, setWebhook, sendDiscord, shareTo, fallbackTarget, setNotice }: { result: VoiceResult; previewUrl: string; preparing: AudioFormat | null; generating: boolean; download: (format: AudioFormat, filename: string) => void; webhook: string; setWebhook: (value: string) => void; sendDiscord: () => void; shareTo: (target: ShareTarget) => void; fallbackTarget: ShareTarget | null; setNotice: (value: string) => void }) {
   const label = (format: AudioFormat, idle: string) => preparing === format ? `Preparing ${format.toUpperCase()}…` : idle;
-  return <section className="studio-form-panel result-panel"><h2>Generated voice</h2>
+  return <section className="studio-form-panel result-panel"><h2>Generated voice <small>· {result.speed.toFixed(2)}× speed · {result.pitch > 0 ? `+${result.pitch}` : result.pitch} pitch</small></h2>
     {/* key remounts the player per generation so the new preview autoplays;
         lazy format merges keep the same URL and never interrupt playback. */}
     <audio key={previewUrl} controls autoPlay src={previewUrl} />
