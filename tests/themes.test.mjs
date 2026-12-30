@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const read=(p)=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+const theme=read("web/lib/theme.ts"), picker=read("web/components/ThemePicker.tsx"),
+layout=read("web/app/layout.tsx"), settings=read("web/app/dashboard/settings/page.tsx"),
+globals=read("web/app/globals.css"), home=read("web/app/home-preview.module.css");
+for(const id of ["premium","black","orange","champagne","sapphire"]){
+ assert.match(theme,new RegExp(`id: "${id}"`)); assert.match(globals,new RegExp(`data-theme="${id}"`));
+ assert.match(layout,new RegExp(`"${id}"`));
+}
+assert.match(theme,/pa_theme:/); assert.match(theme,/pa_email|email/);
+assert.match(picker,/role="radiogroup"/); assert.match(picker,/saveTheme/);
+assert.match(settings,/<ThemePicker \/>/); assert.doesNotMatch(settings,/Theme controls coming soon/);
+assert.match(globals,/\.theme-grid/); assert.match(globals,/studio-generate/);
+assert.match(home,/data-theme/); assert.match(home,/\.screen/);
+console.log("themes ok: 5 themes, picker, persistence, homepage+app CSS");
