@@ -1157,17 +1157,20 @@ class VoiceSpeedTests(unittest.TestCase):
              mock.patch.object(core, "open_request", side_effect=fake_open):
             self.assertEqual(core._fish_tts_one("Hello"), b"audio")
         # Minimal known-good payload: defaults omitted, no chunking
-        # knobs (s3 manages chunking), 25s cap per attempt.
+        # knobs (s3 manages chunking). Single attempt, up to 90s:
+        # direct s3-pro-free succeeded in 44s on 2026-12-30 while the
+        # old 25s cap always failed a >25s free-tier queue.
         self.assertEqual(set(seen) - {"timeout"},
                          {"text", "reference_id", "format"})
-        self.assertEqual(seen["timeout"], 25.0)
+        self.assertEqual(seen["timeout"], 90.0)
 
-    def test_fish_timeout_retries_plain_then_fails_fast_on_duplicate(self):
-        import urllib.error as _ue
+    def test_fish_timeout_single_attempt_then_fails_fast_on_duplicate(self):
         payloads = []
+        timeouts = []
         def fake_open(req, timeout=None):
             import json as _json
             payloads.append(_json.loads(req.data))
+            timeouts.append(timeout)
             raise TimeoutError("timed out")
         core._fish_failures.clear()
         with mock.patch.dict(os.environ, {"FISH_API_KEY": "test"}), \
@@ -1175,57 +1178,68 @@ class VoiceSpeedTests(unittest.TestCase):
             with self.assertRaises(core.ApiError) as ctx:
                 core._fish_tts_one("Hello", "ref-x",
                                    {"latency": "normal", "language": "en"})
-            self.assertIn("took too long", ctx.exception.detail)
-            self.assertEqual(len(payloads), 2)
+            self.assertIn("no reply within 90 seconds",
+                          ctx.exception.detail)
+            # ONE attempt only: no plain-payload regeneration.
+            self.assertEqual(len(payloads), 1)
+            self.assertEqual(timeouts, [90.0])
             self.assertEqual(payloads[0]["latency"], "normal")
-            # Retry is the plain payload: no optional fields at all.
-            self.assertEqual(set(payloads[1]),
-                             {"text", "reference_id", "format"})
             # Immediate duplicate (stream -> JSON fallback) fails fast
             # without calling Fish again.
             with self.assertRaises(core.ApiError):
                 core._fish_tts_one("Hello", "ref-x",
                                    {"latency": "normal", "language": "en"})
-            self.assertEqual(len(payloads), 2)
+            self.assertEqual(len(payloads), 1)
         core._fish_failures.clear()
 
-    def test_fish_rate_limit_not_retried_and_400_retries_plain(self):
-        import io, urllib.error as _ue
+    def test_fish_timeout_env_capped_at_90(self):
+        with mock.patch.dict(os.environ, {"PA_FISH_TIMEOUT": "300"}):
+            self.assertEqual(core._fish_timeout(), 90.0)
+        with mock.patch.dict(os.environ, {"PA_FISH_TIMEOUT": "junk"}):
+            self.assertEqual(core._fish_timeout(), 90.0)
+
+    def test_fish_concurrent_duplicate_shares_one_call(self):
+        import threading as _th, time as _t
         calls = []
-        def rate_limited(req, timeout=None):
-            calls.append(1)
-            raise _ue.HTTPError(req.full_url, 429, "slow down", {},
-                                io.BytesIO(b"{}"))
-        core._fish_failures.clear()
-        with mock.patch.dict(os.environ, {"FISH_API_KEY": "test"}), \
-             mock.patch.object(core, "open_request",
-                               side_effect=rate_limited):
-            with self.assertRaises(core.ApiError) as ctx:
-                core._fish_tts_one("Hello", "ref-x")
-            self.assertEqual(ctx.exception.status, 429)
-            self.assertEqual(len(calls), 1)
-        # 400 first (bad optional param), plain retry succeeds.
-        seen = []
         class Resp:
             def __enter__(self): return self
             def __exit__(self, *a): return False
             def read(self): return b"audio"
-        def bad_then_ok(req, timeout=None):
-            import json as _json
-            seen.append(_json.loads(req.data))
-            if len(seen) == 1:
-                raise _ue.HTTPError(req.full_url, 400, "bad", {},
-                                    io.BytesIO(b"{}"))
-            return Resp()
+        def slow_open(req, timeout=None):
+            calls.append(1); _t.sleep(0.3); return Resp()
+        core._fish_failures.clear()
+        results = []
         with mock.patch.dict(os.environ, {"FISH_API_KEY": "test"}), \
              mock.patch.object(core, "open_request",
-                               side_effect=bad_then_ok):
-            self.assertEqual(
-                core._fish_tts_one("Hello", "ref-x",
-                                   {"mp3_bitrate": 192}), b"audio")
-        self.assertEqual(seen[0]["mp3_bitrate"], 192)
-        self.assertNotIn("mp3_bitrate", seen[1])
+                               side_effect=slow_open):
+            threads = [_th.Thread(
+                target=lambda: results.append(
+                    core._fish_tts_one("Hello", "ref-x")))
+                for _ in range(3)]
+            for t in threads: t.start()
+            for t in threads: t.join()
+        self.assertEqual(results, [b"audio"] * 3)
+        self.assertEqual(len(calls), 1)  # no duplicate regeneration
         core._fish_failures.clear()
+
+    def test_fish_rate_limit_and_400_not_retried(self):
+        import io, urllib.error as _ue
+        for code, status in ((429, 429), (400, 502)):
+            calls = []
+            def failing(req, timeout=None, code=code):
+                calls.append(1)
+                raise _ue.HTTPError(req.full_url, code, "no", {},
+                                    io.BytesIO(b"{}"))
+            core._fish_failures.clear()
+            with mock.patch.dict(os.environ, {"FISH_API_KEY": "test"}), \
+                 mock.patch.object(core, "open_request",
+                                   side_effect=failing):
+                with self.assertRaises(core.ApiError) as ctx:
+                    core._fish_tts_one("Hello", "ref-x",
+                                       {"mp3_bitrate": 192})
+                self.assertEqual(ctx.exception.status, status)
+                self.assertEqual(len(calls), 1)  # single attempt
+            core._fish_failures.clear()
 
     def test_pitch_direction_calmer_left_higher_right(self):
         self.assertIn("calm", core._fish_pitch_direction("Hi", -1.5))
