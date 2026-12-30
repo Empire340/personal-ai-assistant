@@ -236,3 +236,13 @@
     transition: none;
   }
 }
+
+/* Theme-aware dropdown rows */
+:global(html:not([data-theme="premium"])) .section{border-color:var(--theme-border)}
+:global(html:not([data-theme="premium"])) .button,:global(html:not([data-theme="premium"])) .content,
+:global(html:not([data-theme="premium"])) .linkRow,:global(html:not([data-theme="premium"])) .quote{color:var(--theme-text)}
+:global(html:not([data-theme="premium"])) .subtitle,:global(html:not([data-theme="premium"])) .badge,
+:global(html:not([data-theme="premium"])) .chevron,:global(html:not([data-theme="premium"])) .content p,
+:global(html:not([data-theme="premium"])) .linkText small,:global(html:not([data-theme="premium"])) .note{color:var(--theme-muted)}
+:global(html:not([data-theme="premium"])) .badge{border-color:var(--theme-border)}
+:global(html:not([data-theme="premium"])) .content :global(.settings-note){color:var(--theme-muted)}
