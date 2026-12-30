@@ -1,5 +1,5 @@
 import { API_URL, api } from "@/lib/api";
-import { isEcho as isEchoText, normalizeSpeech, presetFallbackNote, shouldBargeIn, silenceDelayMs } from "@/lib/voiceLogic";
+import { isEcho as isEchoText, normalizeSpeech, shouldBargeIn, silenceDelayMs } from "@/lib/voiceLogic";
 
 export type VoiceOption = { id: string; name: string; gender: "Female" | "Male"; description: string; isDefault?: boolean };
 
@@ -34,15 +34,12 @@ export type VoiceCloneResult = {
   voice?: VoiceSearchResult;
 };
 
-// Named Voice Chat voices. Only one Fish Audio reference ID is configured on
-// the server (FISH_REFERENCE_ID); the default voice uses it. The other preset
-// voices are honest placeholders until a real Fish reference ID is saved for
-// them in Settings, or a searched/cloned voice is selected below.
+// The one voice Musk already added: its Fish Audio voice is configured on
+// the server and is shown only by name — "Elon Musk". The internal id stays
+// "aria" so existing saved selections keep working; the voice ID itself is
+// never rendered anywhere. Searched/cloned voices join this list by name.
 export const VOICE_OPTIONS: VoiceOption[] = [
-  { id: "aria", name: "Aria", gender: "Female", description: "Warm and natural", isDefault: true },
-  { id: "nova", name: "Nova", gender: "Female", description: "Bright and clear" },
-  { id: "marcus", name: "Marcus", gender: "Male", description: "Deep and steady" },
-  { id: "leo", name: "Leo", gender: "Male", description: "Friendly and relaxed" },
+  { id: "aria", name: "Elon Musk", gender: "Male", description: "Your added voice", isDefault: true },
 ];
 
 const SELECTED_KEY = "pa_voice_id";
@@ -166,12 +163,9 @@ export function voiceStatusNote(voiceId: string): string {
     if (custom?.state && custom.state !== "trained") {
       return `${name} is saved, but Fish reports its state as "${custom.state}" — it may not speak until training finishes.`;
     }
-    return `${name} is selected (Fish reference saved in this browser).`;
+    return `${name} is selected.`;
   }
-  const voice = voiceById(voiceId);
-  if (referenceIdFor(voiceId)) return `${voice.name} uses the Fish reference ID saved in Settings.`;
-  if (voice.isDefault) return `${voice.name} is the configured default voice.`;
-  return presetFallbackNote(voice.name);
+  return `${voiceById(voiceId).name} is selected.`;
 }
 
 /** GET /voices/search?q= — Fish public Voice Library via our API.

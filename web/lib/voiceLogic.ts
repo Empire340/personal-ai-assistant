@@ -23,5 +23,5 @@ export function silenceDelayMs(hasFinal: boolean, hasInterim: boolean): number |
 }
 /** Clear fallback wording for a preset voice with no Fish reference yet. */
 export function presetFallbackNote(name: string): string {
-  return `${name} has no Fish reference ID yet, so replies use the configured default voice (Aria) until you search/clone a voice or add ${name}'s reference ID in Settings.`;
+  return `${name} is not added yet, so replies use Elon Musk until you search for or clone a voice.`;
 }
