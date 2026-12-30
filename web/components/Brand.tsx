@@ -1,7 +1,9 @@
 export default function Brand({ compact = false }: { compact?: boolean }) {
   return (
-    <a className={`brand ${compact ? "brand-compact" : ""}`} href="/" aria-label="Musk AI — home">
-      <img className="brand-logo" src="/musk-ai-logo.webp" alt="Musk AI" width={compact ? 180 : 260} height={compact ? 90 : 130} decoding="async" fetchPriority="high" style={{ width: compact ? 180 : 260, height: "auto", maxWidth: "70vw" }} />
+    <a className={`brand brand-lockup ${compact ? "brand-compact" : ""}`} href="/" aria-label="Musk AI — home">
+      {/* Transparent orb + transparent name: one lockup, no rectangle box. */}
+      <img className="brand-orb" src="/musk-ai-orb.webp" alt="" width={547} height={485} decoding="async" fetchPriority="high" />
+      <img className="brand-name-img" src="/musk-ai-name.webp" alt="Musk AI" width={1305} height={255} decoding="async" fetchPriority="high" />
     </a>
   );
 }

@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { savedToken } from "@/lib/api";
+import UploadProgress from "@/components/UploadProgress";
+import type { UploadState } from "@/lib/uploadLogic";
 import {
   CustomVoice, VOICE_OPTIONS, VoiceSearchResult, cloneVoice, customVoiceId,
   loadCustomVoices, removeCustomVoice, saveSelectedVoice,
@@ -29,6 +31,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
   const [consent, setConsent] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [cloning, setCloning] = useState(false);
+  const [cloneUpload, setCloneUpload] = useState<UploadState | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -65,7 +68,9 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
     setError("");
   }
 
+  const queryInput = useRef<HTMLInputElement | null>(null);
   async function runSearch() {
+    if (!query.trim()) { setError("Type a voice name or style first."); queryInput.current?.focus(); return; }
     const token = savedToken();
     if (!token) { setError("Please sign in again to search voices."); return; }
     setSearching(true); setError(""); setNotice("");
@@ -90,9 +95,15 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
     if (!cloneFile) { setError("Choose an audio sample first (10–30 seconds of one clear speaker, wav/mp3/m4a/opus)."); return; }
     if (!consent) { setError("Confirm this is your own voice, or that you have the speaker's permission to clone it."); return; }
     setCloning(true); setError(""); setNotice("");
+    setCloneUpload({ label: "Uploading voice sample", percent: 0, phase: "uploading", fileName: cloneFile.name });
     try {
       const result = await cloneVoice(
-        { name: cloneName, file: cloneFile, consent, transcript }, token);
+        { name: cloneName, file: cloneFile, consent, transcript }, token,
+        progress => setCloneUpload({
+          label: progress.phase === "processing" ? "Uploaded — creating your clone on Fish Audio" : "Uploading voice sample",
+          percent: progress.percent, phase: progress.phase, fileName: cloneFile.name,
+        }));
+      setCloneUpload({ label: "Voice sample uploaded", percent: 100, phase: "done", fileName: cloneFile.name });
       pickCustom({
         referenceId: result.reference_id,
         name: result.name || cloneName.trim(),
@@ -105,6 +116,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
       setCloneFile(null); setConsent(false); setTranscript("");
       if (fileInput.current) fileInput.current.value = "";
     } catch (caught) {
+      setCloneUpload(current => current ? { ...current, phase: "error" } : current);
       setError(caught instanceof Error ? caught.message : "Voice clone failed. Nothing was selected.");
     } finally {
       setCloning(false);
@@ -113,12 +125,14 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
 
   const row: React.CSSProperties = { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 10 };
   const grow: React.CSSProperties = { flex: "1 1 220px", minWidth: 0, width: "100%", boxSizing: "border-box", fontSize: 15, lineHeight: 1.45 };
-  const dropdown: React.CSSProperties = { marginTop: 10, borderTop: "1px solid #e3e3e3", borderBottom: "1px solid #e3e3e3", background: "transparent" };
-  const dropdownButton: React.CSSProperties = { width: "100%", minHeight: 56, display: "flex", alignItems: "center", gap: 12, padding: "12px 4px", border: 0, background: "transparent", color: "#191919", cursor: "pointer", textAlign: "left", fontFamily: "inherit" };
-  const dropdownTitle: React.CSSProperties = { display: "block", fontSize: 15, fontWeight: 700, lineHeight: 1.3, letterSpacing: ".01em" };
-  const dropdownSub: React.CSSProperties = { display: "block", marginTop: 2, fontSize: 13, fontWeight: 400, lineHeight: 1.45, color: "#777" };
-  const chevron = (isOpen: boolean): React.CSSProperties => ({ marginLeft: "auto", flex: "0 0 auto", width: 30, height: 30, display: "grid", placeItems: "center", borderRadius: "50%", background: isOpen ? "#e10600" : "#fff0ef", color: isOpen ? "#fff" : "#e10600", fontSize: 16, lineHeight: 1, transform: isOpen ? "rotate(180deg)" : "none", transition: "transform .18s ease, background .18s ease" });
-  const dropdownBody: React.CSSProperties = { padding: "2px 4px 16px", borderTop: "1px solid #f0f0f0" };
+  // Noticeable dropdowns: bold title, strong red border + glow, tall
+  // tap row. No little arrow — the border/glow carries the affordance,
+  // and aria-expanded still announces open/closed.
+  const dropdown = (isOpen: boolean): React.CSSProperties => ({ marginTop: 12, border: `2px solid ${isOpen ? "#e10600" : "rgba(225,6,0,.55)"}`, borderRadius: 16, background: isOpen ? "linear-gradient(160deg,#fff1f0,#ffffff 65%)" : "linear-gradient(160deg,#fff7f6,#ffffff 70%)", boxShadow: isOpen ? "0 0 0 1px rgba(225,6,0,.35),0 0 26px rgba(255,110,90,.65),0 8px 26px rgba(225,6,0,.22)" : "0 0 0 1px rgba(225,6,0,.22),0 0 18px rgba(255,110,90,.5),0 6px 20px rgba(225,6,0,.16)", overflow: "hidden" });
+  const dropdownButton: React.CSSProperties = { width: "100%", minHeight: 74, display: "flex", alignItems: "center", gap: 12, padding: "16px 18px", border: 0, background: "transparent", color: "#191919", cursor: "pointer", textAlign: "left", fontFamily: "inherit" };
+  const dropdownTitle: React.CSSProperties = { display: "block", fontSize: 19, fontWeight: 800, lineHeight: 1.25, letterSpacing: ".01em" };
+  const dropdownSub: React.CSSProperties = { display: "block", marginTop: 3, fontSize: 14, fontWeight: 600, lineHeight: 1.45, color: "#8f0400" };
+  const dropdownBody: React.CSSProperties = { padding: "4px 18px 18px", borderTop: "2px solid rgba(225,6,0,.18)" };
   const voiceRow = (selected: boolean): React.CSSProperties => ({
     width: "100%", minHeight: 52, display: "flex", alignItems: "center", gap: 12,
     padding: "10px 4px", border: 0, borderBottom: "1px solid #f0f0f0",
@@ -132,12 +146,11 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
       aria-controls={`voice-${panel}-panel-${uid}`} onClick={() => toggle(panel)}>
       <span><span style={dropdownTitle}>{title}</span>
       <span style={dropdownSub}>{sub}</span></span>
-      <span style={chevron(open === panel)} aria-hidden="true">⌄</span>
     </button>
   );
 
   return <div className="voice-picker">
-    <div style={dropdown}>
+    <div style={dropdown(open === "select")}>
       {header("select", "Select voice", `${selectedName} selected`)}
       {open === "select" && <div id={`voice-select-panel-${uid}`} style={dropdownBody}>
         <div role="radiogroup" aria-label="Select voice">
@@ -176,11 +189,11 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
       </div>}
     </div>
 
-    <div style={dropdown}>
+    <div style={dropdown(open === "search")}>
       {header("search", "Search voices", "Find any Fish Audio voice")}
       {open === "search" && <div id={`voice-search-panel-${uid}`} style={dropdownBody}>
       <div style={row}>
-        <input className="studio-input" style={grow} value={query}
+        <input ref={queryInput} className="studio-input" style={grow} value={query}
           onChange={event => setQuery(event.target.value)}
           onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void runSearch(); } }}
           placeholder="Search by name or style — e.g. warm narrator, deep male"
@@ -215,7 +228,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
       </div>}
     </div>
 
-    <div style={dropdown}>
+    <div style={dropdown(open === "clone")}>
       {header("clone", "Clone voice", "Clone from Fish Audio with a 10–30 second sample")}
       {open === "clone" && <div id={`voice-clone-panel-${uid}`} style={dropdownBody}>
       <p className="voice-picker-note">
@@ -229,7 +242,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
           placeholder="Name for the cloned voice" aria-label="Cloned voice name" />
         <input ref={fileInput} className="studio-input" style={grow} type="file"
           accept=".wav,.mp3,.m4a,.opus,audio/*" aria-label="Voice sample audio file"
-          onChange={event => setCloneFile(event.target.files?.[0] || null)} />
+          onChange={event => { setCloneFile(event.target.files?.[0] || null); setCloneUpload(null); }} />
       </div>
       <div style={row}>
         <input className="studio-input" style={grow} value={transcript}
@@ -243,13 +256,16 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
       </label>
       <div style={row}>
         <button type="button" className="studio-action-button" disabled={cloning} onClick={() => void runClone()}>
-          {cloning ? "Cloning…" : "Clone voice"}
+          {cloning ? `Cloning… ${cloneUpload?.percent ?? 0}%` : "Clone voice"}
         </button>
         {cloneFile && <small>{cloneFile.name} · {(cloneFile.size / 1024 / 1024).toFixed(2)} MB</small>}
       </div>
       </div>}
     </div>
 
+    {/* Outside the clone panel so 100% Complete / error stays visible
+        after success switches to Select voice. */}
+    <UploadProgress state={cloneUpload} />
     {error && <p className="studio-error" role="alert">{error}</p>}
     {notice && <p className="studio-notice" role="status">{notice}</p>}
   </div>;
