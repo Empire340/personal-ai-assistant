@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, API_URL, ApiError, freshToken, isAbortError, savedToken } from "@/lib/api";
 import VoicePicker from "@/components/VoicePicker";
+import UploadProgress from "@/components/UploadProgress";
+import { xhrPostJson } from "@/lib/upload";
+import type { UploadState } from "@/lib/uploadLogic";
 import { loadSelectedVoice, referenceIdFor, saveSelectedVoice } from "@/lib/voices";
 
 /** Fish Audio bracket tags, grouped for the Tags dropdown. Tap a tag to
@@ -107,9 +110,12 @@ export default function VoiceStudioPage() {
   const [tagsOpen, setTagsOpen] = useState(false);
   const [preparing, setPreparing] = useState<AudioFormat | null>(null);
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
-  const [webhook, setWebhook] = useState(""); const [fallbackTarget, setFallbackTarget] = useState<ShareTarget | null>(null);
+  const [webhook, setWebhook] = useState(""); const [discordUpload, setDiscordUpload] = useState<UploadState | null>(null); const [fallbackTarget, setFallbackTarget] = useState<ShareTarget | null>(null);
+  // Download button appears only for the app Musk tapped, in that app's format.
+  const [chosenTarget, setChosenTarget] = useState<ShareTarget | null>(null);
   const count = useMemo(() => text.length, [text]);
   const request = useRef<AbortController | null>(null);
+  const messageBox = useRef<HTMLTextAreaElement | null>(null);
   const generation = useRef(0);
   const inflight = useRef(new Map<AudioFormat, Promise<string>>());
   const previewRef = useRef("");
@@ -142,7 +148,7 @@ export default function VoiceStudioPage() {
     const response = await api<VoiceResponse>("/voice", {
       method: "POST",
       body: JSON.stringify({ text: snapshot.text, speed: snapshot.speed, pitch: snapshot.pitch, adjustments: snapshot.adjustments, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}), preview, ...(format ? { format } : {}) }),
-      signal, timeoutMs: 90_000,
+      signal, timeoutMs: 120_000,
     }, token);
     return { formats: extractFormats(response, format || "mp3"), voiceId: response.voice_id || undefined };
   }
@@ -153,13 +159,15 @@ export default function VoiceStudioPage() {
    *  download/share. Returns null-ish via ApiError 404 on old backends. */
   async function streamVoice(snapshot: VoiceSnapshot, signal: AbortSignal, id: number) {
     const token = await freshToken(savedToken()); if (!token) throw new Error("Please sign in again to generate voice.");
-    // Own deadline linked to the caller's Cancel: a hung stream must
-    // fail over to the standard preview, never hang or "Load failed".
+    // Own deadline linked to the caller's Cancel. Fish free can
+    // queue ~44s+ (direct call 2026-12-30) and the server waits up
+    // to 90s on its single attempt, so the stream deadline is 120s:
+    // cutting it earlier only forced a duplicate regeneration.
     const linked = new AbortController();
     const onAbort = () => linked.abort(signal.reason);
     if (signal.aborted) linked.abort(signal.reason);
     else signal.addEventListener("abort", onAbort, { once: true });
-    const timer = window.setTimeout(() => linked.abort(new Error("stream-timeout")), 75_000);
+    const timer = window.setTimeout(() => linked.abort(new Error("stream-timeout")), 120_000);
     let voiceId: string | undefined; const parts: Uint8Array[] = []; let total = 0; let playing = false;
     try {
     const response = await fetch(`${API_URL}/voice/preview-stream`, {
@@ -208,22 +216,29 @@ export default function VoiceStudioPage() {
   }
 
   async function generate() {
+    if (!text.trim()) { setError(""); setNotice("Type your message first."); messageBox.current?.focus(); return; }
     if (!savedToken()) { setError("Please sign in again to generate voice."); return; }
     const snapshot: VoiceSnapshot = { text, referenceId: referenceId.trim(), speed, pitch, adjustments };
     const id = ++generation.current;
     inflight.current.clear();
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
-    setBusy("generate"); setError(""); setNotice(""); setFallbackTarget(null);
+    setBusy("generate"); setError(""); setNotice("Generating voice — Fish free can take up to about 90 seconds. Please wait…"); setFallbackTarget(null); setChosenTarget(null);
     try {
-      // Streaming preview: first chunk plays while the rest generates;
-      // falls back to the JSON preview on older backends.
-      // Any streaming failure (Safari "Load failed" fetch drop, 401,
-      // timeout, gateway, mid-stream cut) falls back automatically to
-      // the standard JSON preview. Only the user's own Cancel stops.
+      // Streaming preview: first chunk plays while the rest generates.
+      // Fall back to the JSON preview ONLY when the stream never got
+      // a server answer (Safari "Load failed" fetch drop) or the
+      // backend is too old for streaming (404/405/501). A server
+      // answer (Fish timeout/rate-limit/error) or our own 120s
+      // deadline must NOT fall back: that would regenerate the same
+      // voice a second time. Only the user's Cancel stops early.
       const streamed = await streamVoice(snapshot, controller.signal, id).catch(caught => {
         if (controller.signal.aborted) throw caught;
-        setNotice("Streaming hit a problem — finishing the standard way…");
+        const serverAnswered = caught instanceof ApiError &&
+          (caught.code === "timeout" ||
+           (caught.status !== undefined && ![404, 405, 501].includes(caught.status)));
+        if (serverAnswered) throw caught;
+        setNotice("Connection dropped — finishing the standard way. Fish can take up to about 90 seconds, please wait…");
         return null;
       });
       if (streamed) {
@@ -311,6 +326,7 @@ export default function VoiceStudioPage() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : `The ${format.toUpperCase()} download failed.`); }
   }
   async function addEmotionTags() {
+    if (!text.trim()) { setNotice("Type your message first."); messageBox.current?.focus(); return; }
     const token = savedToken(); if (!token) { setError("Please sign in again to add emotion tags."); return; }
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
@@ -322,6 +338,7 @@ export default function VoiceStudioPage() {
   function removeTags() { setText(current => current.replace(/\s*\[[^\]]+\]/g, "").replace(/\s+/g, " ").trim()); setNotice("Emotion tags removed."); }
   async function shareTo(target: ShareTarget) {
     if (!result) return;
+    setChosenTarget(target);
     setError(""); setNotice(""); setFallbackTarget(null);
     const spec = shareSpecs[target];
     let file: File;
@@ -356,25 +373,43 @@ export default function VoiceStudioPage() {
       const form = new FormData();
       form.append("payload_json", JSON.stringify({ content: result.text, flags: 8192, attachments: [{ id: 0, filename: "voice-note.ogg", description: "Voice note", duration_secs: durationSecs, waveform }] }));
       form.append("files[0]", blob, "voice-note.ogg");
-      const response = await fetch(webhook.trim(), { method: "POST", body: form, signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) throw new Error(`Discord returned ${response.status}.`);
+      setDiscordUpload({ label: "Uploading voice note to Discord", percent: 0, phase: "uploading", fileName: "voice-note.ogg" });
+      await xhrPostJson(webhook.trim(), form, {
+        timeoutMs: 60_000, failureLabel: "Discord upload failed",
+        onProgress: progress => setDiscordUpload({
+          label: progress.phase === "processing" ? "Uploaded — Discord is posting it" : "Uploading voice note to Discord",
+          percent: progress.percent, phase: progress.phase, fileName: "voice-note.ogg" }),
+      });
+      setDiscordUpload({ label: "Voice note uploaded to Discord", percent: 100, phase: "done", fileName: "voice-note.ogg" });
       setNotice("Discord webhook accepted the voice note in the channel this webhook belongs to. This did not send a DM."); setError("");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not send the Discord voice note."); }
+    } catch (caught) {
+      setDiscordUpload(current => current ? { ...current, phase: "error" } : current);
+      setError(caught instanceof Error ? caught.message : "Could not send the Discord voice note.");
+    }
   }
   return <><div className="page-heading"><div><div className="eyebrow">VOICE STUDIO</div><h1>Make it <em>sound like you.</em></h1><p>Shape a message, add emotion, and generate a voice note.</p></div><a className="studio-back-link" href="/dashboard/studio">← Studio</a></div>
-    <section className="studio-form-panel"><label className="studio-field-label" htmlFor="voice-text">YOUR MESSAGE <span>{count} characters</span></label><textarea id="voice-text" className="studio-textarea" value={text} onChange={event => setText(event.target.value)} rows={5} placeholder="Write what you want to say…" />
+    <section className="studio-form-panel voice-studio">
       <VoicePicker value={voiceId} onChange={id => { setVoiceId(id); saveSelectedVoice(id); setReferenceId(referenceIdFor(id) || ""); }} />
-      <div className="studio-actions"><button className="studio-action-button" onClick={addEmotionTags} disabled={busy !== null}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button type="button" className="studio-action-button tags-toggle" aria-expanded={tagsOpen} aria-controls="voice-tags-dropdown" onClick={() => setTagsOpen(open => !open)}>Tags <small>{tagCount}</small><span className={tagsOpen ? "tags-chevron open" : "tags-chevron"} aria-hidden="true">⌄</span></button><button className="studio-action-button subtle" onClick={removeTags}>Remove tags</button></div>
-      {tagsOpen && <div className="emotion-picker tags-dropdown" id="voice-tags-dropdown"><p className="tags-dropdown-note">Tap a tag to drop it into your message where the voice should do it.</p>{tagGroups.map(group => <div className="tags-group" key={group.label}><span className="studio-field-label">{group.label.toUpperCase()}</span><div>{group.tags.map(tag => <button type="button" key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>)}</div>}
-      <div style={{ marginTop: 10, borderTop: "1px solid #e3e3e3", borderBottom: "1px solid #e3e3e3" }}>
+      <label className="studio-field-label" htmlFor="voice-text" style={{ marginTop: 18 }}>YOUR MESSAGE <span>{count} characters</span></label><textarea ref={messageBox} id="voice-text" className="studio-textarea" style={{ marginBottom: 10, boxSizing: "border-box" }} value={text} onChange={event => setText(event.target.value)} rows={5} placeholder="Write what you want to say…" />
+      {/* Tags + Generate sit directly below the message box. */}
+      <div style={{ display: "flex", gap: 8, alignItems: "stretch", flexWrap: "wrap" }}>
+        <button type="button" className="studio-action-button tags-toggle" style={{ minHeight: 60, padding: "12px 20px", fontSize: 16, fontWeight: 800 }} aria-expanded={tagsOpen} aria-controls="voice-tags-dropdown" onClick={() => setTagsOpen(open => !open)}>Tags <small>{tagCount}</small></button>
+        <button type="button" className="button button-gold studio-generate" style={{ marginTop: 0, flex: "1 1 180px", minHeight: 60 }} onClick={() => void generate()} disabled={busy === "generate"}>{busy === "generate" ? "Generating…" : "Generate voice"}<span>↗</span></button>
+        {busy === "generate" && <button className="studio-action-button subtle" style={{ minHeight: 54 }} onClick={() => request.current?.abort()}>Cancel</button>}
+      </div>
+      {tagsOpen && <div className="emotion-picker tags-dropdown" id="voice-tags-dropdown" style={{ marginTop: 10 }}><p className="tags-dropdown-note">Tap a tag to drop it into your message where the voice should do it.</p>{tagGroups.map(group => <div className="tags-group" key={group.label}><span className="studio-field-label">{group.label.toUpperCase()}</span><div>{group.tags.map(tag => <button type="button" key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>)}</div>}
+      <div className="studio-actions" style={{ margin: "10px 0 0" }}><button type="button" className="studio-action-button" onClick={() => void addEmotionTags()} disabled={busy === "tags"}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button className="studio-action-button subtle" onClick={removeTags} disabled={busy !== null || !/\[[^\]]+\]/.test(text)}>Remove tags</button></div>
+      {error && <><p className="studio-error" role="alert">{error}</p><button type="button" className="studio-action-button" onClick={() => void generate()} disabled={busy !== null}>Try again</button></>}{notice && <p className="studio-notice" role="status">{notice}</p>}
+      {/* Order: generated voice preview, then adjustments, then send. */}
+      {result && <VoicePreview result={result} previewUrl={previewUrl} />}
+      <div style={{ marginTop: 12, border: `2px solid ${adjustmentsOpen ? "#e10600" : "rgba(225,6,0,.55)"}`, borderRadius: 16, background: adjustmentsOpen ? "linear-gradient(160deg,#fff1f0,#ffffff 65%)" : "linear-gradient(160deg,#fff7f6,#ffffff 70%)", boxShadow: adjustmentsOpen ? "0 0 0 1px rgba(225,6,0,.35),0 0 26px rgba(255,110,90,.65),0 8px 26px rgba(225,6,0,.22)" : "0 0 0 1px rgba(225,6,0,.22),0 0 18px rgba(255,110,90,.5),0 6px 20px rgba(225,6,0,.16)", overflow: "hidden" }}>
         <button type="button" aria-expanded={adjustmentsOpen} aria-controls="voice-adjustments-panel"
           onClick={() => setAdjustmentsOpen(open => !open)}
-          style={{ width: "100%", minHeight: 56, display: "flex", alignItems: "center", gap: 12, padding: "12px 4px", border: 0, background: "transparent", color: "#191919", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
-          <span><span style={{ display: "block", fontSize: 15, fontWeight: 700 }}>Voice adjustments</span>
-          <span style={{ display: "block", marginTop: 2, fontSize: 13, color: "#777" }}>Speed, pitch, volume, quality</span></span>
-          <span aria-hidden="true" style={{ marginLeft: "auto", width: 30, height: 30, display: "grid", placeItems: "center", borderRadius: "50%", background: adjustmentsOpen ? "#e10600" : "#fff0ef", color: adjustmentsOpen ? "#fff" : "#e10600", transform: adjustmentsOpen ? "rotate(180deg)" : "none", transition: "transform .18s ease" }}>⌄</span>
+          style={{ width: "100%", minHeight: 74, display: "flex", alignItems: "center", gap: 12, padding: "16px 18px", border: 0, background: "transparent", color: "#191919", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
+          <span><span style={{ display: "block", fontSize: 19, fontWeight: 800, lineHeight: 1.25 }}>Voice adjustments</span>
+          <span style={{ display: "block", marginTop: 3, fontSize: 14, fontWeight: 600, color: "#8f0400" }}>Speed, pitch, volume, quality</span></span>
         </button>
-        {adjustmentsOpen && <div id="voice-adjustments-panel" style={{ padding: "2px 4px 16px", borderTop: "1px solid #f0f0f0" }}>
+        {adjustmentsOpen && <div id="voice-adjustments-panel" style={{ padding: "4px 18px 18px", borderTop: "2px solid rgba(225,6,0,.18)" }}>
       <div className="voice-speed"><label className="studio-field-label" htmlFor="voice-speed">PACING / SPEED <span>{speed.toFixed(2)}×{speed === 1 ? " · normal" : speed < 1 ? " · slower" : " · faster"}</span></label>
         <div className="voice-speed-row"><span>Slower</span><input id="voice-speed" type="range" min={0.5} max={2} step={0.05} value={speed} onChange={event => setSpeed(Number(event.target.value))} aria-valuetext={`${speed.toFixed(2)} times normal speed`} /><span>Faster</span></div>
         <div className="voice-speed-presets">{[0.75, 1, 1.25, 1.5].map(value => <button key={value} type="button" className={speed === value ? "selected" : ""} onClick={() => setSpeed(value)}>{value.toFixed(2)}×</button>)}</div>
@@ -424,27 +459,31 @@ export default function VoiceStudioPage() {
       </div>
         </div>}
       </div>
-      <button className="button button-gold studio-generate" onClick={generate} disabled={busy !== null || !text.trim()}>{busy === "generate" ? "Generating…" : "Generate voice"}<span>↗</span></button>
-      {busy === "generate" && <button className="studio-action-button subtle" onClick={() => request.current?.abort()}>Cancel</button>}
-      {error && <><p className="studio-error" role="alert">{error}</p><button type="button" className="studio-action-button" onClick={() => void generate()} disabled={busy !== null}>Try again</button></>}{notice && <p className="studio-notice" role="status">{notice}</p>}
+      {result && <VoiceSend result={result} preparing={preparing} generating={busy === "generate"} download={download} webhook={webhook} setWebhook={setWebhook} sendDiscord={sendDiscord} discordUpload={discordUpload} shareTo={shareTo} fallbackTarget={fallbackTarget} chosenTarget={chosenTarget} setNotice={setNotice} />}
     </section>
-    {result && <VoiceOutput result={result} previewUrl={previewUrl} preparing={preparing} generating={busy === "generate"} download={download} webhook={webhook} setWebhook={setWebhook} sendDiscord={sendDiscord} shareTo={shareTo} fallbackTarget={fallbackTarget} setNotice={setNotice} />}
     </>;
 }
 
-function VoiceOutput({ result, previewUrl, preparing, generating, download, webhook, setWebhook, sendDiscord, shareTo, fallbackTarget, setNotice }: { result: VoiceResult; previewUrl: string; preparing: AudioFormat | null; generating: boolean; download: (format: AudioFormat, filename: string) => void; webhook: string; setWebhook: (value: string) => void; sendDiscord: () => void; shareTo: (target: ShareTarget) => void; fallbackTarget: ShareTarget | null; setNotice: (value: string) => void }) {
-  const label = (format: AudioFormat, idle: string) => preparing === format ? `Preparing ${format.toUpperCase()}…` : idle;
-  return <section className="studio-form-panel result-panel"><h2>Generated voice <small>· {result.speed.toFixed(2)}× speed · {result.pitch > 0 ? `+${result.pitch}` : result.pitch} pitch</small></h2>
+function VoicePreview({ result, previewUrl }: { result: VoiceResult; previewUrl: string }) {
+  return <div style={{ marginTop: 18 }}><h2>Generated voice <small>· {result.speed.toFixed(2)}× speed · {result.pitch > 0 ? `+${result.pitch}` : result.pitch} pitch</small></h2>
     {/* key remounts the player per generation so the new preview autoplays;
         lazy format merges keep the same URL and never interrupt playback. */}
-    <audio key={previewUrl} controls autoPlay src={previewUrl} />
-    <h3>Share a voice note</h3><p>Listened to the preview and it sounds good? Choose an app — only that app's format is converted, then its system share sheet opens so you can pick a chat. Delivery is completed in that app.</p>
-    <div className="share-app-grid">{(["WhatsApp", "Telegram", "Signal", "Discord"] as const).map(target => <button className="share-app-button" key={target} disabled={generating || preparing !== null} onClick={() => shareTo(target)}>{label(shareSpecs[target].format, target)}</button>)}</div>
+    <audio key={previewUrl} controls autoPlay src={previewUrl} style={{ width: "100%" }} />
+  </div>;
+}
+
+function VoiceSend({ result, preparing, generating, download, webhook, setWebhook, sendDiscord, discordUpload, shareTo, fallbackTarget, chosenTarget, setNotice }: { result: VoiceResult; preparing: AudioFormat | null; generating: boolean; download: (format: AudioFormat, filename: string) => void; webhook: string; setWebhook: (value: string) => void; sendDiscord: () => void; discordUpload: UploadState | null; shareTo: (target: ShareTarget) => void; fallbackTarget: ShareTarget | null; chosenTarget: ShareTarget | null; setNotice: (value: string) => void }) {
+  const label = (format: AudioFormat, idle: string) => preparing === format ? `Preparing ${format.toUpperCase()}…` : idle;
+  const chosen = chosenTarget ? shareSpecs[chosenTarget] : null;
+  return <div style={{ marginTop: 18 }}>
+    <h3>Send voice note</h3><p>Listened to the preview and it sounds good? Tap an app — only that app's format is converted, then its system share sheet opens so you can pick a chat. Delivery is completed in that app.</p>
+    <div className="share-app-grid">{(["WhatsApp", "Telegram", "Signal", "Discord"] as const).map(target => <button className="share-app-button" key={target} aria-pressed={chosenTarget === target} disabled={generating || preparing !== null} onClick={() => shareTo(target)}>{label(shareSpecs[target].format, target)}</button>)}</div>
     {fallbackTarget && <ShareFallback target={fallbackTarget} />}
-    <div className="download-grid"><button disabled={generating || preparing !== null} onClick={() => download("mp3", "voice-note.mp3")}>{label("mp3", "Download MP3")} <small>voice-note.mp3</small></button><button disabled={generating || preparing !== null} onClick={() => download("ogg", "voice-note.ogg")}>{label("ogg", "Download OGG")} <small>voice-note.ogg</small></button><button disabled={generating || preparing !== null} onClick={() => download("m4a", "voice-note.m4a")}>{label("m4a", "Download M4A")} <small>voice-note.m4a</small></button></div>
-    <div className="discord-send"><h3>Discord webhook delivery</h3><p>Posts a voice message in the channel this webhook belongs to. The webhook URL determines the channel; this does not send a DM.</p><input className="studio-input" type="url" value={webhook} onChange={event => setWebhook(event.target.value)} placeholder="Discord webhook URL" aria-label="Discord webhook URL"/><button className="studio-action-button" disabled={generating || preparing !== null} onClick={sendDiscord}>{label("ogg", "Send to webhook channel")}</button></div>
+    {/* Only the tapped app's native-format download appears — never all formats. */}
+    {chosenTarget && chosen && <div className="download-grid" style={{ gridTemplateColumns: "1fr" }}><button disabled={generating || preparing !== null} onClick={() => download(chosen.format, chosen.filename)}>{label(chosen.format, `Download ${chosen.format.toUpperCase()} for ${chosenTarget}`)} <small>{chosen.filename}</small></button></div>}
+    {chosenTarget === "Discord" && <div className="discord-send"><h3>Discord webhook delivery</h3><p>Posts a voice message in the channel this webhook belongs to. The webhook URL determines the channel; this does not send a DM.</p><input className="studio-input" type="url" value={webhook} onChange={event => setWebhook(event.target.value)} placeholder="Discord webhook URL" aria-label="Discord webhook URL"/><button className="studio-action-button" disabled={generating || preparing !== null} onClick={sendDiscord}>{discordUpload?.phase === "uploading" || discordUpload?.phase === "processing" ? `Uploading… ${discordUpload.percent}%` : label("ogg", "Send to webhook channel")}</button><UploadProgress state={discordUpload} /></div>}
     <div className="social-caption"><h3>Social caption</h3><p>Use the generated voice note with Instagram, Facebook, or X. These platforms do not accept an imported voice note directly.</p><button className="studio-action-button" onClick={() => { navigator.clipboard.writeText(result.text).then(() => setNotice("Caption copied."), () => setNotice("Caption could not be copied. Select and copy the message text instead.")); }}>Copy caption</button></div>
-  </section>;
+  </div>;
 }
 function ShareFallback({ target }: { target: ShareTarget }) {
   const spec = shareSpecs[target];
