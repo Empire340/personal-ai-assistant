@@ -149,6 +149,8 @@ class VoiceRequest(BaseModel):
     speed: float | None = None
     # Pitch for this note only, -3 (calmer) .. +3 (higher).
     pitch: float | None = None
+    # Generation pace & tone: -3 calm/gentle/slow .. +3 fast/fluent.
+    pace: float | None = None
     # Voice adjustments (validated in core): volume_db, latency,
     # mp3_bitrate, sample_rate, normalize, language.
     adjustments: dict | None = None
@@ -173,7 +175,7 @@ class ReplyRequest(BaseModel):
 def voice(body: VoiceRequest, user: dict = Depends(current_user)):
     return core.voice(user["id"], body.text, body.reference_id,
                       preview=body.preview, format=body.format,
-                      speed=body.speed, pitch=body.pitch,
+                      speed=body.speed, pitch=body.pitch, pace=body.pace,
                       adjustments=body.adjustments)
 
 
@@ -186,7 +188,7 @@ def voice_preview_stream(body: VoiceRequest,
     full note for later format/share requests."""
     voice_id, chunks = core.voice_preview_stream(
         user["id"], body.text, body.reference_id,
-        speed=body.speed, pitch=body.pitch,
+        speed=body.speed, pitch=body.pitch, pace=body.pace,
         adjustments=body.adjustments)
     return StreamingResponse(
         chunks, media_type="audio/mpeg",
@@ -227,7 +229,7 @@ async def voices_clone(request: Request,
 
 @app.post("/voice/tags")
 def voice_tags(body: VoiceRequest, user: dict = Depends(current_user)):
-    return core.voice_tags(user["id"], body.text)
+    return core.voice_tags(user["id"], body.text, pace=body.pace)
 
 
 @app.post("/image")
