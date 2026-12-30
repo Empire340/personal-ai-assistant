@@ -613,7 +613,7 @@ with voice_tab:
     _audio=st.session_state.get("voice_audio")
     if _audio:
         st.success("Voice ready"); st.audio(_audio,format="audio/mp3")
-        st.download_button("⬇️ Download MP3",_audio,file_name="voice-note.mp3",mime="audio/mpeg")
+        st.download_button("⬇️ Download MP3",_audio,file_name="voice message.mp3",mime="audio/mpeg")
         import subprocess as _sp
         def _conv(args):
             try: return _sp.run(["ffmpeg","-y","-i","pipe:0"]+args+["pipe:1"],input=_audio,capture_output=True,timeout=60).stdout
@@ -622,11 +622,11 @@ with voice_tab:
         _m4a=_conv(["-ac","1","-c:a","aac","-b:a","64k","-f","ipod"])
         st.write("**Send as voice note**")
         if _opus:
-            st.download_button("📱 WhatsApp — send as voice message",_opus,file_name="voice-note.opus",mime="audio/ogg")
-            st.download_button("✈️ Telegram — send as voice message",_opus,file_name="voice-note.ogg",mime="audio/ogg")
-            st.download_button("🎮 Discord voice note (.ogg)",_opus,file_name="voice-note.ogg",mime="audio/ogg")
+            st.download_button("📱 WhatsApp — send as voice message",_opus,file_name="voice message.opus",mime="audio/ogg")
+            st.download_button("✈️ Telegram — send as voice message",_opus,file_name="voice message.ogg",mime="audio/ogg")
+            st.download_button("🎮 Discord voice note (.ogg)",_opus,file_name="voice message.ogg",mime="audio/ogg")
         if _m4a:
-            st.download_button("Signal / iMessage / Messenger (.m4a)",_m4a,file_name="voice-note.m4a",mime="audio/mp4")
+            st.download_button("Signal / iMessage / Messenger (.m4a)",_m4a,file_name="voice message.m4a",mime="audio/mp4")
         st.write("**Discord**")
         _webhook=st.text_input("Discord webhook link", type="password", key="discord_webhook", help="Discord channel → Edit Channel → Integrations → Webhooks → Copy Webhook URL. Paste it here once per session; it is not saved in code.")
         if st.button("🎙️ Send to Discord as voice note", type="primary"):
@@ -642,9 +642,9 @@ with voice_tab:
                     for _i in range(_bars):
                         _chunk=_samples[_i*len(_samples)//_bars:(_i+1)*len(_samples)//_bars] or (0,)
                         _wave.append(min(255,int(max(abs(_x) for _x in _chunk)/32768*255)))
-                    _payload={"flags":8192,"attachments":[{"id":0,"filename":"voice-note.ogg","duration_secs":round(_duration,2),"waveform":_b64.b64encode(bytes(_wave)).decode()}]}
+                    _payload={"flags":8192,"attachments":[{"id":0,"filename":"voice message.ogg","duration_secs":round(_duration,2),"waveform":_b64.b64encode(bytes(_wave)).decode()}]}
                     _boundary="----"+_uuid.uuid4().hex
-                    _body=(f"--{_boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n"+_json.dumps(_payload)+f"\r\n--{_boundary}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"voice-note.ogg\"\r\nContent-Type: audio/ogg\r\n\r\n").encode()+_opus+f"\r\n--{_boundary}--\r\n".encode()
+                    _body=(f"--{_boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n"+_json.dumps(_payload)+f"\r\n--{_boundary}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"voice message.ogg\"\r\nContent-Type: audio/ogg\r\n\r\n").encode()+_opus+f"\r\n--{_boundary}--\r\n".encode()
                     _request=_req.Request(_webhook.strip(),data=_body,headers={"Content-Type":f"multipart/form-data; boundary={_boundary}"},method="POST")
                     with _req.urlopen(_request,timeout=30) as _resp:
                         if _resp.status in (200,204): st.success("Sent to Discord as a voice note — no filename showing.")
