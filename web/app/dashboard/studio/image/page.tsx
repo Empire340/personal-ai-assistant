@@ -6,6 +6,9 @@
  * 503, shown here as-is. Owner rules are empty/permissive by default. */
 import { useState } from "react";
 import { api, savedToken } from "@/lib/api";
+import UploadProgress from "@/components/UploadProgress";
+import { apiUpload } from "@/lib/upload";
+import { uploadPercent, type UploadState } from "@/lib/uploadLogic";
 
 const sizes = [
   { id: "square", label: "Square" },
@@ -30,10 +33,11 @@ export default function ImageStudioPage() {
   const [result, setResult] = useState<ImageResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [upload, setUpload] = useState<UploadState | null>(null);
 
   function choosePhoto(file: File | undefined) {
     setError("");
-    if (!file) { setPhoto(null); return; }
+    if (!file) { setPhoto(null); setUpload(null); return; }
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       setError("Choose a JPG, PNG, or WebP photo."); return;
     }
@@ -41,8 +45,20 @@ export default function ImageStudioPage() {
       setError("That photo is too large (8 MB max)."); return;
     }
     const reader = new FileReader();
-    reader.onload = () => setPhoto({ name: file.name, dataUrl: String(reader.result) });
-    reader.onerror = () => setError("That photo could not be read.");
+    setUpload({ label: "Loading photo", percent: 0, phase: "uploading", fileName: file.name });
+    reader.onprogress = event => {
+      if (event.lengthComputable) setUpload({
+        label: "Loading photo", percent: uploadPercent(event.loaded, event.total),
+        phase: "uploading", fileName: file.name });
+    };
+    reader.onload = () => {
+      setPhoto({ name: file.name, dataUrl: String(reader.result) });
+      setUpload({ label: "Photo loaded", percent: 100, phase: "done", fileName: file.name });
+    };
+    reader.onerror = () => {
+      setUpload(current => current ? { ...current, phase: "error" } : current);
+      setError("That photo could not be read.");
+    };
     reader.readAsDataURL(file);
   }
 
@@ -59,20 +75,29 @@ export default function ImageStudioPage() {
     }
     setBusy(true); setError("");
     try {
-      const data = mode === "background"
-        ? await api<ImageResult>("/image/background", {
-            method: "POST",
-            body: JSON.stringify({
-              prompt: prompt.trim(),
-              image_base64: photo!.dataUrl.split(",", 2)[1] || "",
-            }),
-          }, token)
-        : await api<ImageResult>("/image", {
-            method: "POST",
-            body: JSON.stringify({ prompt: prompt.trim(), size }),
-          }, token);
+      let data: ImageResult;
+      if (mode === "background") {
+        setUpload({ label: "Uploading photo", percent: 0, phase: "uploading", fileName: photo!.name });
+        data = await apiUpload<ImageResult>("/image/background", JSON.stringify({
+          prompt: prompt.trim(),
+          image_base64: photo!.dataUrl.split(",", 2)[1] || "",
+        }), token, {
+          timeoutMs: 180_000,
+          failureLabel: "Background change failed",
+          onProgress: progress => setUpload({
+            label: progress.phase === "processing" ? "Uploaded — changing the background" : "Uploading photo",
+            percent: progress.percent, phase: progress.phase, fileName: photo!.name }),
+        });
+        setUpload({ label: "Photo uploaded", percent: 100, phase: "done", fileName: photo!.name });
+      } else {
+        data = await api<ImageResult>("/image", {
+          method: "POST",
+          body: JSON.stringify({ prompt: prompt.trim(), size }),
+        }, token);
+      }
       setResult(data);
     } catch (e) {
+      if (mode === "background") setUpload(current => current ? { ...current, phase: "error" } : current);
       setError(e instanceof Error ? e.message : "Image generation failed. Try again.");
     } finally { setBusy(false); }
   }
@@ -117,6 +142,7 @@ export default function ImageStudioPage() {
             style={{ width: "100%", height: "auto" }} />
         </>}
       </>}
+      {mode === "background" && <UploadProgress state={upload} />}
       <label className="studio-field-label" htmlFor="image-prompt">
         {mode === "background" ? "NEW BACKGROUND" : "DESCRIBE YOUR IMAGE"}
       </label>
@@ -135,7 +161,7 @@ export default function ImageStudioPage() {
       <button type="button" className="studio-action-button studio-generate"
         onClick={generate} disabled={busy || !prompt.trim() || (mode === "background" && !photo)}>
         {busy
-          ? (mode === "background" ? "Changing background…" : "Creating your image…")
+          ? (mode === "background" ? `Changing background… ${upload?.percent ?? 0}%` : "Creating your image…")
           : (mode === "background" ? "Change background" : "Create image")}
       </button>
       {error && <p className="studio-error" role="alert">{error}</p>}
