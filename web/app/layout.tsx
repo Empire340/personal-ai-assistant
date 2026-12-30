@@ -69,7 +69,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  colorScheme: "light",
+  colorScheme: "light dark",
   themeColor: "#e10600",
 };
 
@@ -81,10 +81,12 @@ const skipLinkCss = `
 #main-content:focus{outline:none}
 `;
 
+const themeBoot = `(function(){try{var e=(localStorage.getItem("pa_email")||"guest").trim().toLowerCase();var t=localStorage.getItem("pa_theme:"+e);if(["premium","black","orange","champagne","sapphire"].indexOf(t)<0)t="premium";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=(t==="black"||t==="sapphire")?"dark":"light";}catch(_){document.documentElement.dataset.theme="premium";}})();`;
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme="premium" suppressHydrationWarning>
       <body>
+        <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
         <style>{skipLinkCss}</style>
         <a className="skip-link" href="#main-content">
           Skip to main content

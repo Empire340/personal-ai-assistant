@@ -353,3 +353,26 @@
 .reveal .steps li:nth-child(3){animation-delay:9.1s}
 .reveal .scene:nth-child(4),.reveal .dots span:nth-child(4),
 .reveal .steps li:nth-child(4){animation-delay:12.6s}
+
+/* Theme-aware homepage tutorial: phone screen follows chosen theme */
+:global(html:not([data-theme="premium"])) .intro{background:radial-gradient(560px 380px at 22% 18%,var(--theme-soft),transparent 65%),linear-gradient(165deg,var(--theme-bg),var(--theme-bg2) 55%,var(--theme-bg3))}
+:global(html:not([data-theme="premium"])) .introWord{color:var(--theme-text)}
+:global(html:not([data-theme="premium"])) .introAi span{background:linear-gradient(120deg,var(--theme-accent2),var(--theme-accent));-webkit-background-clip:text;background-clip:text}
+:global(html:not([data-theme="premium"])) .live,:global(html:not([data-theme="premium"])) .scene,
+:global(html:not([data-theme="premium"])) .composer,:global(html:not([data-theme="premium"])) .voiceChoice,
+:global(html:not([data-theme="premium"])) .playRow,:global(html:not([data-theme="premium"])) .sendRow span{
+ background:var(--theme-surface);border-color:var(--theme-border);color:var(--theme-text)}
+:global(html:not([data-theme="premium"])) .screen{background:linear-gradient(175deg,var(--theme-surface),var(--theme-surface2))}
+:global(html:not([data-theme="premium"])) .status,:global(html:not([data-theme="premium"])) .answer,
+:global(html:not([data-theme="premium"])) .steps b{color:var(--theme-text)!important}
+:global(html:not([data-theme="premium"])) .appTitle,:global(html:not([data-theme="premium"])) .label,
+:global(html:not([data-theme="premium"])) .voiceChoice b,:global(html:not([data-theme="premium"])) .answer b,
+:global(html:not([data-theme="premium"])) .textLink,:global(html:not([data-theme="premium"])) .sceneFoot{color:var(--theme-accent)}
+:global(html:not([data-theme="premium"])) .bubble,:global(html:not([data-theme="premium"])) .tags span{
+ background:var(--theme-soft);border-color:var(--theme-border);color:var(--theme-text)}
+:global(html:not([data-theme="premium"])) .question{background:var(--theme-accent);color:var(--theme-on-accent)!important}
+:global(html:not([data-theme="premium"])) .genButton,:global(html:not([data-theme="premium"])) .play,
+:global(html:not([data-theme="premium"])) .composer .send{background:linear-gradient(135deg,var(--theme-accent2),var(--theme-accent));color:var(--theme-on-accent)}
+:global(html:not([data-theme="premium"])) .steps li{background:var(--theme-surface);border-color:var(--theme-border)}
+:global(html:not([data-theme="premium"])) .steps span,:global(html:not([data-theme="premium"])) .chatTop,
+:global(html:not([data-theme="premium"])) .composer{color:var(--theme-muted)}

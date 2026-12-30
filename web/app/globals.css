@@ -2046,3 +2046,85 @@ body{background:#fff!important;color:#191919!important}
 .share-router-chat{border:1px solid #e7ded9;background:linear-gradient(135deg,#ffffff,#f7f2ef);color:#2a1a16;box-shadow:0 4px 14px rgba(90,30,20,.08)}
 .share-router-dismiss{display:block;margin:4px auto 0;padding:8px 14px;border:0;background:none;color:#8a6f66;font:700 13px var(--font-sans,Arial,sans-serif);cursor:pointer}
 @media(prefers-reduced-motion:reduce){.share-router-choice{transition:none}}
+
+/* Five Musk AI themes (2026-12-30): Premium Blended, Black, Orange,
+   Champagne Gold, Midnight Sapphire. Soft blended surfaces, no rings;
+   only Generate/primary keeps a little glow. */
+:root,html[data-theme="premium"]{--theme-bg:#fff8f3;--theme-bg2:#fdf1ec;--theme-bg3:#f6eefc;--theme-surface:#fffdfb;--theme-surface2:#fbf3f0;--theme-text:#2a1a16;--theme-muted:#6f5a54;--theme-border:#f0ddd6;--theme-accent:#e10600;--theme-accent2:#ff7a66;--theme-on-accent:#fff;--theme-soft:#fff1ea;--theme-shadow:rgba(90,30,20,.14)}
+html[data-theme="black"]{--theme-bg:#050505;--theme-bg2:#0d0b0a;--theme-bg3:#17100e;--theme-surface:#141110;--theme-surface2:#1d1714;--theme-text:#f7f1e8;--theme-muted:#c9bbb0;--theme-border:#3a2d28;--theme-accent:#ff3b30;--theme-accent2:#ff7a66;--theme-on-accent:#fff;--theme-soft:#2a1512;--theme-shadow:rgba(0,0,0,.5)}
+html[data-theme="orange"]{--theme-bg:#fff7ec;--theme-bg2:#ffeeda;--theme-bg3:#ffe0bd;--theme-surface:#fffdf8;--theme-surface2:#fff3e2;--theme-text:#331a08;--theme-muted:#7a5636;--theme-border:#f2cf9f;--theme-accent:#e85d04;--theme-accent2:#ff9e45;--theme-on-accent:#fff;--theme-soft:#ffe8cf;--theme-shadow:rgba(160,80,10,.16)}
+html[data-theme="champagne"]{--theme-bg:#fffaf0;--theme-bg2:#fbf0d8;--theme-bg3:#f3e3c2;--theme-surface:#fffdf7;--theme-surface2:#fbf3df;--theme-text:#2e2412;--theme-muted:#71613f;--theme-border:#e4cf9e;--theme-accent:#9a741f;--theme-accent2:#c9a45c;--theme-on-accent:#fff;--theme-soft:#f7ead0;--theme-shadow:rgba(120,90,20,.16)}
+html[data-theme="sapphire"]{--theme-bg:#050d1d;--theme-bg2:#071426;--theme-bg3:#0d2142;--theme-surface:#0d1d36;--theme-surface2:#122845;--theme-text:#eef6ff;--theme-muted:#b8cbe4;--theme-border:#294a73;--theme-accent:#38bdf8;--theme-accent2:#818cf8;--theme-on-accent:#04101f;--theme-soft:#15325a;--theme-shadow:rgba(0,0,0,.45)}
+.theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:4px 0 14px}
+.theme-card{display:grid;gap:5px;text-align:left;padding:14px;border:1px solid var(--theme-border);border-radius:18px;background:linear-gradient(160deg,var(--theme-surface),var(--theme-surface2));color:var(--theme-text);cursor:pointer;box-shadow:0 8px 24px var(--theme-shadow)}
+.theme-card:hover{transform:translateY(-1px)}
+.theme-card.selected{border-color:var(--theme-accent);background:linear-gradient(160deg,var(--theme-soft),var(--theme-surface))}
+.theme-swatch{display:block;height:52px;border-radius:12px;border:1px solid rgba(0,0,0,.08)}
+.theme-card b{font-size:16px}.theme-card small{color:var(--theme-muted);line-height:1.4}
+.theme-state{font-size:12px;font-weight:800;color:var(--theme-accent)}
+html:not([data-theme="premium"]) body,html:not([data-theme="premium"]) .landing,
+html:not([data-theme="premium"]) .dashboard-app,html:not([data-theme="premium"]) .auth-page,
+html:not([data-theme="premium"]) .plain-chat,html:not([data-theme="premium"]) .chat-page,
+html:not([data-theme="premium"]) .muse-chat{background:radial-gradient(720px 460px at 15% 0%,var(--theme-soft),transparent 65%),linear-gradient(165deg,var(--theme-bg),var(--theme-bg2) 55%,var(--theme-bg3));color:var(--theme-text)}
+html:not([data-theme="premium"]) h1,html:not([data-theme="premium"]) h2,html:not([data-theme="premium"]) h3,
+html:not([data-theme="premium"]) p,html:not([data-theme="premium"]) li,html:not([data-theme="premium"]) label{color:var(--theme-text)}
+html:not([data-theme="premium"]) .eyebrow,html:not([data-theme="premium"]) .settings-note,
+html:not([data-theme="premium"]) .home-sub,html:not([data-theme="premium"]) .hero-sub{color:var(--theme-muted)}
+html:not([data-theme="premium"]) h1 em,html:not([data-theme="premium"]) h2 em,
+html:not([data-theme="premium"]) .eyebrow{color:var(--theme-accent)}
+html:not([data-theme="premium"]) .sidebar,html:not([data-theme="premium"]) .muse-sidebar,
+html:not([data-theme="premium"]) .dash-top,html:not([data-theme="premium"]) .mobile-nav,
+html:not([data-theme="premium"]) .home-nav-dropdown,html:not([data-theme="premium"]) .settings-bar-list,
+html:not([data-theme="premium"]) .history-dropdown-list,html:not([data-theme="premium"]) .muse-plus-menu{
+ background:linear-gradient(170deg,var(--theme-surface),var(--theme-surface2))!important;color:var(--theme-text)!important;border-color:var(--theme-border)!important;box-shadow:0 18px 44px var(--theme-shadow)}
+html:not([data-theme="premium"]) .auth-card,html:not([data-theme="premium"]) .home-auth-card,
+html:not([data-theme="premium"]) .studio-form-panel,html:not([data-theme="premium"]) .feature-card,
+html:not([data-theme="premium"]) .chat-composer,html:not([data-theme="premium"]) .plain-composer,
+html:not([data-theme="premium"]) .muse-composer,html:not([data-theme="premium"]) .result-panel,
+html:not([data-theme="premium"]) .admin-card,html:not([data-theme="premium"]) .share-router,
+html:not([data-theme="premium"]) .reply-overlay-panel,html:not([data-theme="premium"]) .home-section,
+html:not([data-theme="premium"]) .home-preview-section{
+ background:linear-gradient(160deg,var(--theme-surface),var(--theme-surface2))!important;color:var(--theme-text)!important;border:1px solid var(--theme-border)!important;box-shadow:0 16px 40px var(--theme-shadow)}
+html:not([data-theme="premium"]) input,html:not([data-theme="premium"]) textarea,html:not([data-theme="premium"]) select{
+ background:var(--theme-surface)!important;color:var(--theme-text)!important;border-color:var(--theme-border)!important}
+html:not([data-theme="premium"]) input::placeholder,html:not([data-theme="premium"]) textarea::placeholder{color:var(--theme-muted)}
+html:not([data-theme="premium"]) .sidebar nav a,html:not([data-theme="premium"]) .sidebar nav a .nav-label,
+html:not([data-theme="premium"]) .muse-side-nav a,html:not([data-theme="premium"]) .muse-menu-tools a,
+html:not([data-theme="premium"]) .settings-bar>button,html:not([data-theme="premium"]) .settings-bar-list a,
+html:not([data-theme="premium"]) .muse-settings-bar a,html:not([data-theme="premium"]) .mobile-nav a,
+html:not([data-theme="premium"]) .history-dropdown-button,html:not([data-theme="premium"]) .history-dropdown-list button,
+html:not([data-theme="premium"]) .home-nav-button,html:not([data-theme="premium"]) .home-nav-dropdown a,
+html:not([data-theme="premium"]) .profile-row .profile-name{color:var(--theme-text)!important}
+html:not([data-theme="premium"]) .sidebar nav a:hover,html:not([data-theme="premium"]) .muse-side-nav a:hover,
+html:not([data-theme="premium"]) .settings-bar-list a:hover,html:not([data-theme="premium"]) .mobile-nav a:hover{
+ background:var(--theme-soft)!important;color:var(--theme-text)!important}
+html:not([data-theme="premium"]) .sidebar nav a.active,html:not([data-theme="premium"]) .muse-side-nav a.active,
+html:not([data-theme="premium"]) .mobile-nav a.active{background:var(--theme-soft)!important;color:var(--theme-accent)!important}
+html:not([data-theme="premium"]) .plain-message.user,html:not([data-theme="premium"]) .chat-message.user{
+ background:var(--theme-soft)!important;color:var(--theme-text)!important;border-color:var(--theme-border)!important}
+html:not([data-theme="premium"]) .plain-message,html:not([data-theme="premium"]) .chat-message{color:var(--theme-text)}
+html:not([data-theme="premium"]) .studio-generate,html:not([data-theme="premium"]) .auth-submit,
+html:not([data-theme="premium"]) .button-gold,html:not([data-theme="premium"]) .plain-send,
+html:not([data-theme="premium"]) .send-button,html:not([data-theme="premium"]) .reply-overlay-generate{
+ background:linear-gradient(135deg,var(--theme-accent2),var(--theme-accent))!important;color:var(--theme-on-accent)!important;
+ box-shadow:0 6px 20px var(--theme-shadow),0 0 12px var(--theme-soft)!important;border-color:transparent!important}
+html:not([data-theme="premium"]) .share-router-text,html:not([data-theme="premium"]) .share-router-chat{
+ background:var(--theme-surface)!important;color:var(--theme-text)!important;border-color:var(--theme-border)!important}
+html:not([data-theme="premium"]) .share-router-quick{background:var(--theme-soft)!important;color:var(--theme-text)!important;border-color:var(--theme-border)!important}
+html:not([data-theme="premium"]) .home-aurora-a{background:radial-gradient(circle,var(--theme-soft),transparent 68%)}
+html:not([data-theme="premium"]) .home-aurora-b{background:radial-gradient(circle,var(--theme-bg3),transparent 68%)}
+html:not([data-theme="premium"]) .home-aurora-c{background:radial-gradient(circle,var(--theme-surface2),transparent 68%)}
+@media(prefers-reduced-motion:reduce){.theme-card{transition:none}.theme-card:hover{transform:none}}
+html:not([data-theme="premium"]) .home-aurora{opacity:.55}
+html:not([data-theme="premium"]) .home-nav-button{background:linear-gradient(160deg,var(--theme-surface),var(--theme-surface2))!important;color:var(--theme-text)!important;border:1px solid var(--theme-border)!important;box-shadow:0 10px 26px var(--theme-shadow)}
+html[data-theme="black"] .home-name,html[data-theme="sapphire"] .home-name,
+html[data-theme="black"] .brand-name-img,html[data-theme="sapphire"] .brand-name-img{filter:brightness(0) invert(1)}
+html:not([data-theme="premium"]) .landing,html:not([data-theme="premium"]) .home-neat,
+html:not([data-theme="premium"]) .dashboard-app,html:not([data-theme="premium"]) .dash-main,
+html:not([data-theme="premium"]) .dash-content,html:not([data-theme="premium"]) .dashboard-app.chat-route,
+html:not([data-theme="premium"]) .dashboard-app.chat-route .dash-main,
+html:not([data-theme="premium"]) .dashboard-app.chat-route .dash-content,
+html:not([data-theme="premium"]) .plain-chat,html:not([data-theme="premium"]) .auth-page{
+ background:radial-gradient(720px 460px at 15% 0%,var(--theme-soft),transparent 65%),linear-gradient(165deg,var(--theme-bg),var(--theme-bg2) 55%,var(--theme-bg3))!important;color:var(--theme-text)!important}
+html:not([data-theme="premium"]) .dash-top{background:linear-gradient(170deg,var(--theme-surface),var(--theme-surface2))!important;border-color:var(--theme-border)!important;color:var(--theme-text)!important}
+html:not([data-theme="premium"]) .top-greeting,html:not([data-theme="premium"]) .top-user{color:var(--theme-muted)!important}
