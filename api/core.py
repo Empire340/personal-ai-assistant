@@ -539,6 +539,8 @@ def memories(user_id: str) -> dict:
 import base64 as _base64
 import subprocess as _subprocess
 
+from personal_ai.director import ANCHOR_TAG as _ANCHOR_TAG
+from personal_ai.director import anchor_steady as _anchor_steady
 from personal_ai.director import direct as _direct
 from personal_ai.permissions import ApprovalRequired, PermissionDenied
 
@@ -762,6 +764,10 @@ def _fish_tts_one(text: str, reference_id: str | None = None,
     duplicates (stream + fallback, double tap) share this one call;
     safe logging only (elapsed, exception type / HTTP code, bytes).
     """
+    # Steady tuning: any tags are anchored/softened to match the
+    # wording and pacing, same voice throughout (plain text and
+    # tag-stripped voice-chat replies pass through untouched).
+    text = _anchor_steady(text)
     ref = reference_id or os.environ.get("FISH_REFERENCE_ID",
                                          DEFAULT_REFERENCE_ID)
     adj = _validate_voice_adjustments(adjustments)
@@ -816,6 +822,20 @@ def _split_voice_chunks(text: str, limit: int = 160) -> list[str]:
     return [c for c in chunks if c] or [text.strip()]
 
 
+def _anchored_chunks(text: str) -> list[str]:
+    """Sentence chunks that each keep the note's steady tuning.
+
+    Later chunks synthesized in parallel would otherwise lose the
+    leading tone/anchor and could drift to a different tuning, so
+    when the note carries tags every chunk without a leading tag
+    gets the steady anchor."""
+    chunks = _split_voice_chunks(text[:1000])
+    if len(chunks) > 1 and "[" in text:
+        chunks = [c if c.lstrip().startswith("[")
+                  else f"{_ANCHOR_TAG} {c}" for c in chunks]
+    return chunks
+
+
 def _concat_mp3(parts: list[bytes]) -> bytes:
     if len(parts) == 1:
         return parts[0]
@@ -845,7 +865,7 @@ def _fish_tts_raw(text: str, reference_id: str | None = None,
                   adjustments: dict | None = None) -> bytes:
     """Long notes synthesize sentence chunks in parallel (up to 6
     Fish calls at once) instead of one slow whole-text request."""
-    chunks = _split_voice_chunks(text[:1000])
+    chunks = _anchored_chunks(text)
     if len(chunks) == 1:
         return _fish_tts_one(chunks[0], reference_id, adjustments)
     from concurrent.futures import ThreadPoolExecutor
@@ -894,7 +914,7 @@ def _convert_all(audio: bytes) -> tuple[bytes, bytes]:
     with ThreadPoolExecutor(max_workers=2) as pool:
         ogg_future = pool.submit(
             _convert, audio,
-            ["-ac", "1", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg"])
+            ["-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg"])
         m4a_future = pool.submit(_convert_m4a, audio)
         return ogg_future.result(), m4a_future.result()
 
@@ -911,7 +931,7 @@ def _voice_formats(audio: bytes) -> dict:
     """Share-ready encodings of Fish TTS audio (base64).
 
     mp3: raw Fish output. ogg/opus: Ogg Opus voice note (WhatsApp,
-    Telegram, Discord voice-note.ogg; the same bytes serve a .opus file).
+    Telegram, Discord voice message; the same bytes serve a .opus file).
     m4a: AAC for Signal. A format that failed to convert is None and is
     named in missing_formats instead of failing silently.
     """
@@ -1040,6 +1060,10 @@ def _voice_cache_key(user_id: str, text: str,
                      speed: float = 1.0,
                      pitch: float = 0.0,
                      adjustments: dict | None = None) -> str:
+    # Steady tuning: any tags are anchored/softened to match the
+    # wording and pacing, same voice throughout (plain text and
+    # tag-stripped voice-chat replies pass through untouched).
+    text = _anchor_steady(text)
     ref = reference_id or os.environ.get("FISH_REFERENCE_ID",
                                          DEFAULT_REFERENCE_ID)
     adj = _validate_voice_adjustments(adjustments)
@@ -1164,7 +1188,7 @@ def _convert_format(entry: dict, fmt: str) -> bytes:
         if slot == "ogg":
             entry["ogg"] = _convert(
                 entry["audio"],
-                ["-ac", "1", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg"])
+                ["-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg"])
         else:
             entry["m4a"] = _convert_m4a(entry["audio"])
     return entry[slot] or b""
@@ -1356,7 +1380,7 @@ def voice_preview_stream(user_id: str, text: str,
             for i in range(0, len(audio), 32768):
                 yield audio[i:i + 32768]
             return
-        chunks = _split_voice_chunks(text.strip()[:1000])
+        chunks = _anchored_chunks(text.strip())
         if len(chunks) == 1:
             audio = _fish_tts_one(chunks[0], ref, adjustments)
             _voice_cache_put(key, audio, user_id)
