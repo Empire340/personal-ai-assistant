@@ -618,7 +618,7 @@ with voice_tab:
         def _conv(args):
             try: return _sp.run(["ffmpeg","-y","-i","pipe:0"]+args+["pipe:1"],input=_audio,capture_output=True,timeout=60).stdout
             except Exception: return b""
-        _opus=_conv(["-ac","1","-c:a","libopus","-b:a","32k","-f","ogg"])
+        _opus=_conv(["-ac","1","-ar","48000","-ac","1","-ar","48000","-c:a","libopus","-b:a","32k","-f","ogg"])
         _m4a=_conv(["-ac","1","-c:a","aac","-b:a","64k","-f","ipod"])
         st.write("**Send as voice note**")
         if _opus:
