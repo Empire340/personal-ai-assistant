@@ -13,7 +13,7 @@ import { loadSelectedVoice, referenceIdFor, saveSelectedVoice } from "@/lib/voic
 const tagGroups: { label: string; tags: string[] }[] = [
   { label: "Sounds", tags: ["cough", "laughing", "chuckling", "giggling", "sighing", "gasping", "yawning", "humming", "crying", "sobbing", "sniffling", "clearing throat", "sneezing", "hiccup", "gulping", "panting", "groaning", "moaning", "whistling", "clicking tongue", "smacking lips", "deep breath", "exhaling"] },
   { label: "Feelings", tags: ["happy", "smiling", "excited", "joyful", "cheerful", "calm", "relaxed", "sad", "angry", "annoyed", "frustrated", "serious", "surprised", "shocked", "confident", "curious", "nervous", "anxious", "embarrassed", "shy", "playful", "proud", "relieved", "grateful", "loving", "romantic", "jealous", "bored", "tired", "sleepy", "confused", "determined", "hopeful", "disappointed", "scared", "amused", "sarcastic"] },
-  { label: "Delivery", tags: ["soft", "whispering", "gentle", "warm", "tender", "shouting", "yelling", "breathless", "slowly", "quickly", "pausing", "singing", "rapping", "storytelling", "announcer voice", "dramatic", "mysterious", "seductive", "commanding", "pleading", "teasing", "joking", "deadpan", "energetic", "soothing", "intense", "quietly", "loudly", "hesitating", "stuttering", "trailing off"] },
+  { label: "Delivery", tags: ["soft", "whispering", "gentle", "warm", "tender", "shouting", "yelling", "breathless", "slowly", "quickly", "pausing", "singing", "rapping", "storytelling", "announcer voice", "dramatic", "mysterious", "seductive", "commanding", "pleading", "teasing", "joking", "deadpan", "energetic", "soothing", "intense", "quietly", "loudly", "hesitating", "stuttering", "trailing off", "pause", "short pause", "long pause", "long break"] },
 ];
 const tagCount = tagGroups.reduce((total, group) => total + group.tags.length, 0);
 type AudioFormat = "mp3" | "ogg" | "m4a";
@@ -57,17 +57,47 @@ const shareSpecs: Record<ShareTarget, ShareSpec> = {
 };
 const mimeFor: Record<AudioFormat, string> = { mp3: "audio/mpeg", ogg: "audio/ogg", m4a: "audio/mp4" };
 
-/** Instant local emotion tags: one steady natural tone for the whole
- *  note, no mid-text switches. Used if /voice/tags is slow or fails,
- *  so Add Emotion Tags never hangs on the free model queue. */
+/** Instant local emotion tags, mirroring the backend director: one
+ *  very steady realistic tone matched to the wording, same voice and
+ *  tuning throughout. Every tag the user placed stays where it is —
+ *  pause/break/sigh/laugh/chuckle cues soften to the tuning and the
+ *  voice returns to it right after; feelings/delivery tags carry a
+ *  same-steady-voice qualifier. Used if /voice/tags is slow or
+ *  fails, so Add Emotion Tags never hangs on the free model queue. */
+const steadyCues: Record<string, string> = { pause: "pause", pausing: "short pause", "short pause": "short pause", "quick pause": "short pause", "long pause": "long pause", break: "pause", "short break": "short pause", "long break": "long pause", sigh: "soft sigh", sighs: "soft sigh", sighing: "soft sigh", laugh: "soft laugh", laughs: "soft laugh", laughing: "soft laugh", chuckle: "soft chuckle", chuckles: "soft chuckle", chuckling: "soft chuckle", giggling: "soft giggle", gasping: "soft gasp", "deep breath": "deep breath", exhaling: "soft exhale", cough: "soft cough", humming: "soft humming", crying: "soft crying", sobbing: "soft sobbing", sniffling: "soft sniffling", yawning: "soft yawn", groaning: "soft groan", hesitating: "hesitating", "trailing off": "trailing off" };
+function anchorSteadyTags(value: string) {
+  if (!/\[[^\]]+\]/.test(value)) return value;
+  let seenTag = false;
+  const anchored = value.replace(/\[([^\]]+)\](\s*)/g, (whole, raw: string, after: string, offset: number) => {
+    const content = raw.trim(); const key = content.toLowerCase().replace(/\s+/g, " ");
+    const cue = steadyCues[key] || (Object.values(steadyCues).includes(key) ? key : "");
+    const leading = !seenTag && !value.slice(0, offset).replace(/\[[^\]]+\]/g, "").trim();
+    seenTag = true;
+    if (cue) {
+      const rest = value.slice(offset + whole.length);
+      const spokenAfter = rest.replace(/\[[^\]]+\]/g, "").trim();
+      return `[${cue}]${spokenAfter && !rest.trimStart().startsWith("[") ? " [same steady natural voice]" : ""}${after || " "}`;
+    }
+    if (leading || /steady/i.test(content)) return whole;
+    return `[${content}, in the same steady natural voice]${after || " "}`;
+  }).replace(/[ \t]{2,}/g, " ").trim();
+  const first = anchored.match(/^\[([^\]]+)\]/);
+  if (first && !steadyCues[first[1].trim().toLowerCase()]) {
+    return /steady/i.test(first[1]) ? anchored : anchored.replace(first[0], `[${first[1].trim()}, steady and natural, same voice and tuning throughout]`);
+  }
+  return anchored.toLowerCase().startsWith("[steady and natural") ? anchored : `[steady and natural, same voice and tuning throughout] ${anchored}`;
+}
 function localEmotionTags(value: string) {
   const plain = value.replace(/\[[^\]]+\]/g, " ").replace(/<\/?[a-z]+>/g, "").replace(/\s+/g, " ").trim();
   if (!plain) return value;
+  const body = value.replace(/<\/?[a-z]+>/g, "").replace(/\s+/g, " ").trim();
+  const first = body.match(/^\[([^\]]+)\]/);
+  if (first && !steadyCues[first[1].trim().toLowerCase()]) return anchorSteadyTags(body);
   const low = plain.toLowerCase();
   const tag = ["sorry", "sad", "lost", "miss", "hurt"].some(word => low.includes(word)) ? "[quietly emotional]"
     : ["wow", "amazing", "great", "celebrat", "congratulations", "love"].some(word => low.includes(word)) ? "[warm and happy]"
     : plain.includes("!") ? "[warm and upbeat]" : "[warm and natural]";
-  return `${tag} ${plain}`;
+  return anchorSteadyTags(`${tag} ${body}`);
 }
 function audioBlob(value: string, type: string) {
   const raw = value.startsWith("data:") && value.includes(",") ? value.slice(value.indexOf(",") + 1) : value;
@@ -343,6 +373,10 @@ export default function VoiceStudioPage() {
     if (!result) return;
     setChosenTarget(target);
     setError(""); setNotice(""); setFallbackTarget(null);
+    // Discord native voice messages go through the webhook below
+    // (flags 8192 + waveform + duration). A share-sheet/manual attach
+    // would land as a plain audio attachment, so never do that here.
+    if (target === "Discord") { setNotice("Paste your Discord webhook below, then Send — it posts as a native Discord voice message, not an audio attachment."); return; }
     const spec = shareSpecs[target];
     let file: File;
     try {
@@ -355,16 +389,16 @@ export default function VoiceStudioPage() {
     try {
       if (!navigator.canShare || !navigator.share || !navigator.canShare({ files: [file] })) {
         saveBlob(file, spec.filename); setFallbackTarget(target);
-        setNotice(`${spec.filename} downloaded. Follow the ${target} steps below to attach it yourself.`); return;
+        setNotice(`${spec.filename} downloaded in ${target} voice format. See the note below for the native send route.`); return;
       }
-      await navigator.share({ files: [file], title: spec.title });
+      await navigator.share({ files: [file] });
       setNotice(`The ${target} share sheet closed. Check the selected chat to confirm delivery.`);
     } catch (caught) {
       if (caught instanceof DOMException && caught.name === "AbortError") { setNotice(`${target} sharing was cancelled. No message was sent.`); return; }
       // A lazy format fetch can outlast the tap's user-activation window, so
       // some browsers refuse the share sheet: hand over the file instead.
       saveBlob(file, spec.filename); setFallbackTarget(target);
-      setNotice(`${spec.filename} downloaded instead. Follow the ${target} steps below to attach it yourself.`);
+      setNotice(`${spec.filename} downloaded instead, in ${target} voice format. See the note below for the native send route.`);
     }
   }
   async function sendDiscord() {
@@ -374,17 +408,19 @@ export default function VoiceStudioPage() {
       const encoded = await ensureFormat("ogg");
       const blob = audioBlob(encoded, "audio/ogg"); const { waveform, durationSecs } = await makeWaveform(blob);
       const form = new FormData();
-      form.append("payload_json", JSON.stringify({ content: result.text, flags: 8192, attachments: [{ id: 0, filename: shareSpecs.Discord.filename, description: "Voice message", duration_secs: durationSecs, waveform }] }));
+      form.append("payload_json", JSON.stringify({ flags: 8192, attachments: [{ id: 0, filename: shareSpecs.Discord.filename, duration_secs: durationSecs, waveform }] }));
       form.append("files[0]", blob, shareSpecs.Discord.filename);
       setDiscordUpload({ label: "Uploading voice note to Discord", percent: 0, phase: "uploading", fileName: shareSpecs.Discord.filename });
-      await xhrPostJson(webhook.trim(), form, {
+      const waitUrl = webhook.trim() + (webhook.trim().includes("?") ? "&" : "?") + "wait=true";
+      const posted = await xhrPostJson<{ flags?: number }>(waitUrl, form, {
         timeoutMs: 60_000, failureLabel: "Discord upload failed",
         onProgress: progress => setDiscordUpload({
           label: progress.phase === "processing" ? "Uploaded — Discord is posting it" : "Uploading voice note to Discord",
           percent: progress.percent, phase: progress.phase, fileName: shareSpecs.Discord.filename }),
       });
       setDiscordUpload({ label: "Voice note uploaded to Discord", percent: 100, phase: "done", fileName: shareSpecs.Discord.filename });
-      setNotice("Discord webhook accepted the voice note in the channel this webhook belongs to. This did not send a DM."); setError("");
+      if (typeof posted?.flags === "number" && !(posted.flags & 8192)) throw new Error("Discord accepted the upload but did not mark it as a native voice message. Check the channel — it may show as an audio attachment.");
+      setNotice("Sent to Discord as a native voice message in the webhook channel. This did not send a DM."); setError("");
     } catch (caught) {
       setDiscordUpload(current => current ? { ...current, phase: "error" } : current);
       setError(caught instanceof Error ? caught.message : "Could not send the Discord voice note.");
@@ -400,7 +436,7 @@ export default function VoiceStudioPage() {
         <button type="button" className="button button-gold studio-generate" style={{ marginTop: 0, flex: "1 1 180px", minHeight: 60 }} onClick={() => void generate()} disabled={busy === "generate"}>{busy === "generate" ? "Generating…" : "Generate voice"}<span>↗</span></button>
         {busy === "generate" && <button className="studio-action-button subtle" style={{ minHeight: 54 }} onClick={() => request.current?.abort()}>Cancel</button>}
       </div>
-      {tagsOpen && <div className="emotion-picker tags-dropdown" id="voice-tags-dropdown" style={{ marginTop: 10 }}><p className="tags-dropdown-note">Tap a tag to drop it into your message where the voice should do it.</p>{tagGroups.map(group => <div className="tags-group" key={group.label}><span className="studio-field-label">{group.label.toUpperCase()}</span><div>{group.tags.map(tag => <button type="button" key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>)}</div>}
+      {tagsOpen && <div className="emotion-picker tags-dropdown" id="voice-tags-dropdown" style={{ marginTop: 10 }}><p className="tags-dropdown-note">Tap a tag to drop it in where the voice should do it — every tag keeps the same steady, natural voice and tuning.</p>{tagGroups.map(group => <div className="tags-group" key={group.label}><span className="studio-field-label">{group.label.toUpperCase()}</span><div>{group.tags.map(tag => <button type="button" key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>)}</div>}
       <div className="studio-actions" style={{ margin: "10px 0 0" }}><button type="button" className="studio-action-button" onClick={() => void addEmotionTags()} disabled={busy === "tags"}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button className="studio-action-button subtle" onClick={removeTags} disabled={busy !== null || !/\[[^\]]+\]/.test(text)}>Remove tags</button></div>
       {error && <><p className="studio-error" role="alert">{error}</p><button type="button" className="studio-action-button" onClick={() => void generate()} disabled={busy !== null}>Try again</button></>}{notice && <p className="studio-notice" role="status">{notice}</p>}
       {/* Order: generated voice preview, then adjustments, then send. */}
@@ -480,23 +516,32 @@ function VoiceSend({ result, preparing, generating, download, webhook, setWebhoo
   const chosen = chosenTarget ? shareSpecs[chosenTarget] : null;
   return <div style={{ marginTop: 18 }}>
     <h3>Send voice note</h3><p>Listened to the preview and it sounds good? Tap an app — only that app's format is converted, then its system share sheet opens so you can pick a chat. Delivery is completed in that app.</p>
-    <div className="share-app-grid">{(["WhatsApp", "Telegram", "Signal", "Discord"] as const).map(target => <button className="share-app-button" key={target} aria-pressed={chosenTarget === target} disabled={generating || preparing !== null} onClick={() => shareTo(target)}>{label(shareSpecs[target].format, target)}</button>)}</div>
+    <div className="share-app-grid">{(["WhatsApp", "Telegram", "Signal", "Discord"] as const).map(target => <button className={`share-app-button share-app-${target.toLowerCase()}`} key={target} aria-pressed={chosenTarget === target} disabled={generating || preparing !== null} onClick={() => shareTo(target)}><span className="share-app-logo" aria-hidden="true"><ShareAppIcon target={target} /></span><span className="share-app-name">{target}</span><small className="share-app-status">{preparing === shareSpecs[target].format ? `Preparing ${shareSpecs[target].format.toUpperCase()}…` : chosenTarget === target ? "Selected" : shareSpecs[target].filename}</small></button>)}</div>
     {fallbackTarget && <ShareFallback target={fallbackTarget} />}
     {/* Only the tapped app's native-format download appears — never all formats. */}
     {chosenTarget && chosen && <div className="download-grid" style={{ gridTemplateColumns: "1fr" }}><button disabled={generating || preparing !== null} onClick={() => download(chosen.format, chosen.filename)}>{label(chosen.format, `Download ${chosen.format.toUpperCase()} for ${chosenTarget}`)} <small>{chosen.filename}</small></button></div>}
-    {chosenTarget === "Discord" && <div className="discord-send"><h3>Discord webhook delivery</h3><p>Posts a voice message in the channel this webhook belongs to. The webhook URL determines the channel; this does not send a DM.</p><input className="studio-input" type="url" value={webhook} onChange={event => setWebhook(event.target.value)} placeholder="Discord webhook URL" aria-label="Discord webhook URL"/><button className="studio-action-button" disabled={generating || preparing !== null} onClick={sendDiscord}>{discordUpload?.phase === "uploading" || discordUpload?.phase === "processing" ? `Uploading… ${discordUpload.percent}%` : label("ogg", "Send to webhook channel")}</button><UploadProgress state={discordUpload} /></div>}
+    {chosenTarget === "Discord" && <div className="discord-send"><h3>Discord webhook delivery</h3><p>Posts a native Discord voice message (waveform player, no filename showing) in the channel this webhook belongs to. The webhook URL determines the channel; this does not send a DM.</p><input className="studio-input" type="url" value={webhook} onChange={event => setWebhook(event.target.value)} placeholder="Discord webhook URL" aria-label="Discord webhook URL"/><button className="studio-action-button" disabled={generating || preparing !== null} onClick={sendDiscord}>{discordUpload?.phase === "uploading" || discordUpload?.phase === "processing" ? `Uploading… ${discordUpload.percent}%` : label("ogg", "Send native voice message")}</button><UploadProgress state={discordUpload} /></div>}
     <div className="social-caption"><h3>Social caption</h3><p>Use the generated voice note with Instagram, Facebook, or X. These platforms do not accept an imported voice note directly.</p><button className="studio-action-button" onClick={() => { navigator.clipboard.writeText(result.text).then(() => setNotice("Caption copied."), () => setNotice("Caption could not be copied. Select and copy the message text instead.")); }}>Copy caption</button></div>
   </div>;
 }
+/** Platform logos for the send cards (2026-12-30, Musk): each card bears
+ *  its own platform colour + logo, blended premium, no ring/heavy glow. */
+function ShareAppIcon({ target }: { target: ShareTarget }) {
+  if (target === "WhatsApp") return <svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.2Z"/></svg>;
+  if (target === "Telegram") return <svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M21.9 3.4 2.7 10.8c-.9.4-.9 1.7.1 2l4.8 1.5 1.9 5.7c.3.8 1.3 1 1.9.4l2.6-2.5 4.7 3.5c.7.5 1.7.1 1.9-.7l2.6-16.2c.2-1-.8-1.8-1.7-1.5ZM8.6 13.6l9.7-6.1c.2-.1.4.2.2.3l-8.2 7.4-.3 3.2-1.4-4.8Z"/></svg>;
+  if (target === "Signal") return <svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.7 15L2 22l5.2-1.3A10 10 0 1 0 12 2Zm0 2a8 8 0 1 1-4.2 14.7l-.4-.2-2.7.7.7-2.6-.3-.4A8 8 0 0 1 12 4Zm-3.4 5.2a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm3.4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm3.4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg>;
+  return <svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M18.6 5.3A16 16 0 0 0 14.6 4l-.2.4a13 13 0 0 1 3.4 1.7 12.6 12.6 0 0 0-11.6 0A13 13 0 0 1 9.6 4.4L9.4 4a16 16 0 0 0-4 1.3C2.9 9.1 2.2 12.8 2.5 16.5a16 16 0 0 0 4.9 2.5l.4-.6a10 10 0 0 1-1.6-.8l.4-.3a11.5 11.5 0 0 0 10.8 0l.4.3c-.5.3-1 .6-1.6.8l.4.6a16 16 0 0 0 4.9-2.5c.4-4.2-.6-7.9-2.9-11.2ZM8.7 14.6c-1 0-1.7-.9-1.7-1.9s.7-1.9 1.7-1.9 1.8.9 1.7 1.9c0 1-.7 1.9-1.7 1.9Zm6.6 0c-1 0-1.7-.9-1.7-1.9s.7-1.9 1.7-1.9 1.8.9 1.7 1.9c0 1-.7 1.9-1.7 1.9Z"/></svg>;
+}
 function ShareFallback({ target }: { target: ShareTarget }) {
   const spec = shareSpecs[target];
-  return <div className="share-fallback"><h3>Send the downloaded file in {target}</h3><p>Open {target}, open the chat, then attach and send <b>{spec.filename}</b>. The web cannot post directly into that chat as a native voice note; depending on your platform, the file may appear as an audio attachment.</p><div className="share-fallback-links">{spec.url ? <a href={spec.url} target="_blank" rel="noreferrer">Open {target} ↗</a> : <span>Signal has no useful web link for opening a chat.</span>}</div></div>;
+  const nativeFormat = target === "Signal" ? "AAC .m4a, Signal's voice format" : "Ogg Opus, the native voice format";
+  return <div className="share-fallback"><h3>{target} voice message downloaded</h3><p><b>{spec.filename}</b> is {nativeFormat}. This browser could not open the share sheet, so open this page on your phone and tap {target} to send it straight into a chat as a voice message. Attaching the downloaded file by hand can show as an audio attachment in some app versions — the share-sheet route is the native one.</p><div className="share-fallback-links">{spec.url ? <a href={spec.url} target="_blank" rel="noreferrer">Open {target} ↗</a> : <span>Signal has no useful web link for opening a chat.</span>}</div></div>;
 }
 async function makeWaveform(blob: Blob): Promise<{ waveform: string; durationSecs: number }> {
   const context = new AudioContext();
   try {
     const data = await blob.arrayBuffer(); const decoded = await context.decodeAudioData(data);
-    const channel = decoded.getChannelData(0); const samples = 64; const stride = Math.max(1, Math.floor(channel.length / samples));
+    const channel = decoded.getChannelData(0); const samples = Math.min(256, Math.max(1, Math.round(decoded.duration * 10))); const stride = Math.max(1, Math.floor(channel.length / samples));
     const bars = Array.from({ length: samples }, (_, index) => { let peak = 0; for (let sample = index * stride; sample < Math.min(channel.length, (index + 1) * stride); sample++) peak = Math.max(peak, Math.abs(channel[sample])); return Math.max(1, Math.round(peak * 255)); });
     return { waveform: btoa(String.fromCharCode(...bars)), durationSecs: decoded.duration };
   } finally { await context.close(); }
