@@ -1821,3 +1821,135 @@ body{background:#fff!important;color:#191919!important}
 @media(max-width:640px){.home-phone-wrap{width:min(330px,88vw)}.home-real-phone{border-radius:26px}}
 @media(max-width:380px){.home-phone-wrap{width:min(310px,90vw)}}
 @media(prefers-reduced-motion:reduce){.home-real-phone,.home-real-demo .home-scene{animation:none}.home-real-demo .home-scene{opacity:0;visibility:hidden}.home-real-demo .home-scene-1{opacity:1;visibility:visible}}
+
+/* Voice Studio glow states (2026-12-30): every selectable/clickable
+   option glows while available; unavailable = dim, no glow, disabled. */
+.voice-studio button:not(:disabled),
+.voice-studio select:not(:disabled),
+.voice-studio input[type="range"]:not(:disabled),
+.voice-studio input[type="checkbox"]:not(:disabled),
+.voice-studio a[href]{
+  box-shadow:0 0 0 1px rgba(225,6,0,.35),0 0 14px rgba(255,110,90,.45),0 4px 16px rgba(225,6,0,.18);
+  transition:box-shadow .2s ease,opacity .2s ease,filter .2s ease}
+.voice-studio .studio-generate:not(:disabled){
+  box-shadow:0 0 0 1px rgba(225,6,0,.55),0 0 26px rgba(255,110,90,.75),0 8px 28px rgba(225,6,0,.35)}
+.voice-studio button:not(:disabled):hover,
+.voice-studio button:not(:disabled):focus-visible,
+.voice-studio select:not(:disabled):focus-visible,
+.voice-studio a[href]:focus-visible{
+  box-shadow:0 0 0 2px rgba(225,6,0,.65),0 0 24px rgba(255,110,90,.8),0 6px 22px rgba(225,6,0,.3);
+  outline:2px solid #7a0300;outline-offset:2px}
+.voice-studio button:disabled,
+.voice-studio select:disabled,
+.voice-studio input:disabled{
+  opacity:.42;filter:grayscale(.55);box-shadow:none!important;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){
+  .voice-studio button,.voice-studio select,.voice-studio input,.voice-studio a{transition:none}}
+
+/* Voice Studio noticeable controls (2026-12-30): anything that needs
+   clicking stays bright. Generate is always bright/glowing — empty
+   message taps focus the box with a hint instead of dim-disabling.
+   Only truly unavailable secondary actions dim, slightly and readable. */
+.voice-studio .studio-generate,
+.voice-studio .studio-generate:disabled{
+  background:linear-gradient(135deg,#ff2a22,#c40000)!important;color:#fff!important;
+  font-size:17px;font-weight:800;letter-spacing:.01em;opacity:1;filter:none;
+  box-shadow:0 0 0 2px rgba(225,6,0,.6),0 0 30px rgba(255,110,90,.85),0 10px 30px rgba(225,6,0,.4)!important}
+.voice-studio .studio-generate:disabled{cursor:progress}
+.voice-studio .studio-action-button:not(.subtle),
+.voice-studio .share-app-button,
+.voice-studio .download-grid button{
+  font-weight:800;opacity:1;filter:none}
+.voice-studio button:disabled,
+.voice-studio select:disabled,
+.voice-studio input:disabled{
+  opacity:.78;filter:none;cursor:not-allowed;
+  box-shadow:0 0 0 1px rgba(225,6,0,.25),0 0 10px rgba(255,110,90,.35)}
+.voice-studio .studio-action-button.subtle:disabled{opacity:.72}
+
+/* Workspace menu bold + noticeable (2026-12-30): Main chat, Home,
+   Studio/Voice Studio, Feed, Ideas, Goals and every menu option
+   written boldly, readable, glowing when clickable. Plain layout kept. */
+.sidebar .side-label,.muse-menu-label,.muse-side-label{
+  font-size:12px!important;font-weight:800!important;letter-spacing:.14em;
+  color:#8a0300!important}
+.sidebar nav a,.sidebar nav a .nav-label,.muse-menu-soon,
+.history-dropdown-button,.settings-bar>button{
+  font-size:16.5px!important;font-weight:800!important;color:#111!important;
+  letter-spacing:.01em}
+.sidebar nav a,.history-dropdown-button,.settings-bar>button,
+.muse-menu-tools a{
+  box-shadow:0 0 0 1px rgba(225,6,0,.28),0 0 12px rgba(255,110,90,.38)!important;
+  transition:box-shadow .2s ease,background .2s ease}
+.sidebar nav a:hover,.sidebar nav a:focus-visible,
+.history-dropdown-button:hover,.history-dropdown-button:focus-visible,
+.settings-bar>button:hover,.settings-bar>button:focus-visible,
+.muse-menu-tools a:hover,.muse-menu-tools a:focus-visible{
+  box-shadow:0 0 0 2px rgba(225,6,0,.6),0 0 20px rgba(255,110,90,.7)!important;
+  outline:2px solid #7a0300;outline-offset:1px}
+.sidebar nav a.active{
+  background:#ffe9e7!important;color:#8a0300!important;
+  box-shadow:0 0 0 2px rgba(225,6,0,.55),0 0 18px rgba(255,110,90,.65)!important}
+.muse-menu-soon{color:#333!important}
+.muse-menu-soon small{font-size:11px;font-weight:800;color:#8a0300}
+.history-dropdown-list button{font-size:14.5px;font-weight:700;color:#111}
+.settings-bar-list a{font-size:15px!important;font-weight:800!important;color:#111!important;
+  box-shadow:0 0 0 1px rgba(225,6,0,.22),0 0 10px rgba(255,110,90,.32)!important}
+.settings-bar-list a:hover,.settings-bar-list a:focus-visible{
+  box-shadow:0 0 0 2px rgba(225,6,0,.55),0 0 18px rgba(255,110,90,.65)!important;
+  outline:2px solid #7a0300;outline-offset:1px}
+.plain-chat .muse-side-nav a,.plain-chat .muse-soon,
+.muse-side-nav a,.muse-soon{
+  font-size:17px!important;font-weight:800!important;color:#111!important}
+.plain-chat .muse-side-nav a,.muse-side-nav a{
+  box-shadow:0 0 0 1px rgba(225,6,0,.28),0 0 12px rgba(255,110,90,.38)}
+.plain-chat .muse-side-nav a:hover,.plain-chat .muse-side-nav a:focus-visible,
+.plain-chat .muse-side-nav a.active,.muse-side-nav a:hover,
+.muse-side-nav a:focus-visible,.muse-side-nav a.active{
+  background:#ffe9e7!important;color:#8a0300!important;
+  box-shadow:0 0 0 2px rgba(225,6,0,.55),0 0 18px rgba(255,110,90,.65)!important;
+  outline:2px solid #7a0300;outline-offset:1px}
+.muse-soon small{font-size:11px;font-weight:800;color:#8a0300}
+.muse-settings-bar a{font-size:15px!important;font-weight:800!important;color:#111!important;
+  box-shadow:0 0 0 1px rgba(225,6,0,.25),0 0 10px rgba(255,110,90,.35)!important}
+.muse-settings-bar a:hover,.muse-settings-bar a:focus-visible{
+  box-shadow:0 0 0 2px rgba(225,6,0,.55),0 0 18px rgba(255,110,90,.65)!important;
+  outline:2px solid #7a0300;outline-offset:1px}
+.mobile-nav a{color:#111!important;font-weight:800;
+  box-shadow:inset 0 0 0 1px rgba(225,6,0,.25),0 0 10px rgba(255,110,90,.3)!important}
+.mobile-nav a small{font-size:12.5px!important;font-weight:800!important}
+.mobile-nav a.active{color:#8a0300!important;background:#ffe9e7!important;
+  box-shadow:inset 0 0 0 2px rgba(225,6,0,.55),0 0 16px rgba(255,110,90,.6)!important}
+.profile-row .profile-name{font-size:13px;font-weight:800;color:#111}
+@media(prefers-reduced-motion:reduce){
+  .sidebar nav a,.history-dropdown-button,.settings-bar>button,
+  .settings-bar-list a,.muse-side-nav a,.muse-settings-bar a{transition:none}}
+
+/* Nav logo no rectangle box (2026-12-30): transparent orb+name only,
+   one noticeable lockup. Homepage letterhead row, dashboard sidebar,
+   mobile brand and sign-in nav: no border/background/shadow/padding box. */
+.brand-lockup,.home-lockup,.sidebar .brand,.mobile-brand .brand,.auth-nav .brand{
+  display:inline-flex;align-items:center;gap:8px;background:transparent!important;
+  border:0!important;box-shadow:none!important;border-radius:0!important;
+  padding:0!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.brand-lockup img,.home-lockup img{background:transparent!important;border:0!important;
+  box-shadow:none!important;border-radius:0!important;object-fit:contain}
+.brand-lockup .brand-orb{width:68px;height:auto;flex:0 0 auto;
+  filter:drop-shadow(0 8px 18px rgba(255,90,80,.45))}
+.brand-lockup .brand-name-img{width:210px;max-width:56vw;height:auto;flex:0 1 auto}
+.brand-compact .brand-orb{width:54px}
+.brand-compact .brand-name-img{width:158px;max-width:44vw}
+.sidebar .brand-compact .brand-orb{width:50px}
+.sidebar .brand-compact .brand-name-img{width:146px}
+.home-letterhead-row{background:transparent!important;border:0!important;
+  box-shadow:none!important;border-radius:0!important;padding:4px 2px!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+@media(max-width:640px){
+  .brand-lockup .brand-orb{width:48px}
+  .brand-lockup .brand-name-img{width:min(164px,46vw)}
+  .mobile-brand .brand-compact .brand-orb{width:46px}
+  .mobile-brand .brand-compact .brand-name-img{width:min(150px,42vw)}
+  .home-letterhead-row{padding:2px 0!important}}
+@media(max-width:380px){
+  .mobile-brand .brand-compact .brand-orb{width:42px}
+  .mobile-brand .brand-compact .brand-name-img{width:min(132px,40vw)}}
