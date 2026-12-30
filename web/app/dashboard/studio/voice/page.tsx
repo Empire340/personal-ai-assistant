@@ -36,7 +36,30 @@ type VoiceResponse = {
  *  offered). Defaults = the previous good sound. */
 type VoiceAdjustments = { volume_db: number; latency: "balanced" | "normal"; mp3_bitrate: 64 | 128 | 192; sample_rate: 32000 | 44100; normalize: boolean; language: string };
 const defaultAdjustments: VoiceAdjustments = { volume_db: 0, latency: "balanced", mp3_bitrate: 64, sample_rate: 44100, normalize: true, language: "" };
-type VoiceSnapshot = { text: string; referenceId: string; speed: number; pitch: number; adjustments: VoiceAdjustments };
+/** Premium blended lists in every theme: noticeable theme-aware panels,
+ *  bold Open/Close pills — no little arrows, no plain lists, no rings. */
+const listPanel = (open: boolean): React.CSSProperties => ({ marginTop: 12, border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 24, background: open ? "linear-gradient(145deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))" : "linear-gradient(145deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))", boxShadow: "0 14px 36px var(--theme-shadow,rgba(90,30,20,.14))", overflow: "hidden", color: "var(--theme-text,#2a1a16)" });
+const listHeader: React.CSSProperties = { width: "100%", minHeight: 82, display: "flex", alignItems: "center", gap: 12, padding: "16px 18px", border: 0, background: "transparent", color: "var(--theme-text,#2a1a16)", cursor: "pointer", textAlign: "left", fontFamily: "inherit" };
+const listTitle: React.CSSProperties = { display: "block", fontFamily: 'Georgia,"Times New Roman",serif', fontSize: 21, fontWeight: 800, lineHeight: 1.2 };
+const listSub: React.CSSProperties = { display: "block", marginTop: 3, fontSize: 13.5, fontWeight: 700, lineHeight: 1.45, color: "var(--theme-accent,#e10600)" };
+const togglePill: React.CSSProperties = { marginLeft: "auto", flex: "0 0 auto", borderRadius: 999, padding: "9px 15px", background: "linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))", color: "var(--theme-on-accent,#fff)", fontSize: 13, fontWeight: 800, boxShadow: "0 7px 18px var(--theme-shadow,rgba(90,30,20,.14))" };
+const selectedPill: React.CSSProperties = { marginLeft: "auto", flex: "0 0 auto", borderRadius: 999, padding: "7px 12px", background: "linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))", color: "var(--theme-on-accent,#fff)", fontSize: 12, fontWeight: 800 };
+const optionRow = (selected: boolean): React.CSSProperties => ({ width: "100%", minHeight: 56, display: "flex", alignItems: "center", gap: 12, padding: "11px 14px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: selected ? "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-bg3,#f6eefc))" : "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", boxShadow: "0 8px 22px var(--theme-shadow,rgba(90,30,20,.10))", color: "var(--theme-text,#2a1a16)", cursor: "pointer", textAlign: "left", fontFamily: "inherit", fontSize: 15, fontWeight: selected ? 800 : 650, lineHeight: 1.4 });
+const presetPill = (selected: boolean): React.CSSProperties => ({ minHeight: 44, padding: "9px 16px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 999, background: selected ? "linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))" : "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", color: selected ? "var(--theme-on-accent,#fff)" : "var(--theme-text,#2a1a16)", fontWeight: 800, fontSize: 14, cursor: "pointer", boxShadow: "0 6px 16px var(--theme-shadow,rgba(90,30,20,.10))" });
+const backPill: React.CSSProperties = { display: "inline-flex", alignItems: "center", minHeight: 48, padding: "10px 18px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 999, background: "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-soft,#fff1ea))", color: "var(--theme-accent,#e10600)", fontWeight: 800, fontSize: 15, textDecoration: "none", boxShadow: "0 8px 20px var(--theme-shadow,rgba(90,30,20,.12))" };
+function OptionList<T extends string | number>({ label, value, options, onPick, columns = 1 }: { label: string; value: T; options: { value: T; label: string }[]; onPick: (value: T) => void; columns?: number }) {
+  return <div>
+    <span className="studio-field-label" style={{ display: "block", color: "var(--theme-muted,#6f5a54)" }}>{label}</span>
+    <div role="radiogroup" aria-label={label} style={{ display: "grid", gridTemplateColumns: columns > 1 ? `repeat(${columns},minmax(0,1fr))` : undefined, gap: 10, marginTop: 8 }}>
+      {options.map(option => <button key={String(option.value)} type="button" role="radio" aria-checked={value === option.value}
+        style={optionRow(value === option.value)} onClick={() => onPick(option.value)}>
+        <span style={{ minWidth: 0 }}>{option.label}</span>
+        {value === option.value && <span style={selectedPill}>Selected</span>}
+      </button>)}
+    </div>
+  </div>;
+}
+type VoiceSnapshot = { text: string; referenceId: string; pace: number; adjustments: VoiceAdjustments };
 type VoiceResult = VoiceSnapshot & { voiceId?: string; formats: Partial<Record<AudioFormat, string>> };
 /** Safari reports a dropped fetch as "Load failed" — never show that raw. */
 function friendlyVoiceError(caught: unknown): string {
@@ -87,17 +110,122 @@ function anchorSteadyTags(value: string) {
   }
   return anchored.toLowerCase().startsWith("[steady and natural") ? anchored : `[steady and natural, same voice and tuning throughout] ${anchored}`;
 }
-function localEmotionTags(value: string) {
+
+/** Natural commas/stops + distributed cues, mirroring backend director:
+ *  punctuation only where a speaker breathes/stops, tags at exact clause
+ *  boundaries throughout (never clustered), wording untouched. */
+function clauseWords(value: string) { return (value.match(/[A-Za-z0-9'’]+/g) || []).length; }
+function enhancePunctuation(value: string) {
+  if (!value.trim()) return value;
+  let sentenceStart = true;
+  const parts = value.split(/(\[[^\]]+\])/).map(part => {
+    if (part.startsWith("[") || !part.trim()) return part;
+    let text = part;
+    if (sentenceStart) {
+      text = text.replace(/^(\s*(?:well|actually|honestly|listen|look|so|now|please))(?=\s+(?:I\b|[A-Z]))/i, "$1,");
+      text = text.replace(/^(\s*(?:if|when|because|although|while)\b[^,.!?;]{8,}?)\s+(?=(?:I|you|he|she|we|they|it)\b)/i, "$1, ");
+    }
+    text = text.replace(/(?<=[A-Za-z0-9])\s+(however|therefore|instead|meanwhile)\s+(?=[A-Za-z])/gi, ", $1, ");
+    const conj = (_m: string, before: string, word: string, after: string) =>
+      clauseWords(before) >= 4 && clauseWords(after) >= 3 ? `${before}, ${word} ${after}` : _m;
+    text = text.replace(/([A-Za-z0-9'’ ]+?)\s+(but|so|yet|because|although|though)\s+([A-Za-z0-9'’ ]+?)(?=$|[.!?;])/gi, conj);
+    text = text.replace(/([A-Za-z0-9'’ ]+?)\s+(and|or)\s+((?:I|you|he|she|we|they|it)\b[A-Za-z0-9'’ ]+?)(?=$|[.!?;])/gi, conj);
+    sentenceStart = /[.!?]\s*$/.test(text);
+    return text;
+  });
+  let result = parts.join("");
+  const spoken = value.replace(/\[[^\]]+\]/g, " ");
+  if (clauseWords(spoken) >= 34 && !/\[(?:short |long )?(?:pause|break)\]/i.test(result)) {
+    result = result.replace(/,\s+(but|because|so)\s+/i, ", [short pause] $1 ");
+  }
+  if (!/[.!?…]["')\]]*\s*(?:\[[^\]]+\]\s*)*$/.test(result)) {
+    const plain = result.replace(/\[[^\]]+\]/g, " ").trim();
+    const mark = /^(?:who|what|when|where|why|how|do|does|did|can|could|would|will|are|is|was|were|have|has|should)\b/i.test(plain) ? "?" : ".";
+    result = result.replace(/([A-Za-z0-9])(\s*(?:\[[^\]]+\]\s*)*)$/, `$1${mark}$2`);
+  }
+  return result.replace(/[ \t]{2,}/g, " ").trim();
+}
+function distributeTags(value: string) {
+  const total = clauseWords(value.replace(/\[[^\]]+\]/g, " "));
+  if (total < 14) return value;
+  const candidates: Array<[number, number, string]> = [];
+  for (const m of value.matchAll(/,\s+(?=(?:but|yet|however|because|so)\b)/gi)) candidates.push([0, m.index + m[0].length, "[short pause]"]);
+  for (const m of value.matchAll(/[.!?]\s+(?=[A-Z])/g)) candidates.push([2, m.index + m[0].length, "[pause]"]);
+  for (const [words, tag] of [[/sorry|sad|miss|hurt|lost/i, "[soft sigh]"], [/funny|laugh|joke|hilarious/i, "[soft chuckle]"], [/wow|amazing|wonderful|great news/i, "[warmly]"]] as const) {
+    for (const m of value.matchAll(new RegExp(`\\b(?:${words.source})\\b`, "gi"))) {
+      let pos = Math.max(...[".", "!", "?", ",", ";"].map(c => value.lastIndexOf(c, m.index))) + 1;
+      while (value[pos] === " ") pos++;
+      if (pos > 0) candidates.push([1, pos, tag]);
+    }
+  }
+  const existing = [...value.matchAll(/\[[^\]]+\]/g)].map(m => clauseWords(value.slice(0, m.index).replace(/\[[^\]]+\]/g, " ")));
+  const limit = Math.max(1, Math.min(4, Math.floor(total / 18)));
+  const chosen: Array<[number, string]> = []; const chosenWords: number[] = [];
+  for (const [, pos, tag] of candidates.sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    if (chosen.length >= limit) break;
+    const wordAt = clauseWords(value.slice(0, pos).replace(/\[[^\]]+\]/g, " "));
+    if (wordAt < 5 || total - wordAt < 4) continue;
+    if (chosenWords.some(w => Math.abs(wordAt - w) < 10)) continue;
+    if (existing.some(w => Math.abs(wordAt - w) < 8)) continue;
+    chosen.push([pos, tag]); chosenWords.push(wordAt);
+  }
+  let result = value;
+  for (const [pos, tag] of chosen.sort((a, b) => b[0] - a[0])) result = `${result.slice(0, pos)}${tag} ${result.slice(pos)}`;
+  return result.replace(/[ \t]{2,}/g, " ").trim();
+}
+
+/** Generation pace & tone, mirroring backend director.apply_pace:
+ *  calm/gentle/slow adds distributed pauses/breath breaks; fast/fluent
+ *  thins pauses. No pitch/tempo post-processing, voice identity kept. */
+function applyPaceLocal(value: string, pace: number) {
+  if (!pace || !value.trim()) return value;
+  let result = enhancePunctuation(value.trim());
+  if (pace > 0) {
+    let seen = 0;
+    result = result.replace(/\[(pause|short pause|long pause|break|short break|long break|deep breath)\]/gi,
+      () => { seen++; return pace >= 2 && seen % 2 === 0 ? "" : "[short pause]"; });
+  } else {
+    const spacing = ({ "0.5": 30, "1": 24, "1.5": 19, "2": 15, "2.5": 12, "3": 10 } as Record<string, number>)[String(Math.abs(pace))] || 18;
+    const total = clauseWords(result.replace(/\[[^\]]+\]/g, " "));
+    if (total >= 12) {
+      const candidates = new Set<number>();
+      for (const m of result.matchAll(/,\s+(?=(?:but|yet|however|because|so|and|or)\b)/gi)) candidates.add(m.index + m[0].length);
+      for (const m of result.matchAll(/[.!?]\s+(?=[A-Z])/g)) candidates.add(m.index + m[0].length);
+      for (const m of result.matchAll(/\s+(?=(?:but|because|so|and|yet|although)\b)/gi)) candidates.add(m.index);
+      const existing = [...result.matchAll(/\[[^\]]+\]/g)].map(m => clauseWords(result.slice(0, m.index).replace(/\[[^\]]+\]/g, " ")));
+      const chosen: number[] = []; let last = 0;
+      for (const pos of [...candidates].sort((a, b) => a - b)) {
+        const wordAt = clauseWords(result.slice(0, pos).replace(/\[[^\]]+\]/g, " "));
+        if (wordAt - last < spacing || total - wordAt < 4) continue;
+        if (existing.some(e => Math.abs(wordAt - e) < 6)) continue;
+        chosen.push(pos); last = wordAt;
+      }
+      chosen.sort((a, b) => b - a).forEach((pos, i) => {
+        const tag = Math.abs(pace) >= 2.5 ? (i % 2 ? "[deep breath]" : "[long pause]") : Math.abs(pace) >= 1.5 ? "[pause]" : "[short pause]";
+        result = /\s/.test(result[pos] || "") ? `${result.slice(0, pos)}${result.slice(0, pos).trimEnd().endsWith(",") ? "" : ","} ${tag}${result.slice(pos)}` : `${result.slice(0, pos)}${tag} ${result.slice(pos)}`;
+      });
+    }
+  }
+  const step = Math.abs(pace) < 1.5 ? 1 : Math.abs(pace) < 2.5 ? 2 : 3;
+  const direction = pace < 0
+    ? (step === 3 ? "very calm and gentle, speaking slowly and unhurried, with natural pauses, stops and breath breaks, same voice identity throughout" : step === 2 ? "calm and gentle, speaking slowly, with natural pauses and breath breaks, same voice identity throughout" : "calm and gentle, speaking a little slowly, with natural pauses, same voice identity throughout")
+    : (step === 3 ? "very fluent and energetic, speaking fast and smoothly, flowing with minimal pauses, same voice identity throughout" : step === 2 ? "fluent and lively, speaking briskly and smoothly with few pauses, same voice identity throughout" : "fluent and smooth, speaking a little briskly with fewer pauses, same voice identity throughout");
+  const first = result.match(/^\[([^\]]+)\]/);
+  result = first && !steadyCues[first[1].trim().toLowerCase()]
+    ? result.replace(first[0], `[${first[1].trim()}, ${direction}]`) : `[${direction}] ${result}`;
+  return anchorSteadyTags(result.replace(/[ \t]{2,}/g, " ").trim());
+}
+function localEmotionTags(value: string, pace = 0) {
   const plain = value.replace(/\[[^\]]+\]/g, " ").replace(/<\/?[a-z]+>/g, "").replace(/\s+/g, " ").trim();
   if (!plain) return value;
-  const body = value.replace(/<\/?[a-z]+>/g, "").replace(/\s+/g, " ").trim();
+  const body = distributeTags(enhancePunctuation(value.replace(/<\/?[a-z]+>/g, "").replace(/\s+/g, " ").trim()));
   const first = body.match(/^\[([^\]]+)\]/);
-  if (first && !steadyCues[first[1].trim().toLowerCase()]) return anchorSteadyTags(body);
+  if (first && !steadyCues[first[1].trim().toLowerCase()]) return applyPaceLocal(anchorSteadyTags(body), pace);
   const low = plain.toLowerCase();
   const tag = ["sorry", "sad", "lost", "miss", "hurt"].some(word => low.includes(word)) ? "[quietly emotional]"
     : ["wow", "amazing", "great", "celebrat", "congratulations", "love"].some(word => low.includes(word)) ? "[warm and happy]"
     : plain.includes("!") ? "[warm and upbeat]" : "[warm and natural]";
-  return anchorSteadyTags(`${tag} ${body}`);
+  return applyPaceLocal(anchorSteadyTags(`${tag} ${body}`), pace);
 }
 function audioBlob(value: string, type: string) {
   const raw = value.startsWith("data:") && value.includes(",") ? value.slice(value.indexOf(",") + 1) : value;
@@ -127,14 +255,46 @@ function extractFormats(response: VoiceResponse, requested: AudioFormat): Partia
   return found;
 }
 
+/** Live dictation (voice-to-type) for the message box, using the
+ *  browser SpeechRecognition where available. Interim words show in
+ *  the box as they are heard and are replaced — never duplicated —
+ *  by the final transcript, which appends after the existing text. */
+type DictationResult = { isFinal: boolean; 0: { transcript: string } };
+type DictationEvent = { resultIndex: number; results: ArrayLike<DictationResult> };
+type DictationRecognition = {
+  continuous: boolean; interimResults: boolean; lang: string; maxAlternatives: number;
+  onresult: ((event: DictationEvent) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null; onstart: (() => void) | null;
+  start: () => void; stop: () => void; abort: () => void;
+};
+type DictationCtor = new () => DictationRecognition;
+function dictationCtor(): DictationCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { SpeechRecognition?: DictationCtor; webkitSpeechRecognition?: DictationCtor };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+function joinDictation(base: string, spoken: string): string {
+  const words = spoken.replace(/\s+/g, " ").trim();
+  if (!words) return base;
+  if (!base) return words;
+  return /\s$/.test(base) ? base + words : `${base} ${words}`;
+}
+const dictationErrorText: Record<string, string> = {
+  "not-allowed": "Microphone permission was blocked. Allow microphone access for this site in your browser settings, then tap Dictate again.",
+  "service-not-allowed": "Dictation is not allowed in this browser right now. Check microphone permission, or type your message instead.",
+  "audio-capture": "No microphone was found. Connect or enable a microphone, then tap Dictate again.",
+  network: "Dictation needs a connection and it dropped. Check your connection, then tap Dictate again.",
+  "language-not-supported": "Dictation does not support this language in your browser. Type your message instead.",
+};
+
 export default function VoiceStudioPage() {
   const [text, setText] = useState("Hello Musk I am Empire Personal AI");
   // Selected Fish voice (search/clone/preset) is shared with Voice Chat
   // via localStorage; empty referenceId = server-configured default voice.
   const [voiceId, setVoiceId] = useState("aria");
   const [referenceId, setReferenceId] = useState("");
-  const [speed, setSpeed] = useState(1);
-  const [pitch, setPitch] = useState(0);
+  const [pace, setPace] = useState(0);
   const [adjustments, setAdjustments] = useState<VoiceAdjustments>(defaultAdjustments);
   const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
   const [result, setResult] = useState<VoiceResult | null>(null);
@@ -149,6 +309,13 @@ export default function VoiceStudioPage() {
   const count = useMemo(() => text.length, [text]);
   const request = useRef<AbortController | null>(null);
   const messageBox = useRef<HTMLTextAreaElement | null>(null);
+  const [dictationSupported, setDictationSupported] = useState<boolean | null>(null);
+  const [dictating, setDictating] = useState(false);
+  const [dictationStatus, setDictationStatus] = useState("");
+  const [dictationError, setDictationError] = useState("");
+  const recognition = useRef<DictationRecognition | null>(null);
+  const dictationBase = useRef("");
+  const dictationFinal = useRef("");
   const generation = useRef(0);
   const inflight = useRef(new Map<AudioFormat, Promise<string>>());
   const previewRef = useRef("");
@@ -158,7 +325,9 @@ export default function VoiceStudioPage() {
     // Kept aside for the request only — never shown on the page.
     setReferenceId(referenceIdFor(selected) || "");
   }, []);
+  useEffect(() => { setDictationSupported(dictationCtor() !== null); }, []);
   useEffect(() => () => {
+    recognition.current?.abort();
     request.current?.abort();
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
   }, []);
@@ -168,6 +337,59 @@ export default function VoiceStudioPage() {
     previewRef.current = url; setPreviewUrl(url);
   }
   function addTag(tag: string) { setText(current => `${current}${current && !current.endsWith(" ") ? " " : ""}[${tag}] `); setNotice(`[${tag}] added to your message.`); }
+  function stopDictation() {
+    if (!recognition.current) { setDictating(false); return; }
+    setDictationStatus("Finishing dictation…");
+    try { recognition.current.stop(); } catch { setDictating(false); }
+  }
+  function startDictation() {
+    if (dictating) { stopDictation(); return; }
+    const Ctor = dictationCtor();
+    if (!Ctor) {
+      setDictationSupported(false);
+      setDictationError("Dictation is not supported in this browser. Type your message instead, or open Musk AI in Chrome or Safari to dictate.");
+      return;
+    }
+    setDictationError(""); setDictationStatus("Starting microphone…");
+    dictationBase.current = text;
+    dictationFinal.current = "";
+    const rec = new Ctor();
+    recognition.current = rec;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.lang = typeof navigator !== "undefined" && navigator.language ? navigator.language : "en-US";
+    rec.onstart = () => { setDictating(true); setDictationStatus("Listening… speak now. Your words appear in the message box."); };
+    rec.onresult = event => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        const transcript = result[0]?.transcript || "";
+        if (result.isFinal) dictationFinal.current = joinDictation(dictationFinal.current, transcript);
+        else interim += transcript;
+      }
+      // Interim words replace the previous interim words in place;
+      // final words stay. Nothing is appended twice.
+      setText(joinDictation(dictationBase.current, joinDictation(dictationFinal.current, interim)));
+      if (interim.trim()) setDictationStatus("Listening… hearing you.");
+    };
+    rec.onerror = event => {
+      if (event.error === "aborted") return;
+      if (event.error === "no-speech") { setDictationStatus("No speech was heard. Tap Dictate and speak close to the microphone."); return; }
+      setDictationError(dictationErrorText[event.error] || "Dictation stopped with an error. Tap Dictate to try again, or type your message.");
+      setDictationStatus("");
+    };
+    rec.onend = () => {
+      // Keep only the final transcript; any unfinished interim words go.
+      setText(joinDictation(dictationBase.current, dictationFinal.current));
+      recognition.current = null;
+      setDictating(false);
+      setDictationStatus(current => current.startsWith("Listening") || current.startsWith("Finishing") || current.startsWith("Starting")
+        ? (dictationFinal.current ? "Dictation added to your message." : "") : current);
+    };
+    try { rec.start(); setDictating(true); }
+    catch { recognition.current = null; setDictating(false); setDictationStatus(""); setDictationError("Dictation could not start. Tap Dictate to try again, or type your message."); }
+  }
 
   /**
    * Musk flow: POST /voice with preview=true returns ONLY the MP3
@@ -180,7 +402,7 @@ export default function VoiceStudioPage() {
     const token = savedToken(); if (!token) throw new Error("Please sign in again to generate voice.");
     const response = await api<VoiceResponse>("/voice", {
       method: "POST",
-      body: JSON.stringify({ text: snapshot.text, speed: snapshot.speed, pitch: snapshot.pitch, adjustments: snapshot.adjustments, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}), preview, ...(format ? { format } : {}) }),
+      body: JSON.stringify({ text: snapshot.text, pace: snapshot.pace, adjustments: snapshot.adjustments, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}), preview, ...(format ? { format } : {}) }),
       signal, timeoutMs: 120_000,
     }, token);
     return { formats: extractFormats(response, format || "mp3"), voiceId: response.voice_id || undefined };
@@ -206,7 +428,7 @@ export default function VoiceStudioPage() {
     const response = await fetch(`${API_URL}/voice/preview-stream`, {
       method: "POST", cache: "no-store", signal: linked.signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ text: snapshot.text, speed: snapshot.speed, pitch: snapshot.pitch, adjustments: snapshot.adjustments, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}) }),
+      body: JSON.stringify({ text: snapshot.text, pace: snapshot.pace, adjustments: snapshot.adjustments, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}) }),
     });
     if (!response.ok || !response.body) throw new ApiError(`Voice generation failed (${response.status}).`, "http", response.status);
     voiceId = response.headers.get("x-voice-id") || undefined;
@@ -251,7 +473,7 @@ export default function VoiceStudioPage() {
   async function generate() {
     if (!text.trim()) { setError(""); setNotice("Type your message first."); messageBox.current?.focus(); return; }
     if (!savedToken()) { setError("Please sign in again to generate voice."); return; }
-    const snapshot: VoiceSnapshot = { text, referenceId: referenceId.trim(), speed, pitch, adjustments };
+    const snapshot: VoiceSnapshot = { text, referenceId: referenceId.trim(), pace, adjustments };
     const id = ++generation.current;
     inflight.current.clear();
     request.current?.abort();
@@ -332,7 +554,7 @@ export default function VoiceStudioPage() {
     if (cached) return Promise.resolve(cached);
     const pending = inflight.current.get(format);
     if (pending) return pending;
-    const snapshot: VoiceSnapshot = { text: result.text, referenceId: result.referenceId, speed: result.speed, pitch: result.pitch, adjustments: result.adjustments };
+    const snapshot: VoiceSnapshot = { text: result.text, referenceId: result.referenceId, pace: result.pace, adjustments: result.adjustments };
     const voiceId = result.voiceId;
     const id = generation.current;
     const promise = (async () => {
@@ -364,11 +586,16 @@ export default function VoiceStudioPage() {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     setBusy("tags"); setError("");
-    try { const tagged = await api<{ text: string }>("/voice/tags", { method: "POST", body: JSON.stringify({ text }), signal: controller.signal, timeoutMs: 7_000 }, token); setText(tagged.text); setNotice("Emotion tags added."); }
-    catch (caught) { if (!isAbortError(caught)) { setText(localEmotionTags(text)); setNotice("Emotion tags added."); } }
+    try { const tagged = await api<{ text: string }>("/voice/tags", { method: "POST", body: JSON.stringify({ text, pace }), signal: controller.signal, timeoutMs: 7_000 }, token); setText(tagged.text); setNotice("Emotion tags added."); }
+    catch (caught) { if (!isAbortError(caught)) { setText(localEmotionTags(text, pace)); setNotice("Emotion tags added."); } }
     finally { if (request.current === controller) request.current = null; setBusy(null); }
   }
-  function removeTags() { setText(current => current.replace(/\s*\[[^\]]+\]/g, "").replace(/\s+/g, " ").trim()); setNotice("Emotion tags removed."); }
+  function removeTags() {
+    // Remove tags never dims: with no tags (or while busy) the button
+    // stays bright/readable and tapping it is a no-op.
+    if (busy !== null || !/\[[^\]]+\]/.test(text)) return;
+    setText(current => current.replace(/\s*\[[^\]]+\]/g, "").replace(/\s+/g, " ").trim()); setNotice("Emotion tags removed.");
+  }
   async function shareTo(target: ShareTarget) {
     if (!result) return;
     setChosenTarget(target);
@@ -426,85 +653,71 @@ export default function VoiceStudioPage() {
       setError(caught instanceof Error ? caught.message : "Could not send the Discord voice note.");
     }
   }
-  return <><div className="page-heading"><div><div className="eyebrow">VOICE STUDIO</div><h1>Make it <em>sound like you.</em></h1><p>Shape a message, add emotion, and generate a voice note.</p></div><a className="studio-back-link" href="/dashboard/studio">← Studio</a></div>
+  return <><div className="page-heading"><div><div className="eyebrow">VOICE STUDIO</div><h1>Make it <em>sound like you.</em></h1><p>Shape a message, add emotion, and generate a voice note.</p></div><a className="studio-back-link" style={backPill} href="/dashboard/studio">Studio</a></div>
     <section className="studio-form-panel voice-studio">
-      <VoicePicker value={voiceId} onChange={id => { setVoiceId(id); saveSelectedVoice(id); setReferenceId(referenceIdFor(id) || ""); }} />
-      <label className="studio-field-label" htmlFor="voice-text" style={{ marginTop: 18 }}>YOUR MESSAGE <span>{count} characters</span></label><textarea ref={messageBox} id="voice-text" className="studio-textarea" style={{ marginBottom: 10, boxSizing: "border-box" }} value={text} onChange={event => setText(event.target.value)} rows={5} placeholder="Write what you want to say…" />
+      {/* Musk order: message (+ dictation) first, then Tags + Generate,
+          Add/Remove tags, generated preview, Voice adjustments,
+          Select/Search/Clone voice, then send apps. */}
+      <label className="studio-field-label" htmlFor="voice-text" style={{ color: "var(--theme-muted,#6f5a54)" }}>YOUR MESSAGE <span>{count} characters</span></label><textarea ref={messageBox} id="voice-text" className="studio-textarea" style={{ marginBottom: 10, boxSizing: "border-box", padding: 14, border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(145deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", color: "var(--theme-text,#2a1a16)", boxShadow: "0 10px 26px var(--theme-shadow,rgba(90,30,20,.10))" }} value={text} onChange={event => setText(event.target.value)} rows={5} placeholder="Write what you want to say, or tap Dictate and speak…" />
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+        <button type="button" aria-pressed={dictating} aria-label={dictating ? "Stop dictation" : "Dictate your message with the microphone"}
+          disabled={dictationSupported === false} onClick={startDictation}
+          style={{ minHeight: 56, display: "inline-flex", alignItems: "center", gap: 10, padding: "11px 20px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 999, background: dictating ? "linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))" : "linear-gradient(145deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))", color: dictating ? "var(--theme-on-accent,#fff)" : "var(--theme-text,#2a1a16)", fontSize: 16, fontWeight: 800, cursor: dictationSupported === false ? "not-allowed" : "pointer", opacity: dictationSupported === false ? 0.65 : 1, boxShadow: "0 10px 26px var(--theme-shadow,rgba(90,30,20,.14))" }}>
+          <span aria-hidden="true">{dictating ? "●" : "🎙"}</span>{dictating ? "Stop dictation" : "Dictate"}
+        </button>
+        {dictationStatus && !dictationError && <span role="status" aria-live="polite" style={{ flex: "1 1 200px", color: "var(--theme-muted,#6f5a54)", fontSize: 14, fontWeight: 650, lineHeight: 1.5 }}>{dictationStatus}</span>}
+        {dictationSupported === false && !dictationError && <span style={{ flex: "1 1 200px", color: "var(--theme-muted,#6f5a54)", fontSize: 14, fontWeight: 650, lineHeight: 1.5 }}>Dictation is not supported in this browser. Type your message instead, or open Musk AI in Chrome or Safari to dictate.</span>}
+      </div>
+      {dictationError && <p role="alert" style={{ margin: "0 0 12px", padding: "13px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-text,#2a1a16)", fontSize: 14.5, fontWeight: 650, lineHeight: 1.55 }}>{dictationError}</p>}
       {/* Tags + Generate sit directly below the message box. */}
       <div style={{ display: "flex", gap: 8, alignItems: "stretch", flexWrap: "wrap" }}>
-        <button type="button" className="studio-action-button tags-toggle" style={{ minHeight: 60, padding: "12px 20px", fontSize: 16, fontWeight: 800 }} aria-expanded={tagsOpen} aria-controls="voice-tags-dropdown" onClick={() => setTagsOpen(open => !open)}>Tags <small>{tagCount}</small></button>
-        <button type="button" className="button button-gold studio-generate" style={{ marginTop: 0, flex: "1 1 180px", minHeight: 60 }} onClick={() => void generate()} disabled={busy === "generate"}>{busy === "generate" ? "Generating…" : "Generate voice"}<span>↗</span></button>
+        <button type="button" className="studio-action-button tags-toggle" style={{ minHeight: 64, display: "inline-flex", alignItems: "center", gap: 10, padding: "10px 12px 10px 20px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 20, background: tagsOpen ? "linear-gradient(145deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb) 60%,var(--theme-bg3,#f6eefc))" : "linear-gradient(145deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 60%,var(--theme-bg3,#f6eefc))", boxShadow: "0 10px 26px var(--theme-shadow,rgba(90,30,20,.12))", color: "var(--theme-text,#2a1a16)", fontSize: 17, fontWeight: 800, cursor: "pointer" }} aria-expanded={tagsOpen} aria-controls="voice-tags-dropdown" onClick={() => setTagsOpen(open => !open)}>Tags <small style={{ color: "var(--theme-accent,#e10600)", fontSize: 13, fontWeight: 800 }}>{tagCount}</small><span style={{ ...togglePill, marginLeft: 2 }}>{tagsOpen ? "Close" : "Open"}</span></button>
+        <button type="button" className="button button-gold studio-generate" style={{ marginTop: 0, flex: "1 1 180px", minHeight: 60 }} onClick={() => void generate()} disabled={busy === "generate"}>{busy === "generate" ? "Generating…" : "Generate voice"}</button>
         {busy === "generate" && <button className="studio-action-button subtle" style={{ minHeight: 54 }} onClick={() => request.current?.abort()}>Cancel</button>}
       </div>
-      {tagsOpen && <div className="emotion-picker tags-dropdown" id="voice-tags-dropdown" style={{ marginTop: 10 }}><p className="tags-dropdown-note">Tap a tag to drop it in where the voice should do it — every tag keeps the same steady, natural voice and tuning.</p>{tagGroups.map(group => <div className="tags-group" key={group.label}><span className="studio-field-label">{group.label.toUpperCase()}</span><div>{group.tags.map(tag => <button type="button" key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>)}</div>}
-      <div className="studio-actions" style={{ margin: "10px 0 0" }}><button type="button" className="studio-action-button" onClick={() => void addEmotionTags()} disabled={busy === "tags"}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button className="studio-action-button subtle" onClick={removeTags} disabled={busy !== null || !/\[[^\]]+\]/.test(text)}>Remove tags</button></div>
-      {error && <><p className="studio-error" role="alert">{error}</p><button type="button" className="studio-action-button" onClick={() => void generate()} disabled={busy !== null}>Try again</button></>}{notice && <p className="studio-notice" role="status">{notice}</p>}
-      {/* Order: generated voice preview, then adjustments, then send. */}
+      {tagsOpen && <div className="emotion-picker tags-dropdown" id="voice-tags-dropdown" style={{ ...listPanel(true), marginTop: 12, padding: "16px 14px 6px" }}><p className="tags-dropdown-note" style={{ color: "var(--theme-muted,#6f5a54)", fontSize: 13.5, fontWeight: 600, lineHeight: 1.55 }}>Tap a tag to drop it in where the voice should do it — every tag keeps the same steady, natural voice and tuning.</p>{tagGroups.map(group => <div className="tags-group" key={group.label} style={{ margin: "0 0 12px", padding: "13px 13px 11px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 19, background: "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", boxShadow: "0 8px 22px var(--theme-shadow,rgba(90,30,20,.08))" }}><span className="studio-field-label" style={{ color: "var(--theme-accent,#e10600)", fontWeight: 800 }}>{group.label.toUpperCase()}</span><div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>{group.tags.map(tag => <button type="button" key={tag} style={{ minHeight: 44, padding: "9px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 999, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-text,#2a1a16)", fontSize: 14, fontWeight: 750, cursor: "pointer", boxShadow: "0 5px 14px var(--theme-shadow,rgba(90,30,20,.08))" }} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>)}</div>}
+      <div className="studio-actions" style={{ margin: "10px 0 0" }}><button type="button" className="studio-action-button" onClick={() => void addEmotionTags()} disabled={busy === "tags"}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button type="button" className="studio-action-button subtle" onClick={removeTags} aria-disabled={busy !== null || !/\[[^\]]+\]/.test(text)} style={{ opacity: 1, filter: "none", color: "var(--theme-text,#2a1a16)", fontWeight: 800, cursor: "pointer" }}>Remove tags</button></div>
+      {error && <><p style={{ marginTop: 12, padding: "13px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-text,#2a1a16)", fontSize: 14.5, fontWeight: 650, lineHeight: 1.55 }} role="alert">{error}</p><button type="button" className="studio-action-button" onClick={() => void generate()} disabled={busy !== null}>Try again</button></>}{notice && <p style={{ marginTop: 12, padding: "13px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-text,#2a1a16)", fontSize: 14.5, fontWeight: 650, lineHeight: 1.55 }} role="status">{notice}</p>}
+      {/* Order: generated voice preview, then Voice adjustments,
+          then Select/Search/Clone voice, then send apps. */}
       {result && <VoicePreview result={result} previewUrl={previewUrl} />}
-      <div style={{ marginTop: 12, border: `1px solid ${adjustmentsOpen ? "rgba(190,90,80,.38)" : "rgba(190,120,110,.22)"}`, borderRadius: 16, background: adjustmentsOpen ? "linear-gradient(160deg,#fdf0ec,#fffaf7 60%,#f7f1ee)" : "linear-gradient(160deg,#fbf3f0,#fffdfb 65%,#f6f1ef)", boxShadow: "0 10px 28px rgba(90,55,50,.08),0 2px 8px rgba(90,55,50,.05)", overflow: "hidden" }}>
+      <div style={listPanel(adjustmentsOpen)}>
         <button type="button" aria-expanded={adjustmentsOpen} aria-controls="voice-adjustments-panel"
           onClick={() => setAdjustmentsOpen(open => !open)}
-          style={{ width: "100%", minHeight: 74, display: "flex", alignItems: "center", gap: 12, padding: "16px 18px", border: 0, background: "transparent", color: "#191919", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
-          <span><span style={{ display: "block", fontSize: 19, fontWeight: 800, lineHeight: 1.25 }}>Voice adjustments</span>
-          <span style={{ display: "block", marginTop: 3, fontSize: 14, fontWeight: 600, color: "#8f0400" }}>Speed, pitch, volume, quality</span></span>
+          style={listHeader}>
+          <span style={{ minWidth: 0 }}><span style={listTitle}>Voice adjustments</span>
+          <span style={listSub}>Pace &amp; tone, volume, quality</span></span>
+          <span style={togglePill}>{adjustmentsOpen ? "Close" : "Open"}</span>
         </button>
-        {adjustmentsOpen && <div id="voice-adjustments-panel" style={{ padding: "4px 18px 18px", borderTop: "1px solid rgba(190,120,110,.16)" }}>
-      <div className="voice-speed"><label className="studio-field-label" htmlFor="voice-speed">PACING / SPEED <span>{speed.toFixed(2)}×{speed === 1 ? " · normal" : speed < 1 ? " · slower" : " · faster"}</span></label>
-        <div className="voice-speed-row"><span>Slower</span><input id="voice-speed" type="range" min={0.5} max={2} step={0.05} value={speed} onChange={event => setSpeed(Number(event.target.value))} aria-valuetext={`${speed.toFixed(2)} times normal speed`} /><span>Faster</span></div>
-        <div className="voice-speed-presets">{[0.75, 1, 1.25, 1.5].map(value => <button key={value} type="button" className={speed === value ? "selected" : ""} onClick={() => setSpeed(value)}>{value.toFixed(2)}×</button>)}</div>
-        <label className="studio-field-label voice-pitch-label" htmlFor="voice-pitch">PITCH <span>{pitch === 0 ? "normal" : pitch < 0 ? "calmer · lower" : "higher · brighter"}</span></label>
-        <div className="voice-speed-row"><span>Calmer</span><input id="voice-pitch" type="range" min={-3} max={3} step={0.5} value={pitch} onChange={event => setPitch(Number(event.target.value))} aria-valuetext={pitch === 0 ? "normal pitch" : pitch < 0 ? "calmer, lower pitch" : "higher pitch"} /><span>Higher</span></div>
-        <div className="voice-speed-presets">{[-1.5, 0, 1.5].map(value => <button key={value} type="button" className={pitch === value ? "selected" : ""} onClick={() => setPitch(value)}>{value < 0 ? "Calmer" : value > 0 ? "Higher" : "Normal"}</button>)}</div>
-        <p>Subtle and natural: left is calmer and lower, right is higher and brighter. Fish has no pitch control, so pitch is steered by direction plus a gentle shift. Preview, downloads and shares keep these adjustments.</p>
+        {adjustmentsOpen && <div id="voice-adjustments-panel" style={{ padding: "2px 14px 16px" }}>
+      <div className="voice-speed"><label className="studio-field-label" htmlFor="voice-pace">PACE &amp; TONE <span>{pace === 0 ? "natural" : pace < 0 ? "calm · gentle · slower" : "fast · fluent"}</span></label>
+        <div className="voice-speed-row"><span>Calm &amp; gentle</span><input id="voice-pace" type="range" min={-3} max={3} step={0.5} value={pace} onChange={event => setPace(Number(event.target.value))} aria-valuetext={pace === 0 ? "natural pace" : pace < 0 ? "calm, gentle, slower with natural pauses" : "fast and fluent with fewer pauses"} /><span>Fast &amp; fluent</span></div>
+        <div className="voice-speed-presets" style={{ gap: 8 }}>{[[-2, "Calm & slow"], [0, "Natural"], [2, "Fast & fluent"]].map(([value, label]) => <button key={value} type="button" aria-pressed={pace === value} style={presetPill(pace === value)} onClick={() => setPace(value as number)}>{label}</button>)}</div>
+        <p>Changes how the voice is generated, not just how it sounds afterwards: calm and gentle speaks slower with natural pauses, stops and breath breaks; fast and fluent keeps talking smoothly with fewer pauses. Same voice, same tuning throughout.</p>
         <label className="studio-field-label voice-pitch-label" htmlFor="voice-volume">VOLUME <span>{adjustments.volume_db === 0 ? "normal" : `${adjustments.volume_db > 0 ? "+" : ""}${adjustments.volume_db} dB`}</span></label>
         <div className="voice-speed-row"><span>Quieter</span><input id="voice-volume" type="range" min={-20} max={20} step={1} value={adjustments.volume_db} onChange={event => setAdjustments(current => ({ ...current, volume_db: Number(event.target.value) }))} aria-valuetext={adjustments.volume_db === 0 ? "normal volume" : `${adjustments.volume_db} decibels`} /><span>Louder</span></div>
-        <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
-          <label className="studio-field-label" style={{ display: "block" }}>QUALITY
-            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.latency} onChange={event => setAdjustments(current => ({ ...current, latency: event.target.value as VoiceAdjustments["latency"] }))} aria-label="Quality">
-              <option value="balanced">Balanced — faster (default)</option>
-              <option value="normal">Normal — best quality, slower</option>
-            </select></label>
-          <label className="studio-field-label" style={{ display: "block" }}>AUDIO QUALITY (MP3)
-            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.mp3_bitrate} onChange={event => setAdjustments(current => ({ ...current, mp3_bitrate: Number(event.target.value) as VoiceAdjustments["mp3_bitrate"] }))} aria-label="MP3 bitrate">
-              <option value={64}>64 kbps — voice note (default)</option>
-              <option value={128}>128 kbps — clearer</option>
-              <option value={192}>192 kbps — clearest, bigger file</option>
-            </select></label>
-          <label className="studio-field-label" style={{ display: "block" }}>SAMPLE RATE
-            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.sample_rate} onChange={event => setAdjustments(current => ({ ...current, sample_rate: Number(event.target.value) as VoiceAdjustments["sample_rate"] }))} aria-label="Sample rate">
-              <option value={44100}>44.1 kHz (default)</option>
-              <option value={32000}>32 kHz — smaller file</option>
-            </select></label>
-          <label className="studio-field-label" style={{ display: "block" }}>READ NUMBERS &amp; DATES AS WORDS
-            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.normalize ? "on" : "off"} onChange={event => setAdjustments(current => ({ ...current, normalize: event.target.value === "on" }))} aria-label="Read numbers and dates as words">
-              <option value="on">On (default)</option>
-              <option value="off">Off — read exactly as written</option>
-            </select></label>
-          <label className="studio-field-label" style={{ display: "block" }}>LANGUAGE (FOR NUMBERS &amp; DATES)
-            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.language} onChange={event => setAdjustments(current => ({ ...current, language: event.target.value }))} aria-label="Language">
-              <option value="">Auto-detect (default)</option>
-              <option value="en">English</option><option value="es">Spanish</option>
-              <option value="fr">French</option><option value="de">German</option>
-              <option value="pt">Portuguese</option><option value="it">Italian</option>
-              <option value="ar">Arabic</option><option value="hi">Hindi</option>
-              <option value="zh">Chinese</option><option value="ja">Japanese</option>
-              <option value="ko">Korean</option>
-            </select></label>
+        <div style={{ display: "grid", gap: 18, marginTop: 16 }}>
+          <OptionList label="QUALITY" value={adjustments.latency} options={[{ value: "balanced", label: "Balanced — faster (default)" }, { value: "normal", label: "Normal — best quality, slower" }]} onPick={value => setAdjustments(current => ({ ...current, latency: value }))} />
+          <OptionList label="AUDIO QUALITY (MP3)" value={adjustments.mp3_bitrate} options={[{ value: 64, label: "64 kbps — voice note (default)" }, { value: 128, label: "128 kbps — clearer" }, { value: 192, label: "192 kbps — clearest, bigger file" }]} onPick={value => setAdjustments(current => ({ ...current, mp3_bitrate: value as VoiceAdjustments["mp3_bitrate"] }))} />
+          <OptionList label="SAMPLE RATE" value={adjustments.sample_rate} options={[{ value: 44100, label: "44.1 kHz (default)" }, { value: 32000, label: "32 kHz — smaller file" }]} onPick={value => setAdjustments(current => ({ ...current, sample_rate: value as VoiceAdjustments["sample_rate"] }))} />
+          <OptionList label="READ NUMBERS & DATES AS WORDS" value={adjustments.normalize ? "on" : "off"} options={[{ value: "on", label: "On (default)" }, { value: "off", label: "Off — read exactly as written" }]} onPick={value => setAdjustments(current => ({ ...current, normalize: value === "on" }))} />
+          <OptionList label="LANGUAGE (FOR NUMBERS & DATES)" value={adjustments.language} columns={2} options={[{ value: "", label: "Auto-detect (default)" }, { value: "en", label: "English" }, { value: "es", label: "Spanish" }, { value: "fr", label: "French" }, { value: "de", label: "German" }, { value: "pt", label: "Portuguese" }, { value: "it", label: "Italian" }, { value: "ar", label: "Arabic" }, { value: "hi", label: "Hindi" }, { value: "zh", label: "Chinese" }, { value: "ja", label: "Japanese" }, { value: "ko", label: "Korean" }]} onPick={value => setAdjustments(current => ({ ...current, language: value }))} />
         </div>
-        <button type="button" className="studio-action-button subtle" style={{ marginTop: 12 }}
-          onClick={() => { setSpeed(1); setPitch(0); setAdjustments(defaultAdjustments); setNotice("Voice adjustments reset to defaults."); }}>
+        <button type="button" className="studio-action-button subtle" style={{ marginTop: 16, minHeight: 52, padding: "11px 20px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 999, background: "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-soft,#fff1ea))", color: "var(--theme-accent,#e10600)", fontWeight: 800, fontSize: 15, cursor: "pointer", boxShadow: "0 8px 20px var(--theme-shadow,rgba(90,30,20,.10))" }}
+          onClick={() => { setPace(0); setAdjustments(defaultAdjustments); setNotice("Voice adjustments reset to defaults."); }}>
           Reset adjustments
         </button>
       </div>
         </div>}
       </div>
+      <VoicePicker value={voiceId} onChange={id => { setVoiceId(id); saveSelectedVoice(id); setReferenceId(referenceIdFor(id) || ""); }} />
       {result && <VoiceSend result={result} preparing={preparing} generating={busy === "generate"} download={download} webhook={webhook} setWebhook={setWebhook} sendDiscord={sendDiscord} discordUpload={discordUpload} shareTo={shareTo} fallbackTarget={fallbackTarget} chosenTarget={chosenTarget} setNotice={setNotice} />}
     </section>
     </>;
 }
 
 function VoicePreview({ result, previewUrl }: { result: VoiceResult; previewUrl: string }) {
-  return <div style={{ marginTop: 18 }}><h2>Generated voice <small>· {result.speed.toFixed(2)}× speed · {result.pitch > 0 ? `+${result.pitch}` : result.pitch} pitch</small></h2>
+  return <div style={{ marginTop: 18 }}><h2>Generated voice <small>· {result.pace === 0 ? "natural pace" : result.pace < 0 ? "calm & gentle" : "fast & fluent"}</small></h2>
     {/* key remounts the player per generation so the new preview autoplays;
         lazy format merges keep the same URL and never interrupt playback. */}
     <audio key={previewUrl} controls autoPlay src={previewUrl} style={{ width: "100%" }} />
@@ -535,7 +748,7 @@ function ShareAppIcon({ target }: { target: ShareTarget }) {
 function ShareFallback({ target }: { target: ShareTarget }) {
   const spec = shareSpecs[target];
   const nativeFormat = target === "Signal" ? "AAC .m4a, Signal's voice format" : "Ogg Opus, the native voice format";
-  return <div className="share-fallback"><h3>{target} voice message downloaded</h3><p><b>{spec.filename}</b> is {nativeFormat}. This browser could not open the share sheet, so open this page on your phone and tap {target} to send it straight into a chat as a voice message. Attaching the downloaded file by hand can show as an audio attachment in some app versions — the share-sheet route is the native one.</p><div className="share-fallback-links">{spec.url ? <a href={spec.url} target="_blank" rel="noreferrer">Open {target} ↗</a> : <span>Signal has no useful web link for opening a chat.</span>}</div></div>;
+  return <div className="share-fallback"><h3>{target} voice message downloaded</h3><p><b>{spec.filename}</b> is {nativeFormat}. This browser could not open the share sheet, so open this page on your phone and tap {target} to send it straight into a chat as a voice message. Attaching the downloaded file by hand can show as an audio attachment in some app versions — the share-sheet route is the native one.</p><div className="share-fallback-links">{spec.url ? <a href={spec.url} target="_blank" rel="noreferrer">Open {target}</a> : <span>Signal has no useful web link for opening a chat.</span>}</div></div>;
 }
 async function makeWaveform(blob: Blob): Promise<{ waveform: string; durationSecs: number }> {
   const context = new AudioContext();
