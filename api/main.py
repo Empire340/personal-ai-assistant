@@ -147,8 +147,11 @@ class VoiceRequest(BaseModel):
     format: str | None = None
     # Pacing for this note only: 0.5 (slower) .. 2.0 (faster).
     speed: float | None = None
-    # Pitch for this note only, semitones -6 (deeper) .. +6 (higher).
+    # Pitch for this note only, -3 (calmer) .. +3 (higher).
     pitch: float | None = None
+    # Voice adjustments (validated in core): volume_db, latency,
+    # mp3_bitrate, sample_rate, normalize, language.
+    adjustments: dict | None = None
 
 
 class ImageRequest(BaseModel):
@@ -170,7 +173,8 @@ class ReplyRequest(BaseModel):
 def voice(body: VoiceRequest, user: dict = Depends(current_user)):
     return core.voice(user["id"], body.text, body.reference_id,
                       preview=body.preview, format=body.format,
-                      speed=body.speed, pitch=body.pitch)
+                      speed=body.speed, pitch=body.pitch,
+                      adjustments=body.adjustments)
 
 
 
@@ -182,7 +186,8 @@ def voice_preview_stream(body: VoiceRequest,
     full note for later format/share requests."""
     voice_id, chunks = core.voice_preview_stream(
         user["id"], body.text, body.reference_id,
-        speed=body.speed, pitch=body.pitch)
+        speed=body.speed, pitch=body.pitch,
+        adjustments=body.adjustments)
     return StreamingResponse(
         chunks, media_type="audio/mpeg",
         headers={"Cache-Control": "no-store", "X-Voice-Id": voice_id,
