@@ -621,14 +621,15 @@ def _validate_voice_adjustments(adjustments) -> dict:
 
 
 _fish_log = logging.getLogger("musk_ai.fish")
-# Recent Fish timeout/5xx failures, keyed by text+voice+adjustments.
-# The web client falls back from the streaming preview to the JSON
-# preview on any stream failure; without this, one Fish hang was
-# generated twice back-to-back (~2x60s). A 20s negative cache makes
-# that duplicate fail fast with the same clear error, while a manual
-# Try again after a short wait really retries.
+# Recent Fish failures, keyed by text+voice+adjustments. A 20s
+# negative cache makes an immediate duplicate (for example a client
+# fallback after a dropped stream) fail fast with the same clear
+# error instead of regenerating, while a manual Try again after a
+# short wait really retries. Concurrent duplicates share the one
+# in-flight Fish call below for the same reason.
 _fish_failures: dict[str, tuple[float, int, str]] = {}
 _fish_failures_lock = threading.Lock()
+_fish_inflight: dict[str, dict] = {}
 
 
 def _fish_payload(text: str, ref: str, adj: dict,
@@ -639,7 +640,7 @@ def _fish_payload(text: str, ref: str, adj: dict,
     44100, normalize true; s3 chunking is service-managed), so the
     normal request is just text + reference_id + format. Only
     adjustments the user actually changed are sent. plain=True strips
-    every optional field for the retry. chunk_length /
+    every optional field. chunk_length /
     min_chunk_length / condition_on_previous_chunks are deliberately
     not sent: documented, but s3 manages chunking itself and they
     only add ways for a free-tier request to stall."""
@@ -673,37 +674,25 @@ def _fish_http_error(code: int) -> ApiError:
                              "limit hit (429). Wait a minute and try again.")
     if code == 400:
         return ApiError(502, "Fish Audio rejected this voice request "
-                             "(400) even with a plain payload. The voice "
-                             "or text may not be usable on s3-pro-free.")
+                             "(400). The voice, text or adjustments may "
+                             "not be usable on s3-pro-free.")
     return ApiError(502, f"Fish Audio server error ({code}). "
                          "Try again in a minute.")
 
 
-def _fish_tts_one(text: str, reference_id: str | None = None,
-                  adjustments: dict | None = None) -> bytes:
-    """One Fish synthesis, minimal payload, plain-payload retry.
-
-    Live failure 2026-12-30: Fish never answered (socket timeout on
-    both attempts), so the old code waited 2x30s on the stream and
-    the client's JSON fallback repeated it (~90-120s total) before
-    'Could not reach Fish Audio'. Fish status was operational, the
-    voice model is trained, and every old parameter was documented,
-    so this hardens the request itself: minimal payload, 25s cap per
-    attempt, one plain retry on timeout/connection/400/5xx/empty,
-    no retry on key/credit/rate-limit errors, safe server logging
-    (attempt, elapsed, exception type / HTTP code only), and the
-    negative cache above so a duplicate fallback fails fast."""
-    key = _fish_api_key()
-    ref = reference_id or os.environ.get("FISH_REFERENCE_ID",
-                                         DEFAULT_REFERENCE_ID)
+def _fish_timeout() -> float:
     try:
-        timeout = float(os.environ.get("PA_FISH_TIMEOUT") or 25)
+        timeout = float(os.environ.get("PA_FISH_TIMEOUT") or 90)
     except ValueError:
-        timeout = 25.0
-    timeout = min(max(timeout, 5.0), 45.0)
-    adj = _validate_voice_adjustments(adjustments)
-    fail_key = hashlib.sha256(json.dumps(
-        [text[:1000], ref, adj], sort_keys=True).encode()).hexdigest()
+        timeout = 90.0
+    return min(max(timeout, 5.0), 90.0)
+
+
+def _fish_tts_once(text: str, ref: str, adj: dict,
+                   fail_key: str) -> bytes:
+    """The single Fish call for one synthesis (see _fish_tts_one)."""
+    key = _fish_api_key()
+    timeout = _fish_timeout()
     now = time.monotonic()
     with _fish_failures_lock:
         cached = _fish_failures.get(fail_key)
@@ -717,52 +706,95 @@ def _fish_tts_one(text: str, reference_id: str | None = None,
                                         err.status, err.detail)
         return err
 
-    last_err: ApiError | None = None
-    for attempt in (0, 1):
-        payload = _fish_payload(text, ref, adj, plain=attempt == 1)
-        req = urllib.request.Request(
-            "https://api.fish.audio/v1/tts",
-            data=json.dumps(payload).encode(),
-            headers={"Authorization": f"Bearer {key}",
-                     "Content-Type": "application/json",
-                     "model": "s3-pro-free"})
-        started = time.monotonic()
-        try:
-            with open_request(req, timeout=timeout) as resp:
-                audio = resp.read()
-            if audio:
-                _fish_log.info("fish tts ok attempt=%d elapsed=%.1fs "
-                               "bytes=%d plain=%s", attempt,
-                               time.monotonic() - started, len(audio),
-                               attempt == 1)
-                return audio
-            _fish_log.warning("fish tts empty attempt=%d elapsed=%.1fs",
-                              attempt, time.monotonic() - started)
-            last_err = ApiError(502, "Fish Audio returned no audio. "
-                                     "Try again.")
-        except urllib.error.HTTPError as exc:
-            _fish_log.warning("fish tts http=%d attempt=%d elapsed=%.1fs",
-                              exc.code, attempt,
-                              time.monotonic() - started)
-            last_err = _fish_http_error(exc.code)
-            if exc.code in (401, 402, 403, 429):
-                raise last_err  # retrying cannot fix these
-        except Exception as exc:  # timeout / connection failure
-            _fish_log.warning("fish tts %s attempt=%d elapsed=%.1fs",
-                              type(exc).__name__, attempt,
-                              time.monotonic() - started)
-            timed_out = isinstance(exc, (TimeoutError,)) or \
-                "timed out" in str(exc).lower()
-            last_err = ApiError(
-                502,
-                "Fish Audio took too long to answer (timed out twice). "
-                "Wait a few seconds and try again."
-                if timed_out else
-                "Could not reach Fish Audio (connection failed twice). "
-                "Try again in a minute.")
-    raise remember(last_err or ApiError(
-        502, "Fish Audio generation failed. Try again."))
+    payload = _fish_payload(text, ref, adj)
+    req = urllib.request.Request(
+        "https://api.fish.audio/v1/tts",
+        data=json.dumps(payload).encode(),
+        headers={"Authorization": f"Bearer {key}",
+                 "Content-Type": "application/json",
+                 "model": "s3-pro-free"})
+    started = time.monotonic()
+    try:
+        with open_request(req, timeout=timeout) as resp:
+            audio = resp.read()
+    except urllib.error.HTTPError as exc:
+        _fish_log.warning("fish tts http=%d elapsed=%.1fs",
+                          exc.code, time.monotonic() - started)
+        err = _fish_http_error(exc.code)
+        # Key/credit/rate-limit errors are not negative-cached: fixing
+        # the cause (or waiting out a limit) should retry immediately.
+        if exc.code in (401, 402, 403, 429):
+            raise err
+        raise remember(err)
+    except Exception as exc:  # timeout / connection failure
+        _fish_log.warning("fish tts %s elapsed=%.1fs",
+                          type(exc).__name__,
+                          time.monotonic() - started)
+        timed_out = isinstance(exc, TimeoutError) or \
+            "timed out" in str(exc).lower()
+        raise remember(ApiError(
+            502,
+            f"Fish Audio took too long to answer (no reply within "
+            f"{timeout:.0f} seconds). Wait a few seconds and try again."
+            if timed_out else
+            "Could not reach Fish Audio (connection failed). "
+            "Try again in a minute."))
+    if audio:
+        _fish_log.info("fish tts ok elapsed=%.1fs bytes=%d",
+                       time.monotonic() - started, len(audio))
+        return audio
+    _fish_log.warning("fish tts empty elapsed=%.1fs",
+                      time.monotonic() - started)
+    raise remember(ApiError(502, "Fish Audio returned no audio. "
+                                 "Try again."))
 
+
+def _fish_tts_one(text: str, reference_id: str | None = None,
+                  adjustments: dict | None = None) -> bytes:
+    """One Fish synthesis: a single attempt, up to 90s.
+
+    Evidence 2026-12-30: a direct s3-pro-free call with the same
+    voice/text succeeded in 44s, but the app capped each attempt at
+    25s and retried, so any free-tier queue over 25s always failed
+    twice. Fish free queueing is slow, not broken: wait once, up to
+    90s, with the minimal known-good payload, and never regenerate
+    the same request as a retry or client fallback. Concurrent
+    duplicates (stream + fallback, double tap) share this one call;
+    safe logging only (elapsed, exception type / HTTP code, bytes).
+    """
+    ref = reference_id or os.environ.get("FISH_REFERENCE_ID",
+                                         DEFAULT_REFERENCE_ID)
+    adj = _validate_voice_adjustments(adjustments)
+    fail_key = hashlib.sha256(json.dumps(
+        [text[:1000], ref, adj], sort_keys=True).encode()).hexdigest()
+    with _fish_failures_lock:
+        entry = _fish_inflight.get(fail_key)
+        if entry is None:
+            entry = {"event": threading.Event(), "audio": None,
+                     "error": None}
+            _fish_inflight[fail_key] = entry
+            leader = True
+        else:
+            leader = False
+    if not leader:
+        # Same text+voice+adjustments already generating: wait for
+        # that one result instead of sending Fish a second request.
+        if not entry["event"].wait(_fish_timeout() + 15):
+            raise ApiError(502, "Fish Audio took too long to answer. "
+                                "Wait a few seconds and try again.")
+        if entry["error"] is not None:
+            raise entry["error"]
+        return entry["audio"]
+    try:
+        entry["audio"] = _fish_tts_once(text, ref, adj, fail_key)
+        return entry["audio"]
+    except BaseException as exc:
+        entry["error"] = exc
+        raise
+    finally:
+        with _fish_failures_lock:
+            _fish_inflight.pop(fail_key, None)
+        entry["event"].set()
 
 def _split_voice_chunks(text: str, limit: int = 160) -> list[str]:
     """Sentence chunks for parallel synthesis of long notes."""
