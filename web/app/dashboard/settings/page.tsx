@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import DropdownSection from "@/components/DropdownSection";
 import VoicePicker from "@/components/VoicePicker";
+import ThemePicker from "@/components/ThemePicker";
 import { api, Memory, savedToken } from "@/lib/api";
 import { loadSelectedVoice, saveSelectedVoice } from "@/lib/voices";
 
@@ -28,8 +29,8 @@ const simpleSettings = [
     icon: "◐",
     title: "Appearance",
     subtitle: "The look and feel of your workspace",
-    badge: "COMING SOON",
-    note: "Theme controls coming soon.",
+    badge: "5 THEMES",
+    note: "Pick the look that fits you best.",
   },
   {
     id: "privacy",
@@ -107,7 +108,6 @@ export default function SettingsPage() {
 
   const personality = setting("personality");
   const communication = setting("communication");
-  const appearance = setting("appearance");
   const privacy = setting("privacy");
   const permissions = setting("permissions");
   const notifications = setting("notifications");
@@ -218,7 +218,11 @@ export default function SettingsPage() {
         </p>
       </DropdownSection>
 
-      {[appearance, privacy, permissions, notifications].map((item) => (
+      <DropdownSection id="appearance" icon="◐" title="Appearance" subtitle="Five premium looks — pick your best" badge="5 THEMES">
+        <ThemePicker />
+      </DropdownSection>
+
+      {[privacy, permissions, notifications].map((item) => (
         <DropdownSection key={item.id} id={item.id} icon={item.icon} title={item.title} subtitle={item.subtitle} badge={item.badge}>
           <p className="settings-note">{item.note}</p>
         </DropdownSection>
