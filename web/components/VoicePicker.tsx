@@ -128,11 +128,11 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
   // Noticeable dropdowns: bold title, strong red border + glow, tall
   // tap row. No little arrow — the border/glow carries the affordance,
   // and aria-expanded still announces open/closed.
-  const dropdown = (isOpen: boolean): React.CSSProperties => ({ marginTop: 12, border: `2px solid ${isOpen ? "#e10600" : "rgba(225,6,0,.55)"}`, borderRadius: 16, background: isOpen ? "linear-gradient(160deg,#fff1f0,#ffffff 65%)" : "linear-gradient(160deg,#fff7f6,#ffffff 70%)", boxShadow: isOpen ? "0 0 0 1px rgba(225,6,0,.35),0 0 26px rgba(255,110,90,.65),0 8px 26px rgba(225,6,0,.22)" : "0 0 0 1px rgba(225,6,0,.22),0 0 18px rgba(255,110,90,.5),0 6px 20px rgba(225,6,0,.16)", overflow: "hidden" });
+  const dropdown = (isOpen: boolean): React.CSSProperties => ({ marginTop: 12, border: `1px solid ${isOpen ? "rgba(190,90,80,.38)" : "rgba(190,120,110,.22)"}`, borderRadius: 16, background: isOpen ? "linear-gradient(160deg,#fdf0ec,#fffaf7 60%,#f7f1ee)" : "linear-gradient(160deg,#fbf3f0,#fffdfb 65%,#f6f1ef)", boxShadow: "0 10px 28px rgba(90,55,50,.08),0 2px 8px rgba(90,55,50,.05)", overflow: "hidden" });
   const dropdownButton: React.CSSProperties = { width: "100%", minHeight: 74, display: "flex", alignItems: "center", gap: 12, padding: "16px 18px", border: 0, background: "transparent", color: "#191919", cursor: "pointer", textAlign: "left", fontFamily: "inherit" };
   const dropdownTitle: React.CSSProperties = { display: "block", fontSize: 19, fontWeight: 800, lineHeight: 1.25, letterSpacing: ".01em" };
   const dropdownSub: React.CSSProperties = { display: "block", marginTop: 3, fontSize: 14, fontWeight: 600, lineHeight: 1.45, color: "#8f0400" };
-  const dropdownBody: React.CSSProperties = { padding: "4px 18px 18px", borderTop: "2px solid rgba(225,6,0,.18)" };
+  const dropdownBody: React.CSSProperties = { padding: "4px 18px 18px", borderTop: "1px solid rgba(190,120,110,.16)" };
   const voiceRow = (selected: boolean): React.CSSProperties => ({
     width: "100%", minHeight: 52, display: "flex", alignItems: "center", gap: 12,
     padding: "10px 4px", border: 0, borderBottom: "1px solid #f0f0f0",
