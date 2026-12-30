@@ -1953,3 +1953,35 @@ body{background:#fff!important;color:#191919!important}
 @media(max-width:380px){
   .mobile-brand .brand-compact .brand-orb{width:42px}
   .mobile-brand .brand-compact .brand-name-img{width:min(132px,40vw)}}
+
+/* Premium blended correction (2026-12-30, Musk): NO ring/glow cards.
+   Soft gradient + richer colour INSIDE, gentle shadow. Only Generate
+   gets a little glow. Bold/noticeable stays, clickable never dim. */
+.voice-studio button:not(:disabled),.voice-studio select:not(:disabled),
+.voice-studio input[type="range"]:not(:disabled),
+.voice-studio input[type="checkbox"]:not(:disabled),.voice-studio a[href]{
+  box-shadow:0 6px 18px rgba(90,55,50,.07)!important}
+.voice-studio button:not(:disabled):hover,.voice-studio button:not(:disabled):focus-visible,
+.voice-studio select:not(:disabled):focus-visible,.voice-studio a[href]:focus-visible{
+  box-shadow:0 8px 22px rgba(90,55,50,.10)!important;outline:2px solid rgba(150,70,60,.45);outline-offset:2px}
+.voice-studio .studio-generate,.voice-studio .studio-generate:disabled{
+  background:linear-gradient(135deg,#e8453a,#c81e1e 55%,#a81212)!important;
+  box-shadow:0 6px 20px rgba(200,40,30,.28),0 0 12px rgba(255,120,100,.22)!important}
+.voice-studio button:disabled,.voice-studio select:disabled,.voice-studio input:disabled{
+  opacity:.82;box-shadow:none!important}
+.sidebar nav a,.history-dropdown-button,.settings-bar>button,.muse-menu-tools a,
+.settings-bar-list a,.plain-chat .muse-side-nav a,.muse-side-nav a,.muse-settings-bar a,
+.mobile-nav a{box-shadow:none!important}
+.sidebar nav a:hover,.sidebar nav a:focus-visible,.history-dropdown-button:hover,
+.settings-bar>button:hover,.muse-menu-tools a:hover,.settings-bar-list a:hover,
+.plain-chat .muse-side-nav a:hover,.muse-side-nav a:hover,.muse-settings-bar a:hover{
+  background:linear-gradient(120deg,#fdf0ec,#f8f3f1)!important;
+  box-shadow:0 6px 18px rgba(90,55,50,.08)!important;outline:none}
+.sidebar nav a.active,.plain-chat .muse-side-nav a.active,.muse-side-nav a.active,
+.mobile-nav a.active{
+  background:linear-gradient(120deg,#fbe7e1,#f6ece9)!important;color:#8a2a22!important;
+  box-shadow:0 6px 18px rgba(90,55,50,.08)!important;outline:none}
+.sidebar .side-label,.muse-menu-label,.muse-side-label{color:#9a4a42!important}
+.muse-menu-soon small,.muse-soon small{color:#9a4a42}
+.voice-studio button.studio-generate:not(:disabled),.voice-studio button.studio-generate:disabled{
+  box-shadow:0 6px 20px rgba(200,40,30,.28),0 0 12px rgba(255,120,100,.22)!important}

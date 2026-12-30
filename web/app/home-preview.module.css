@@ -22,7 +22,7 @@
   border:1px solid rgba(255,255,255,.9);background:#fdf6f2;
   box-shadow:0 46px 96px rgba(146,96,180,.30),0 18px 40px rgba(255,150,130,.22),inset 0 0 0 1px rgba(255,255,255,.8);
   animation:float 7s ease-in-out infinite}
-@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes float{0%,100%{transform:translateY(0) rotate(-.35deg)}50%{transform:translateY(-7px) rotate(.35deg)}}
 .phoneImg{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 27%}
 .phoneImgFlip{transform:scaleX(-1)}
 /* Screen area of the photoreal asset (measured): x 12.9–81.8%, island ~4% */
@@ -169,3 +169,188 @@
 .sceneFoot{margin-top:auto;padding-top:16px;font-size:12.5px;font-weight:800;color:#b0526b;letter-spacing:.04em}
 .bubble{margin-top:14px}
 .voiceChoice{margin-top:14px}
+
+/* Animated tapping finger (2026-12-30): glides in, presses each control
+   in sync with the scenes, gentle ripple, then retreats. Soft blended
+   tones only — no rings, no heavy color. */
+.genButton{margin:14px auto 0;padding:11px 20px;border-radius:99px;text-align:center;
+  font-size:13.5px;font-weight:800;color:#fff;letter-spacing:.02em;
+  background:linear-gradient(135deg,#ffb199,#f2789f);
+  box-shadow:0 12px 26px rgba(242,120,159,.32),inset 0 1px 0 rgba(255,255,255,.55)}
+.fingerWrap{position:absolute;z-index:6;width:58px;height:136px;margin-left:-29px;
+  pointer-events:none;opacity:0;transform-origin:50% 4%;
+  filter:drop-shadow(0 14px 16px rgba(120,70,50,.35))}
+.finger{display:block;width:100%;height:100%}
+.ripple{position:absolute;left:50%;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;
+  border-radius:50%;border:2px solid rgba(242,120,159,.65);
+  background:radial-gradient(circle,rgba(255,183,165,.35),transparent 68%);opacity:0}
+.fingerVoice{animation:fingerVoice 14s ease-in-out infinite}
+.fingerVoice .ripple{animation:rippleVoice 14s ease-out infinite}
+.fingerChat{animation:fingerChat 15s ease-in-out infinite}
+.fingerChat .ripple{animation:rippleChat 15s ease-out infinite}
+@keyframes fingerVoice{
+  0%{left:108%;top:104%;opacity:0;transform:rotate(26deg)}
+  10%{left:88%;top:94%;opacity:1;transform:rotate(24deg)}
+  17%{left:80%;top:88%;opacity:1;transform:rotate(22deg)}
+  19%{left:80%;top:86%;opacity:1;transform:rotate(22deg) scale(.96)}
+  22%{left:85%;top:93%;opacity:1;transform:rotate(24deg)}
+  28%{left:77%;top:45%;opacity:1;transform:rotate(22deg)}
+  32%{left:68%;top:36%;opacity:1;transform:rotate(20deg)}
+  34%{left:68%;top:34%;opacity:1;transform:rotate(20deg) scale(.96)}
+  37%{left:73%;top:43%;opacity:1;transform:rotate(22deg)}
+  40%{left:36%;top:53%;opacity:1;transform:rotate(20deg)}
+  42%{left:27%;top:46%;opacity:1;transform:rotate(18deg)}
+  43.5%{left:27%;top:44%;opacity:1;transform:rotate(18deg) scale(.96)}
+  47%{left:35%;top:53%;opacity:1;transform:rotate(21deg)}
+  51%{left:59%;top:61%;opacity:1;transform:rotate(23deg)}
+  54%{left:50%;top:54%;opacity:1;transform:rotate(21deg)}
+  56%{left:50%;top:52%;opacity:1;transform:rotate(21deg) scale(.96)}
+  60%{left:67%;top:93%;opacity:.95;transform:rotate(24deg)}
+  68%{left:94%;top:101%;opacity:0;transform:rotate(26deg)}
+  76%{left:31%;top:47%;opacity:1;transform:rotate(19deg)}
+  79%{left:20%;top:38%;opacity:1;transform:rotate(17deg)}
+  81%{left:20%;top:36%;opacity:1;transform:rotate(17deg) scale(.96)}
+  84%{left:27%;top:45%;opacity:1;transform:rotate(20deg)}
+  88%{left:43%;top:56%;opacity:1;transform:rotate(20deg)}
+  90%{left:34%;top:49%;opacity:1;transform:rotate(18deg)}
+  92%{left:34%;top:47%;opacity:1;transform:rotate(18deg) scale(.96)}
+  96%{left:68%;top:93%;opacity:1;transform:rotate(24deg)}
+  100%{left:108%;top:104%;opacity:0;transform:rotate(26deg)}}
+@keyframes rippleVoice{
+  0%,17.5%{opacity:0;transform:scale(.35)}
+  19%{opacity:.6;transform:scale(.55)}
+  22.5%,32.5%{opacity:0;transform:scale(1.55)}
+  34%{opacity:.6;transform:scale(.55)}
+  37.5%,42%{opacity:0;transform:scale(1.55)}
+  43.5%{opacity:.6;transform:scale(.55)}
+  47%,54.5%{opacity:0;transform:scale(1.55)}
+  56%{opacity:.6;transform:scale(.55)}
+  59.5%,79.5%{opacity:0;transform:scale(1.55)}
+  81%{opacity:.6;transform:scale(.55)}
+  84.5%,90.5%{opacity:0;transform:scale(1.55)}
+  92%{opacity:.6;transform:scale(.55)}
+  95.5%,100%{opacity:0;transform:scale(1.55)}}
+@keyframes fingerChat{
+  0%{left:112%;top:108%;opacity:0;transform:rotate(26deg)}
+  2%{left:99%;top:100%;opacity:1;transform:rotate(24deg)}
+  4%{left:88%;top:94%;opacity:1;transform:rotate(22deg)}
+  5.5%{left:88%;top:92%;opacity:1;transform:rotate(22deg) scale(.96)}
+  8%{left:98%;top:100%;opacity:1;transform:rotate(24deg)}
+  12%,33%{left:112%;top:108%;opacity:0;transform:rotate(26deg)}
+  35%{left:99%;top:100%;opacity:1;transform:rotate(24deg)}
+  37.5%{left:88%;top:94%;opacity:1;transform:rotate(22deg)}
+  39%{left:88%;top:92%;opacity:1;transform:rotate(22deg) scale(.96)}
+  41.5%{left:98%;top:100%;opacity:1;transform:rotate(24deg)}
+  45.5%,66.5%{left:112%;top:108%;opacity:0;transform:rotate(26deg)}
+  68.5%{left:99%;top:100%;opacity:1;transform:rotate(24deg)}
+  71%{left:88%;top:94%;opacity:1;transform:rotate(22deg)}
+  72.5%{left:88%;top:92%;opacity:1;transform:rotate(22deg) scale(.96)}
+  75%{left:98%;top:100%;opacity:1;transform:rotate(24deg)}
+  79%,100%{left:112%;top:108%;opacity:0;transform:rotate(26deg)}}
+@keyframes rippleChat{
+  0%,4%{opacity:0;transform:scale(.35)}
+  5.5%{opacity:.6;transform:scale(.55)}
+  9%,37.5%{opacity:0;transform:scale(1.55)}
+  39%{opacity:.6;transform:scale(.55)}
+  42.5%,71%{opacity:0;transform:scale(1.55)}
+  72.5%{opacity:.6;transform:scale(.55)}
+  76%,100%{opacity:0;transform:scale(1.55)}}
+/* Pressed-control feedback, synced to the finger taps */
+.scene:first-child .sceneFoot{transform-origin:100% 50%;animation:pressFoot 14s ease-in-out infinite}
+.voiceChoice{animation:pressVoice 14s ease-in-out infinite}
+.tags span:first-child{animation:pressTag 14s ease-in-out infinite}
+.genButton{animation:pressGen 14s ease-in-out infinite}
+.play{animation:pressPlay 14s ease-in-out infinite}
+.sendRow span:first-child{animation:pressSend 14s ease-in-out infinite}
+.composer .send{animation:pressChatSend 15s ease-in-out infinite}
+@keyframes pressFoot{0%,17%{transform:scale(1)}19%{transform:scale(.93)}22%,100%{transform:scale(1)}}
+@keyframes pressVoice{0%,32%{transform:scale(1)}34%{transform:scale(.96)}37%,100%{transform:scale(1)}}
+@keyframes pressTag{0%,42%{transform:scale(1)}43.5%{transform:scale(.9)}47%,100%{transform:scale(1)}}
+@keyframes pressGen{0%,54%{transform:scale(1)}56%{transform:scale(.94)}60%,100%{transform:scale(1)}}
+@keyframes pressPlay{0%,79%{transform:scale(1)}81%{transform:scale(.9)}84%,100%{transform:scale(1)}}
+@keyframes pressSend{0%,90%{transform:scale(1)}92%{transform:scale(.9)}96%,100%{transform:scale(1)}}
+@keyframes pressChatSend{0%,4%{transform:scale(1)}5.5%{transform:scale(.88)}8%,37.5%{transform:scale(1)}
+  39%{transform:scale(.88)}41.5%,71%{transform:scale(1)}72.5%{transform:scale(.88)}75%,100%{transform:scale(1)}}
+@media(max-width:430px){.fingerWrap{width:50px;height:117px;margin-left:-25px}}
+@media(prefers-reduced-motion:reduce){
+  .fingerWrap{display:none}
+  .scene:first-child .sceneFoot,.voiceChoice,.tags span:first-child,.genButton,
+  .play,.sendRow span:first-child,.composer .send{animation:none}}
+
+/* Logo assembling intro (2026-12-30): orb -> M U S K -> AI center,
+   then sweeps up to the nav lockup position; phone tutorial appears. */
+.intro{position:fixed;inset:0;z-index:60;display:grid;place-items:center;pointer-events:none;
+  background:
+    radial-gradient(560px 380px at 22% 18%,rgba(255,183,165,.55),transparent 65%),
+    radial-gradient(640px 420px at 82% 22%,rgba(196,181,253,.5),transparent 65%),
+    radial-gradient(520px 380px at 55% 88%,rgba(167,243,208,.45),transparent 65%),
+    linear-gradient(165deg,#fff8f3,#fdf1ec 55%,#f6eefc);
+  animation:introBg 2.6s ease-in-out both}
+@keyframes introBg{0%,62%{opacity:1;visibility:visible}
+  86%,100%{opacity:0;visibility:hidden}}
+.introLockup{--intro-tx:calc(-50vw + max(233px,(100vw - 1180px)/2 + 201px));
+  --intro-ty:calc(-50vh + 63px);--intro-scale:.77;
+  position:relative;display:flex;align-items:center;gap:14px;
+  animation:introSweep 2.6s cubic-bezier(.65,.05,.25,1) both}
+@keyframes introSweep{
+  0%,58%{transform:none;opacity:1}
+  82%{transform:translate(var(--intro-tx),var(--intro-ty)) scale(var(--intro-scale));opacity:1}
+  90%,100%{transform:translate(var(--intro-tx),var(--intro-ty)) scale(var(--intro-scale));opacity:0}}
+.introLockup::after{content:"";position:absolute;inset:-12px -18px;pointer-events:none;
+  background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.75) 50%,transparent 65%);
+  transform:translateX(-110%);animation:introSheen 2.6s ease-in-out both}
+@keyframes introSheen{0%,48%{transform:translateX(-110%);opacity:0}
+  54%{opacity:1}62%,100%{transform:translateX(110%);opacity:0}}
+.introOrb{width:118px;height:auto;object-fit:contain;
+  filter:drop-shadow(0 18px 30px rgba(242,120,159,.35));
+  animation:introOrb .6s cubic-bezier(.2,.9,.25,1.35) both}
+@keyframes introOrb{from{opacity:0;transform:scale(.4) rotate(-14deg);filter:blur(6px)}
+  to{opacity:1;transform:none;filter:drop-shadow(0 18px 30px rgba(242,120,159,.35))}}
+.introWord{display:flex;align-items:baseline;gap:.04em;
+  font-family:Georgia,'Times New Roman',serif;font-size:66px;font-weight:700;line-height:1;
+  letter-spacing:.06em;color:#3d3148}
+.introWord>span{display:inline-block;animation:introLetter .55s cubic-bezier(.2,.9,.3,1.25) both}
+.introWord>span:nth-child(1){animation-delay:.45s}
+.introWord>span:nth-child(2){animation-delay:.58s}
+.introWord>span:nth-child(3){animation-delay:.71s}
+.introWord>span:nth-child(4){animation-delay:.84s}
+@keyframes introLetter{from{opacity:0;transform:translateY(34px) scale(.7);filter:blur(5px)}
+  to{opacity:1;transform:none;filter:none}}
+.introAi{display:inline-flex;gap:.04em;margin-left:.28em;
+ }
+.introAi span{display:inline-block;background:linear-gradient(120deg,#f2789f,#a78bfa);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  animation:introAi .5s cubic-bezier(.2,.9,.3,1.25) both}
+.introAi span:first-child{animation-delay:1.02s}
+.introAi span:last-child{animation-delay:1.14s}
+@keyframes introAi{from{opacity:0;transform:translateY(-30px) scale(.7);filter:blur(5px)}
+  to{opacity:1;transform:none;filter:none}}
+/* Real nav lockup fades in exactly as the intro lockup lands on it */
+.introHeader :global(.home-lockup){animation:introNavIn 2.6s ease-in-out both}
+@keyframes introNavIn{0%,80%{opacity:0}90%,100%{opacity:1}}
+/* Phone tutorial appears immediately after the sweep */
+.reveal{animation:sectionIn .75s cubic-bezier(.2,.8,.3,1) 2.05s both}
+@keyframes sectionIn{from{opacity:0;transform:translateY(34px) scale(.985)}
+  to{opacity:1;transform:none}}
+@media(max-width:760px){
+  .introLockup{--intro-tx:calc(-50vw + 144px);--intro-ty:calc(-50vh + 42px);
+    --intro-scale:.7;gap:10px}
+  .introOrb{width:84px}
+  .introWord{font-size:45px}
+}
+@media(prefers-reduced-motion:reduce){
+  .intro{display:none}
+  .introHeader :global(.home-lockup),.reveal{animation:none;opacity:1}}
+/* Tutorial timeline starts when the phone appears after the intro */
+.reveal .progress span,.reveal .dots span,.reveal .steps li,
+.reveal .fingerVoice,.reveal .fingerVoice .ripple,
+.reveal .scene:first-child .sceneFoot,.reveal .voiceChoice,
+.reveal .tags span:first-child,.reveal .genButton,.reveal .play,
+.reveal .sendRow span:first-child{animation-delay:2.1s}
+.reveal .scene{animation-delay:2.1s}
+.reveal .scene:nth-child(2),.reveal .dots span:nth-child(2),
+.reveal .steps li:nth-child(2){animation-delay:5.6s}
+.reveal .scene:nth-child(3),.reveal .dots span:nth-child(3),
+.reveal .steps li:nth-child(3){animation-delay:9.1s}
+.reveal .scene:nth-child(4),.reveal .dots span:nth-child(4),
+.reveal .steps li:nth-child(4){animation-delay:12.6s}

@@ -29,6 +29,36 @@ const demoSteps = [
   ["Listen / send", "WhatsApp, Telegram, Discord."],
 ];
 
+/* Realistic tapping finger: skin-gradient SVG index finger with nail,
+   knuckle creases and soft shadow. It glides in from the lower right,
+   presses each control in sync with the scenes, with a gentle ripple. */
+function FingerTap({ variant }: { variant: "voice" | "chat" }) {
+  const id = `skin-${variant}`;
+  return (
+    <span className={`${pv.fingerWrap} ${variant === "voice" ? pv.fingerVoice : pv.fingerChat}`} aria-hidden="true">
+      <span className={pv.ripple} />
+      <svg className={pv.finger} viewBox="0 0 72 168" fill="none">
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#c98a5f" />
+            <stop offset=".28" stopColor="#eebd97" />
+            <stop offset=".55" stopColor="#f6cfab" />
+            <stop offset=".82" stopColor="#e3a878" />
+            <stop offset="1" stopColor="#c07f52" />
+          </linearGradient>
+        </defs>
+        <path d="M36 3c10 0 17 8 18 20l3 44c1 13 6 24 11 36 6 15 4 34-5 48-8 12-20 17-30 15-11-2-19-11-21-24-2-15 1-30 3-45l4-52C20 22 25 3 36 3Z" fill={`url(#${id})`} />
+        <path d="M20 44c-1 18-3 36-5 54-1 12 1 24 6 34" stroke="#b97a4e" strokeWidth="3" strokeLinecap="round" opacity=".45" />
+        <path d="M54 42c2 16 4 30 9 44" stroke="#a96f45" strokeWidth="3" strokeLinecap="round" opacity=".35" />
+        <ellipse cx="37" cy="20" rx="10.5" ry="14" fill="#f7ddd2" opacity=".95" />
+        <ellipse cx="37" cy="15" rx="7" ry="8.5" fill="#fff1e8" opacity=".9" />
+        <path d="M25 66c8 4 16 4 24 0M24 104c9 5 18 5 27 0" stroke="#b97a4e" strokeWidth="2.6" strokeLinecap="round" opacity=".5" />
+        <path d="M27 58c7 3 14 3 21 0M26 96c8 4 16 4 24 0" stroke="#f8d7b8" strokeWidth="2.2" strokeLinecap="round" opacity=".65" />
+      </svg>
+    </span>
+  );
+}
+
 export default function Landing() {
   return (
     <main id="main-content" tabIndex={-1} className="landing home-neat">
@@ -37,9 +67,22 @@ export default function Landing() {
       <span className="home-aurora home-aurora-b" aria-hidden="true" />
       <span className="home-aurora home-aurora-c" aria-hidden="true" />
 
+      {/* Intro on open: orb, then M U S K, then AI assemble center;
+          the assembled lockup sweeps up to the nav position, then the
+          phone tutorial appears. Decorative; real header takes over. */}
+      <div className={pv.intro} aria-hidden="true">
+        <div className={pv.introLockup}>
+          <img className={pv.introOrb} src="/musk-ai-orb.webp" alt="" width={547} height={485} decoding="async" fetchPriority="high" />
+          <span className={pv.introWord}>
+            <span>M</span><span>U</span><span>S</span><span>K</span>
+            <span className={pv.introAi}><span>A</span><span>I</span></span>
+          </span>
+        </div>
+      </div>
+
 
       {/* The ONE letter-heading: transparent orb pops, name merges beside it. No card, no second logo. */}
-      <header className="home-letterhead wrap">
+      <header className={`home-letterhead wrap ${pv.introHeader}`}>
         <div className="home-letterhead-row">
           <a className="home-lockup" href="/" aria-label="Musk AI — home">
             <img className="home-orb" src="/musk-ai-orb.webp" alt="" width={547} height={485} decoding="async" fetchPriority="high" />
@@ -50,7 +93,7 @@ export default function Landing() {
       </header>
 
       {/* Voice tutorial first: big photoreal hand-held iPhone, playing. */}
-      <section id="watch" className={`home-section home-preview-section wrap ${pv.section}`} aria-labelledby="watch-heading">
+      <section id="watch" className={`home-section home-preview-section wrap ${pv.section} ${pv.reveal}`} aria-labelledby="watch-heading">
         <div className={pv.head}>
           <div>
             <p className="eyebrow">WATCH IT WORK</p>
@@ -84,6 +127,7 @@ export default function Landing() {
                       {Array.from({ length: 18 }).map((_, i) => <span key={i} style={{ animationDelay: `${(i % 8) * 0.09}s` }} />)}
                     </div>
                     <div className={pv.genBar}><span /></div>
+                    <p className={pv.genButton}>Generate voice</p>
                     <p className={pv.sceneFoot}>Making your voice…</p>
                   </div>
                   <div className={pv.scene}>
@@ -99,6 +143,7 @@ export default function Landing() {
                     <p className={pv.sceneFoot}>Listen first, then send</p>
                   </div>
                 </div>
+                <FingerTap variant="voice" />
               </div>
               <span className={pv.glare} aria-hidden="true" />
             </div>
@@ -142,6 +187,7 @@ export default function Landing() {
                   ))}
                 </div>
                 <p className={pv.composer}><span className={pv.plus}>＋</span><span className={pv.ask}>Ask T-Wise…</span><span>🎙</span><span className={pv.send}>↑</span></p>
+                <FingerTap variant="chat" />
               </div>
               <span className={pv.glare} aria-hidden="true" />
             </div>
