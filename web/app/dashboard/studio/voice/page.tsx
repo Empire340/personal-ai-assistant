@@ -46,11 +46,14 @@ function friendlyVoiceError(caught: unknown): string {
 }
 type ShareTarget = "WhatsApp" | "Telegram" | "Signal" | "Discord";
 type ShareSpec = { format: "ogg" | "m4a"; filename: string; mime: string; title: string; url?: string };
+/** Every generated voice note file is named exactly "voice message"
+ *  plus its format extension, in every app, download and webhook. */
+const voiceMessageFilename = { opus: "voice message.opus", ogg: "voice message.ogg", m4a: "voice message.m4a", mp3: "voice message.mp3" } as const;
 const shareSpecs: Record<ShareTarget, ShareSpec> = {
-  WhatsApp: { format: "ogg", filename: "voice-note.opus", mime: "audio/ogg", title: "Voice note for WhatsApp", url: "https://wa.me/" },
-  Telegram: { format: "ogg", filename: "voice-note.ogg", mime: "audio/ogg", title: "Voice note for Telegram", url: "https://t.me/" },
-  Signal: { format: "m4a", filename: "voice-note.m4a", mime: "audio/mp4", title: "Voice note for Signal" },
-  Discord: { format: "ogg", filename: "voice-note.ogg", mime: "audio/ogg", title: "Voice note for Discord", url: "https://discord.com/channels/@me" },
+  WhatsApp: { format: "ogg", filename: voiceMessageFilename.opus, mime: "audio/ogg", title: "Voice message for WhatsApp", url: "https://wa.me/" },
+  Telegram: { format: "ogg", filename: voiceMessageFilename.ogg, mime: "audio/ogg", title: "Voice message for Telegram", url: "https://t.me/" },
+  Signal: { format: "m4a", filename: voiceMessageFilename.m4a, mime: "audio/mp4", title: "Voice message for Signal" },
+  Discord: { format: "ogg", filename: voiceMessageFilename.ogg, mime: "audio/ogg", title: "Voice message for Discord", url: "https://discord.com/channels/@me" },
 };
 const mimeFor: Record<AudioFormat, string> = { mp3: "audio/mpeg", ogg: "audio/ogg", m4a: "audio/mp4" };
 
@@ -371,16 +374,16 @@ export default function VoiceStudioPage() {
       const encoded = await ensureFormat("ogg");
       const blob = audioBlob(encoded, "audio/ogg"); const { waveform, durationSecs } = await makeWaveform(blob);
       const form = new FormData();
-      form.append("payload_json", JSON.stringify({ content: result.text, flags: 8192, attachments: [{ id: 0, filename: "voice-note.ogg", description: "Voice note", duration_secs: durationSecs, waveform }] }));
-      form.append("files[0]", blob, "voice-note.ogg");
-      setDiscordUpload({ label: "Uploading voice note to Discord", percent: 0, phase: "uploading", fileName: "voice-note.ogg" });
+      form.append("payload_json", JSON.stringify({ content: result.text, flags: 8192, attachments: [{ id: 0, filename: shareSpecs.Discord.filename, description: "Voice message", duration_secs: durationSecs, waveform }] }));
+      form.append("files[0]", blob, shareSpecs.Discord.filename);
+      setDiscordUpload({ label: "Uploading voice note to Discord", percent: 0, phase: "uploading", fileName: shareSpecs.Discord.filename });
       await xhrPostJson(webhook.trim(), form, {
         timeoutMs: 60_000, failureLabel: "Discord upload failed",
         onProgress: progress => setDiscordUpload({
           label: progress.phase === "processing" ? "Uploaded — Discord is posting it" : "Uploading voice note to Discord",
-          percent: progress.percent, phase: progress.phase, fileName: "voice-note.ogg" }),
+          percent: progress.percent, phase: progress.phase, fileName: shareSpecs.Discord.filename }),
       });
-      setDiscordUpload({ label: "Voice note uploaded to Discord", percent: 100, phase: "done", fileName: "voice-note.ogg" });
+      setDiscordUpload({ label: "Voice note uploaded to Discord", percent: 100, phase: "done", fileName: shareSpecs.Discord.filename });
       setNotice("Discord webhook accepted the voice note in the channel this webhook belongs to. This did not send a DM."); setError("");
     } catch (caught) {
       setDiscordUpload(current => current ? { ...current, phase: "error" } : current);
@@ -402,14 +405,14 @@ export default function VoiceStudioPage() {
       {error && <><p className="studio-error" role="alert">{error}</p><button type="button" className="studio-action-button" onClick={() => void generate()} disabled={busy !== null}>Try again</button></>}{notice && <p className="studio-notice" role="status">{notice}</p>}
       {/* Order: generated voice preview, then adjustments, then send. */}
       {result && <VoicePreview result={result} previewUrl={previewUrl} />}
-      <div style={{ marginTop: 12, border: `2px solid ${adjustmentsOpen ? "#e10600" : "rgba(225,6,0,.55)"}`, borderRadius: 16, background: adjustmentsOpen ? "linear-gradient(160deg,#fff1f0,#ffffff 65%)" : "linear-gradient(160deg,#fff7f6,#ffffff 70%)", boxShadow: adjustmentsOpen ? "0 0 0 1px rgba(225,6,0,.35),0 0 26px rgba(255,110,90,.65),0 8px 26px rgba(225,6,0,.22)" : "0 0 0 1px rgba(225,6,0,.22),0 0 18px rgba(255,110,90,.5),0 6px 20px rgba(225,6,0,.16)", overflow: "hidden" }}>
+      <div style={{ marginTop: 12, border: `1px solid ${adjustmentsOpen ? "rgba(190,90,80,.38)" : "rgba(190,120,110,.22)"}`, borderRadius: 16, background: adjustmentsOpen ? "linear-gradient(160deg,#fdf0ec,#fffaf7 60%,#f7f1ee)" : "linear-gradient(160deg,#fbf3f0,#fffdfb 65%,#f6f1ef)", boxShadow: "0 10px 28px rgba(90,55,50,.08),0 2px 8px rgba(90,55,50,.05)", overflow: "hidden" }}>
         <button type="button" aria-expanded={adjustmentsOpen} aria-controls="voice-adjustments-panel"
           onClick={() => setAdjustmentsOpen(open => !open)}
           style={{ width: "100%", minHeight: 74, display: "flex", alignItems: "center", gap: 12, padding: "16px 18px", border: 0, background: "transparent", color: "#191919", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
           <span><span style={{ display: "block", fontSize: 19, fontWeight: 800, lineHeight: 1.25 }}>Voice adjustments</span>
           <span style={{ display: "block", marginTop: 3, fontSize: 14, fontWeight: 600, color: "#8f0400" }}>Speed, pitch, volume, quality</span></span>
         </button>
-        {adjustmentsOpen && <div id="voice-adjustments-panel" style={{ padding: "4px 18px 18px", borderTop: "2px solid rgba(225,6,0,.18)" }}>
+        {adjustmentsOpen && <div id="voice-adjustments-panel" style={{ padding: "4px 18px 18px", borderTop: "1px solid rgba(190,120,110,.16)" }}>
       <div className="voice-speed"><label className="studio-field-label" htmlFor="voice-speed">PACING / SPEED <span>{speed.toFixed(2)}×{speed === 1 ? " · normal" : speed < 1 ? " · slower" : " · faster"}</span></label>
         <div className="voice-speed-row"><span>Slower</span><input id="voice-speed" type="range" min={0.5} max={2} step={0.05} value={speed} onChange={event => setSpeed(Number(event.target.value))} aria-valuetext={`${speed.toFixed(2)} times normal speed`} /><span>Faster</span></div>
         <div className="voice-speed-presets">{[0.75, 1, 1.25, 1.5].map(value => <button key={value} type="button" className={speed === value ? "selected" : ""} onClick={() => setSpeed(value)}>{value.toFixed(2)}×</button>)}</div>
