@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, savedToken } from "@/lib/api";
+import { QUICK_RESPONSE_EVENT, takeSharedText } from "@/lib/shareRouting";
 
 interface PipWindow extends Window { document: Document; close(): void }
 interface PipApi { requestWindow(options?: { width?: number; height?: number }): Promise<PipWindow> }
@@ -18,9 +19,13 @@ export default function ReplyOverlay({ enabled, setEnabled }: { enabled: boolean
   const [pipSupported, setPipSupported] = useState(false);
   useEffect(() => {
     setPipSupported(typeof window !== "undefined" && typeof window.documentPictureInPicture?.requestWindow === "function");
-    const params = new URLSearchParams(window.location.search); const shared = [params.get("text"), params.get("title"), params.get("url")].filter(Boolean).join("\n");
-    if (shared) { setIncoming(shared); setOpen(true); if (!enabled) setEnabled(true); ["text", "title", "url"].forEach(key => params.delete(key)); const query = params.toString(); window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`); }
-  // Share-target parameters are consumed once on mount.
+    // Shared text only arrives here after Musk picks Quick response in
+    // ShareRouter: stashed before a navigation, or via event in-place.
+    const pending = takeSharedText("quick");
+    if (pending) { setIncoming(pending); setOpen(true); if (!enabled) setEnabled(true); }
+    const onQuick = (event: Event) => { const stashed = takeSharedText("quick"); const text = (event as CustomEvent<string>).detail || stashed; if (text) { setIncoming(text); setOpen(true); setEnabled(true); } };
+    window.addEventListener(QUICK_RESPONSE_EVENT, onQuick);
+    return () => window.removeEventListener(QUICK_RESPONSE_EVENT, onQuick);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (!pip) return; const onClose = () => setPip(null); pip.addEventListener("pagehide", onClose); return () => pip.removeEventListener("pagehide", onClose); }, [pip]);

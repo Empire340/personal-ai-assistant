@@ -4,6 +4,7 @@ import { Fragment, ReactNode, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Brand from "@/components/Brand";
 import ReplyOverlay from "@/components/ReplyOverlay";
+import ShareRouter from "@/components/ShareRouter";
 import { api, savedToken } from "@/lib/api";
 
 // Simplified menu (Musk): only four categories. Voice Chat lives inside
@@ -11,13 +12,13 @@ import { api, savedToken } from "@/lib/api";
 // Voice/Reply tools live inside Studio (same voice dropdown). No separate
 // Voice Chat / Conversations / Voice Studio menu items.
 const mainNav = [
-  ["/dashboard", "⌂", "Home"],
+  ["/dashboard", "🏠", "Home"],
   ["/dashboard/ai", "🤖", "AI"],
   ["/dashboard/studio", "🎙", "Studio"],
   ["/dashboard/settings", "⚙", "Settings"],
 ];
 const mobileNav: [string, string, string, string?][] = [
-  ["/dashboard", "⌂", "Home"],
+  ["/dashboard", "🏠", "Home"],
   ["/dashboard/ai", "🤖", "AI", "AI Assistant"],
   ["/dashboard/studio", "🎙", "Studio"],
   ["/dashboard/settings", "⚙", "Settings"],
@@ -133,7 +134,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         <div className="muse-menu-tools"><input value={menuSearch} onChange={e=>setMenuSearch(e.target.value)} placeholder="Search" aria-label="Search menu"/><a href="/dashboard/ai" aria-label="New chat" title="New chat">✎</a></div>
         <nav aria-label="Primary" className="muse-menu-list">
           <div className="muse-menu-label">TABS</div>
-          {(aiActive?[["/dashboard/ai","🤖","Main chat"],["/dashboard","⌂","Home"]]:[["/dashboard","⌂","Home"]]).filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([href,icon,label])=><a key={href} href={href} className={activeClass(href)} aria-current={current(href)}><span>{icon}</span><span className="nav-label">{label}</span></a>)}
+          {(aiActive?[["/dashboard/ai","🤖","Main chat"],["/dashboard","🏠","Home"]]:[["/dashboard","🏠","Home"]]).filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([href,icon,label])=><a key={href} href={href} className={activeClass(href)} aria-current={current(href)}><span>{icon}</span><span className="nav-label">{label}</span></a>)}
           {aiActive&&!menuSearch&&<><span className="muse-menu-soon">📰 Feed <small>Coming Soon</small></span><span className="muse-menu-soon">💡 Ideas <small>Coming Soon</small></span><span className="muse-menu-soon">☑ Goals <small>Coming Soon</small></span></>}
           <div className="history-dropdown"><button type="button" className="history-dropdown-button" aria-expanded={historyOpen} onClick={()=>void toggleHistory()}><span>◷</span> History <span>{historyOpen?"▴":"▾"}</span></button>{historyOpen&&<div className="history-dropdown-list">{historyNote?<p>{historyNote}</p>:historyItems.length?historyItems.filter(m=>m.content.toLowerCase().includes(menuSearch.toLowerCase())).map((m,i)=><button key={m.id??i} type="button" onClick={()=>openHistoryItem(m.content)}>{m.content}</button>):<p>No past chats yet.</p>}</div>}</div>
           <div className="muse-menu-label">MORE</div>
@@ -194,6 +195,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
       </nav>
 
       {/* No floating overlay orb over the plain chat composer. */}
+      <ShareRouter />
       {!aiActive && <ReplyOverlay
         enabled={overlayEnabled}
         setEnabled={(value) => {
