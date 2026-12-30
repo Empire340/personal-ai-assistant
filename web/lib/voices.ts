@@ -1,4 +1,5 @@
-import { API_URL, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { apiUpload, type UploadProgress } from "@/lib/upload";
 import { isEcho as isEchoText, normalizeSpeech, shouldBargeIn, silenceDelayMs } from "@/lib/voiceLogic";
 
 export type VoiceOption = { id: string; name: string; gender: "Female" | "Male"; description: string; isDefault?: boolean };
@@ -177,38 +178,24 @@ export async function searchVoices(query: string, token: string): Promise<VoiceS
   return Array.isArray(result.voices) ? result.voices : [];
 }
 
-/** POST /voices/clone (multipart). Uses fetch directly because the
- *  shared api() helper forces a JSON content type; FormData must set
- *  its own multipart boundary. Owner-only on the server. */
+/** POST /voices/clone (multipart) with real upload progress: the
+ *  percentage bar tracks bytes sent, then stays at 100% "processing"
+ *  while Fish creates the clone. Owner-only on the server. */
 export async function cloneVoice(
   input: { name: string; file: File; consent: boolean; transcript?: string },
   token: string,
+  onProgress?: (progress: UploadProgress) => void,
 ): Promise<VoiceCloneResult> {
   const form = new FormData();
   form.append("name", input.name.trim());
   form.append("consent", input.consent ? "true" : "false");
   if (input.transcript?.trim()) form.append("transcript", input.transcript.trim());
   form.append("audio", input.file, input.file.name);
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}/voices/clone`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: form,
-      cache: "no-store",
-      signal: AbortSignal.timeout(150_000),
-    });
-  } catch {
-    throw new Error("Could not reach the Personal AI service to clone the voice. Check the API URL and try again.");
-  }
-  const data = await response.json().catch(() => ({})) as {
-    detail?: unknown;
-  } & Partial<VoiceCloneResult>;
-  if (!response.ok) {
-    throw new Error(typeof data.detail === "string" && data.detail
-      ? `${data.detail} (HTTP ${response.status})`
-      : `Voice clone failed (${response.status}).`);
-  }
+  const data = await apiUpload<Partial<VoiceCloneResult>>("/voices/clone", form, token, {
+    timeoutMs: 150_000,
+    onProgress,
+    failureLabel: "Voice clone failed",
+  });
   if (!data.reference_id) {
     throw new Error("The service did not return a cloned voice ID. Nothing was selected.");
   }
