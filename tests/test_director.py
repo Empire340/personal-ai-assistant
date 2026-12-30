@@ -2,7 +2,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from personal_ai.director import anchor_steady, direct, rule_tag
+from personal_ai.director import apply_pace, anchor_steady, preserves, direct, rule_tag
 
 
 class SlowProvider:
@@ -88,3 +88,60 @@ class DirectorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PunctuationDistributionTests(unittest.TestCase):
+    def test_commas_pause_stop_distributed_not_clustered(self):
+        out = rule_tag(
+            "Well I don’t know if you truly mean to make me angry or "
+            "not but you still haven’t done what I asked you to do "
+            "that was supposed to make me happy")
+        self.assertIn("Well, I don’t know", out)
+        self.assertIn("or not, [short pause]", out)
+        self.assertTrue(out.endswith("make me happy."))
+        # Inserted cue sits mid-message, not clustered with tone tag.
+        self.assertGreater(out.index("[short pause]"), 60)
+
+    def test_question_mark_and_short_phrase_untouched(self):
+        self.assertTrue(rule_tag("Why do you love getting me angry")
+                        .endswith("angry?"))
+        self.assertIn("fish and chips.", rule_tag("fish and chips"))
+
+    def test_existing_punctuation_and_words_preserved(self):
+        out = rule_tag("Hello, how are you today?")
+        self.assertIn("Hello, how are you today?", out)
+        self.assertNotIn(",,", out)
+
+    def test_tags_spread_across_long_message(self):
+        out = rule_tag(
+            "I am sorry I missed your call yesterday. I was busy all "
+            "day and I could not answer because my phone was dead and "
+            "I only saw your message this morning when I woke up")
+        positions = [m.start() for m in __import__("re").finditer(
+            r"\[(?:short pause|pause|soft sigh)\]", out)]
+        self.assertGreaterEqual(len(positions), 2)
+        self.assertGreater(positions[-1] - positions[0], 40)
+
+
+class PaceTests(unittest.TestCase):
+    TEXT = ("Well I do not know if you truly mean to make me angry "
+            "or not but you still have not done what I asked and that "
+            "was supposed to make me happy because I waited a long "
+            "time and I told you many times before today")
+
+    def test_calm_slow_distributes_pauses_and_breaths(self):
+        out = apply_pace(self.TEXT, -3)
+        self.assertIn("very calm and gentle", out)
+        self.assertGreaterEqual(out.count("[long pause]") + out.count("[deep breath]"), 2)
+        self.assertTrue(preserves(self.TEXT, out))
+
+    def test_fast_fluent_thins_pauses(self):
+        tagged = "[warm] Hello there [long pause] my friend [pause] how are you [long pause] today now"
+        out = apply_pace(tagged, 3)
+        self.assertIn("speaking fast and smoothly", out)
+        self.assertNotIn("[long pause]", out)
+        self.assertLess(out.count("[short pause]"), 3)
+
+    def test_natural_unchanged_and_words_preserved(self):
+        self.assertEqual(apply_pace(self.TEXT, 0), self.TEXT)
+        for pace in (-2, -0.5, 0.5, 2):
+            self.assertTrue(preserves(self.TEXT, apply_pace(self.TEXT, pace)))

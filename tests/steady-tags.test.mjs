@@ -17,3 +17,6 @@ for (const cue of ['"long break": "long pause"', '"quick pause": "short pause"',
 assert.ok(!/const plain = value\.replace.*\n.*return `\$\{tag\} \$\{plain\}`/.test(page));
 assert.match(page, /every tag keeps the same steady, natural voice/);
 console.log("steady-tags ok");
+assert.match(page, /function enhancePunctuation/);
+assert.match(page, /function distributeTags/);
+assert.match(page, /never clustered/);

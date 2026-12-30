@@ -1,0 +1,11 @@
+import assert from 'node:assert';import fs from 'node:fs';
+const page=fs.readFileSync(new URL('../web/app/dashboard/page.tsx',import.meta.url),'utf8');
+const dd=fs.readFileSync(new URL('../web/components/DropdownSection.tsx',import.meta.url),'utf8');
+const css=fs.readFileSync(new URL('../web/components/DropdownSection.module.css',import.meta.url),'utf8');
+for(const r of ['/dashboard/ai','/dashboard/studio/voice','/dashboard/studio/reply','/dashboard/studio/image','/dashboard/settings'])assert(page.includes(r),r);
+assert(!page.includes('↗')&&!dd.includes('⌄')&&!css.includes('.chevron'));
+assert(dd.includes('togglePill')&&page.includes('openPill')&&css.includes('--theme-surface'));
+console.log('dashboard-home-design ok');
+const settings=fs.readFileSync(new URL('../web/app/dashboard/settings/page.tsx',import.meta.url),'utf8');
+assert(settings.includes('home.hero')&&settings.includes('<ThemePicker')&&settings.includes('<VoicePicker'));
+assert(css.includes('.theme-card')&&css.includes('.settings-note'));

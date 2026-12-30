@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const page = readFileSync(new URL("../web/app/dashboard/studio/voice/page.tsx", import.meta.url), "utf8");
+assert.match(page, /PACE &amp; TONE/);
+assert.match(page, /Calm &amp; gentle/);
+assert.match(page, /Fast &amp; fluent/);
+assert.match(page, /natural pauses, stops and breath breaks/);
+assert.match(page, /pace: snapshot\.pace/);
+assert.doesNotMatch(page, /id="voice-pitch"|id="voice-speed"|PITCH <span>/);
+console.log("voice-pace ok");

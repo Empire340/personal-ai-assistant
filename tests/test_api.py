@@ -1062,45 +1062,49 @@ class PreviewFirstSingleFormatTests(unittest.TestCase):
                 core.voice_formats_for(self.user, out["voice_id"],
                                        format="flac")
 
-    def test_voice_speed_preview_share_and_validation(self):
+    def test_voice_pace_generation_preview_share_and_validation(self):
+        # Pace steers Fish generation (direction + pauses), never
+        # pitch/tempo post-processing Musk rejected.
         fish = mock.Mock(return_value=b"mp3bytes")
         seen = []
         def fake_convert(audio, args):
             seen.append((audio, list(args)))
-            return b"sped" if any("atempo" in a or "rubberband" in a for a in args) else b"conv"
+            return b"conv"
+        long_text = ("Well I do not know if you truly mean to make me "
+                     "angry or not but you still have not done what I "
+                     "asked and that was supposed to make me happy "
+                     "because I waited a long time")
         with mock.patch.object(core, "_fish_tts_raw", fish), \
              mock.patch.object(core, "_convert", side_effect=fake_convert), \
              mock.patch.object(core, "_convert_m4a", return_value=b"m4a"):
-            preview = core.voice(self.user, "Hello", preview=True, speed=1.5, pitch=3)
-            self.assertEqual(preview["speed"], 1.5)
-            self.assertEqual(preview["pitch"], 3.0)
+            preview = core.voice(self.user, long_text, preview=True, pace=-3)
+            self.assertEqual(preview["pace"], -3.0)
             import base64 as _b64
-            self.assertEqual(_b64.b64decode(preview["audio_base64"]), b"sped")
-            # Subtle natural pitch: half shift + formant preserved.
-            self.assertTrue(any("rubberband=pitch=1.090508:tempo=1.5000:formant=preserved" in a
-                                for _, args in seen for a in args))
-            # Fish steers the rest via bracket direction (higher/brighter).
-            self.assertIn("higher-pitched", fish.call_args[0][0])
-            # Share format converts from the sped audio, Fish not re-called.
+            self.assertEqual(_b64.b64decode(preview["audio_base64"]),
+                             b"mp3bytes")  # no post-processed audio
+            directed = fish.call_args[0][0]
+            self.assertIn("very calm and gentle", directed)
+            self.assertIn("speaking slowly", directed)
+            self.assertTrue("[long pause]" in directed
+                            or "[deep breath]" in directed)
+            self.assertNotIn("lower-pitched", directed)
+            self.assertFalse(any("atempo" in a or "rubberband" in a
+                                 for _, args in seen for a in args))
             out = core.voice_formats_for(self.user, preview["voice_id"],
                                          format="ogg")
             self.assertTrue(out["formats"]["ogg"])
-            self.assertEqual(seen[-1][0], b"sped")
-            # Pitched raw was Fish-directed, so plain pace synthesizes
-            # once more, then its raw is cached for other paces.
-            slow = core.voice(self.user, "Hello", preview=True, speed=0.75)
-            self.assertEqual(slow["speed"], 0.75)
-            self.assertNotEqual(slow["voice_id"], preview["voice_id"])
-            self.assertEqual(fish.call_count, 2)
-            core.voice(self.user, "Hello", preview=True, speed=1.25)
-            self.assertEqual(fish.call_count, 2)
-            for bad_pitch in (-4, 4, "high"):
+            fast = core.voice(self.user, long_text, preview=True, pace=3)
+            self.assertEqual(fast["pace"], 3.0)
+            self.assertNotEqual(fast["voice_id"], preview["voice_id"])
+            self.assertIn("speaking fast and smoothly",
+                          fish.call_args[0][0])
+            # Legacy speed/pitch map to generation pace, not audio FX.
+            legacy = core.voice(self.user, "Hello", preview=True,
+                                speed=0.75)
+            self.assertEqual(legacy["pace"], -1.0)
+            for bad_pace in (-4, 4, "calm"):
                 with self.assertRaises(core.ApiError) as ctx:
-                    core.voice(self.user, "Hello", pitch=bad_pitch)
-                self.assertEqual(ctx.exception.status, 422)
-            for bad in (0.25, 2.5, "fast"):
-                with self.assertRaises(core.ApiError) as ctx:
-                    core.voice(self.user, "Hello", speed=bad)
+                    core.voice(self.user, "Hello", pace=bad_pace)
                 self.assertEqual(ctx.exception.status, 422)
 
     def test_voice_chat_converts_nothing(self):
@@ -1241,13 +1245,15 @@ class VoiceSpeedTests(unittest.TestCase):
                 self.assertEqual(len(calls), 1)  # single attempt
             core._fish_failures.clear()
 
-    def test_pitch_direction_calmer_left_higher_right(self):
-        self.assertIn("calm", core._fish_pitch_direction("Hi", -1.5))
-        self.assertIn("lower-pitched", core._fish_pitch_direction("Hi", -3))
-        self.assertIn("higher-pitched", core._fish_pitch_direction("Hi", 1.5))
-        self.assertEqual(core._fish_pitch_direction("Hi", 0), "Hi")
-        self.assertEqual(core._validate_voice_pitch(1.24), 1.0)
-        self.assertEqual(core._validate_voice_pitch(-2.76), -3.0)
+    def test_pace_direction_calm_left_fast_right(self):
+        self.assertIn("calm and gentle", core._fish_pace_direction("Hi", -1.5))
+        self.assertIn("breath breaks", core._fish_pace_direction("Hi", -3))
+        self.assertIn("fast and smoothly", core._fish_pace_direction("Hi", 3))
+        self.assertEqual(core._fish_pace_direction("Hi", 0), "Hi")
+        self.assertEqual(core._validate_voice_pace(1.24), 1.0)
+        self.assertEqual(core._validate_voice_pace(-2.76), -3.0)
+        self.assertEqual(core._resolve_voice_pace(None, 1.5, None), 1.5)
+        self.assertEqual(core._resolve_voice_pace(-2, 2.0, 3), -2.0)
 
     def test_preview_stream_yields_first_chunk_and_caches(self):
         import time as _t
