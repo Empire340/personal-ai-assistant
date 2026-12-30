@@ -70,11 +70,13 @@ export default function Landing() {
                   <div className={pv.scene}>
                     <p className={pv.label}>1 · Write</p>
                     <p className={pv.bubble}>Running 10 minutes late — start without me<span className={pv.caret} /></p>
+                    <p className={pv.sceneFoot}>Generate →</p>
                   </div>
                   <div className={pv.scene}>
                     <p className={pv.label}>2 · Voice / tags</p>
                     <p className={pv.voiceChoice}><b>Elon Musk</b><small>Select voice</small></p>
                     <p className={pv.tags}><span>[soft]</span><span>[smiling]</span><span>[chuckling]</span></p>
+                    <p className={pv.sceneFoot}>One steady tone</p>
                   </div>
                   <div className={pv.scene}>
                     <p className={pv.label}>3 · Generate</p>
@@ -82,6 +84,7 @@ export default function Landing() {
                       {Array.from({ length: 18 }).map((_, i) => <span key={i} style={{ animationDelay: `${(i % 8) * 0.09}s` }} />)}
                     </div>
                     <div className={pv.genBar}><span /></div>
+                    <p className={pv.sceneFoot}>Making your voice…</p>
                   </div>
                   <div className={pv.scene}>
                     <p className={pv.label}>4 · Listen / send</p>
@@ -93,6 +96,7 @@ export default function Landing() {
                     </p>
                     <p className={pv.sendRow}><span>WhatsApp</span><span>Telegram</span><span>Discord</span></p>
                     <p className={pv.sent}><b>✓</b>Sent</p>
+                    <p className={pv.sceneFoot}>Listen first, then send</p>
                   </div>
                 </div>
               </div>
