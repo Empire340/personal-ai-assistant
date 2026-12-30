@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, isAbortError, savedToken, streamChat } from "@/lib/api";
 import { takeSharedText } from "@/lib/shareRouting";
+import styles from "./page.module.css";
 import { VOICE_OPTIONS, customVoiceId, loadCustomVoices, loadSelectedVoice, referenceIdFor, saveSelectedVoice, useLiveVoice, voiceStatusNote } from "@/lib/voices";
 
 type ChatMessage = { id: number; role: "user" | "assistant"; content: string; audioUrl?: string; audioNote?: string; pending?: boolean; failed?: boolean; retryText?: string };
@@ -31,6 +32,8 @@ export default function AIPage() {
   const [history, setHistory] = useState<HistoryMessage[]>([]);
   const [historyState, setHistoryState] = useState(""); const [sidebarOpen,setSidebarOpen]=useState(false); const [sideSearch,setSideSearch]=useState(""); const [plusOpen,setPlusOpen]=useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLFormElement>(null);
   // Text shared into Musk AI and routed to Chat: prefill the composer
   // exactly as shared; Musk reviews and sends it himself.
   useEffect(() => { const shared = takeSharedText("chat"); if (shared) { setInput(shared); requestAnimationFrame(() => inputRef.current?.focus()); } }, []);
@@ -63,6 +66,68 @@ export default function AIPage() {
   // Instant while a reply streams in (smooth-scrolling per token judders);
   // smooth for the settled thread.
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: busy ? "auto" : "smooth", block: "end" }); }, [messages, busy]);
+
+  // Composer stays centred and sits close above the keyboard: on
+  // visualViewport resize/scroll (keyboard opening) it is fixed at
+  // keyboard-height + 10px immediately (no transition, direct style),
+  // centred on the chat column; when the keyboard closes the inline
+  // position is cleared and it returns to its normal sticky place.
+  // Handles both overlay keyboards (iOS: visual viewport shrinks) and
+  // resizing layouts (Android: layout viewport shrinks from baseline).
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    let raf = 0;
+    let baseline = window.innerHeight;
+    const update = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const form = composerRef.current;
+        const root = rootRef.current;
+        if (!form || !root) return;
+        const overlay = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+        const layoutShrink = Math.max(0, baseline - window.innerHeight);
+        if (overlay + layoutShrink > 80) {
+          const column = root.getBoundingClientRect();
+          // Keep the composer's exact width (so its centre never moves);
+          // capture it before fixing, reuse it while the keyboard is up.
+          if (!form.classList.contains(styles.composerKeyboard)) {
+            form.dataset.composerWidth = String(form.getBoundingClientRect().width);
+          }
+          const width = Math.min(820, column.width, Number(form.dataset.composerWidth) || column.width);
+          form.classList.add(styles.composerKeyboard);
+          // !important: globals pins the phone composer with bottom:78px
+          // !important, which would otherwise override the keyboard lift.
+          form.style.setProperty("left", `${column.left + (column.width - width) / 2}px`, "important");
+          form.style.setProperty("width", `${width}px`, "important");
+          form.style.setProperty("bottom", `${overlay + 10}px`, "important");
+          root.style.setProperty("--composer-space", `${form.offsetHeight + 18}px`);
+          root.classList.add(styles.keyboardOpen);
+        } else {
+          baseline = window.innerHeight;
+          form.classList.remove(styles.composerKeyboard);
+          form.style.removeProperty("left");
+          form.style.removeProperty("width");
+          form.style.removeProperty("bottom");
+          delete form.dataset.composerWidth;
+          root.classList.remove(styles.keyboardOpen);
+          root.style.removeProperty("--composer-space");
+        }
+      });
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      cancelAnimationFrame(raf);
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
 
   function patchMessage(id: number, patch: Partial<ChatMessage>) {
     setMessages(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
@@ -182,7 +247,7 @@ export default function AIPage() {
   const sideChats=[...history].reverse().filter(m=>m.role==="user"&&m.content.toLowerCase().includes(sideSearch.toLowerCase()));
   // Plain full-screen chat, like Muse: no cards anywhere. Messages flow
   // on the page itself, composer pinned at the bottom, history in sidebar.
-  return <div className="chat-page muse-chat plain-chat">
+  return <div ref={rootRef} className={`chat-page muse-chat plain-chat ${styles.root}`}>
   <div className="plain-chat-top">
     <button type="button" className="muse-hamburger" aria-label="Open menu" aria-expanded={sidebarOpen} onClick={()=>{setSidebarOpen(true); void loadHistory();}}>☰</button>
     <span className="plain-chat-title"><span aria-hidden="true">🤖</span> Musk AI</span>
@@ -203,7 +268,7 @@ export default function AIPage() {
       </nav>
       <div className="muse-side-label">MORE</div>
       <nav className="muse-side-nav">
-        <a href="/dashboard">🏠 Home</a><a href="/dashboard/studio">🎙 Studio</a><a href="/dashboard/studio/reply">↗ Reply Studio</a><a href="/dashboard/settings#memory">✦ Library / Memory</a>
+        <a href="/dashboard">🏠 Home</a><a href="/dashboard/studio">🎙 Studio</a><a href="/dashboard/studio/reply">💬 Reply Studio</a><a href="/dashboard/settings#memory">✦ Library / Memory</a>
         <a href="/dashboard/settings">🔌 Connectors</a>
         <a href="/dashboard">🤖 Personal AI Assistant</a>
         <a href="/preview">⊞ Create a space</a>
@@ -212,7 +277,7 @@ export default function AIPage() {
       </nav>
       <div className="muse-side-label">SIDE CHATS · HISTORY</div>
       {historyState?<p className="muse-side-note">{historyState}</p>:!sideChats.length?<p className="muse-side-note">No past chats yet.</p>:
-      <div className="muse-side-chats">{sideChats.map((m,i)=><div key={m.id??i} className="muse-side-chat"><button type="button" onClick={()=>{setInput(m.content);setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}>{m.content}</button>{m.id!=null&&<button type="button" aria-label="Delete history" onClick={()=>void deleteHistoryEntry(m.id)}>×</button>}</div>)}</div>}
+      <div className="muse-side-chats">{sideChats.map((m,i)=><div key={m.id??i} className="muse-side-chat"><button type="button" onClick={()=>{setInput(m.content);setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}><span className={styles.historyTitle}>{m.content}</span><span className={styles.openPill}>Open</span></button>{m.id!=null&&<button type="button" aria-label="Delete history" onClick={()=>void deleteHistoryEntry(m.id)}>×</button>}</div>)}</div>}
       {history.length>0&&<button type="button" className="muse-clear" onClick={()=>void clearHistory()}>Delete all history</button>}
     </div>
     <div className="muse-settings-bar"><a href="/dashboard/settings">⚙ Settings</a><a href="/dashboard/settings#voices">🎙 Voices</a><a href="/dashboard/settings#profile">👤 Profile</a><a href="/dashboard/settings#privacy">🔒 Privacy</a></div>
@@ -238,8 +303,8 @@ export default function AIPage() {
         </div>)}<div ref={bottom}/></div>}
   </div>
   {error && <div className="plain-error" role="alert">{error}</div>}
-  <form className="chat-composer muse-composer plain-composer" onSubmit={e => send(e)}>
-    <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">🎙 Voice note</a><a href="/dashboard/studio/reply">↗ Reply Studio</a><span>📎 Attach <small>Coming Soon</small></span><span>🖼 Image <small>Coming Soon</small></span></div>}</div>
+  <form ref={composerRef} className="chat-composer muse-composer plain-composer" onSubmit={e => send(e)}>
+    <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">🎙 Voice note<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/reply">💬 Reply Studio<span className={styles.openPill}>Open</span></a><span>📎 Attach <small>Coming Soon</small></span><span>🖼 Image <small>Coming Soon</small></span></div>}</div>
     <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={voiceOn ? (live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap the mic to stop and send" : "Talk with the mic, or type here…") : "Message Musk AI…"} rows={1}/>
     <button type="button" className={`chat-mic-button muse-mic ${listening ? "listening" : ""}`} onClick={toggleMic} aria-label={live.live ? (speaking ? "Interrupt the voice reply" : "Live voice is listening") : live.dictating ? "Stop dictation and send" : "Dictate a message"}>{listening ? "■" : "🎙"}</button>
     {busy ? <button type="button" className="send-button plain-send" onClick={stopRequest} aria-label="Stop generating">■</button> : <button className="send-button plain-send" disabled={!input.trim()} aria-label="Send message">↑</button>}

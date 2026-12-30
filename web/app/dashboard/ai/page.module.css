@@ -1,0 +1,174 @@
+/* Musk AI chat lists premium (2026-12-30): plain bold lists, blended
+   theme-aware panels, bold Open/Close pills, NO little arrows, NO rings.
+   Scoped to the chat root so globals.css stays untouched for parallel
+   work; every colour comes from the active theme (--theme-*), so all
+   five themes blend. !important only where globals forces fixed colours. */
+.root{
+  background:radial-gradient(720px 460px at 15% 0%,var(--theme-soft,#fff1ea),transparent 65%),
+    linear-gradient(165deg,var(--theme-bg,#fff8f3),var(--theme-bg2,#fdf1ec) 55%,var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-text,#2a1a16)!important}
+.root.keyboardOpen{padding-bottom:var(--composer-space,96px)}
+/* Top row */
+.root :global(.plain-chat-top){background:transparent!important;border:0!important;box-shadow:none!important}
+.root :global(.plain-chat-title){color:var(--theme-text,#2a1a16)!important;font-weight:800}
+.root :global(.muse-hamburger){
+  border:1px solid var(--theme-border,#f0ddd6)!important;border-radius:14px!important;
+  background:linear-gradient(145deg,var(--theme-surface,#fffdfb),var(--theme-soft,#fff1ea))!important;
+  color:var(--theme-text,#2a1a16)!important;font-weight:800;
+  box-shadow:0 8px 20px var(--theme-shadow,rgba(90,30,20,.12))!important;outline:none}
+.root :global(.plain-control){
+  border:1px solid var(--theme-border,#f0ddd6)!important;
+  background:linear-gradient(145deg,var(--theme-surface,#fffdfb),var(--theme-soft,#fff1ea))!important;
+  color:var(--theme-text,#2a1a16)!important;font-weight:800;box-shadow:none!important;outline:none}
+.root :global(.plain-control.on){
+  background:linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))!important;
+  color:var(--theme-on-accent,#fff)!important;
+  box-shadow:0 8px 20px var(--theme-shadow,rgba(90,30,20,.16))!important}
+/* Slide-in menu: one blended panel, plain bold list inside */
+.root :global(.muse-sidebar){
+  background:linear-gradient(170deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-text,#2a1a16)!important;
+  border-right:1px solid var(--theme-border,#f0ddd6)!important;
+  box-shadow:24px 0 60px var(--theme-shadow,rgba(90,30,20,.18))!important}
+.root :global(.muse-side-brand b){color:var(--theme-text,#2a1a16)!important}
+.root :global(.muse-side-brand button){
+  border:1px solid var(--theme-border,#f0ddd6)!important;
+  background:var(--theme-surface,#fffdfb)!important;color:var(--theme-text,#2a1a16)!important;
+  font-weight:800;box-shadow:none!important;outline:none}
+.root :global(.muse-side-label){color:var(--theme-accent,#e10600)!important;font-weight:800!important}
+.root :global(.muse-side-search input){
+  background:var(--theme-surface,#fffdfb)!important;color:var(--theme-text,#2a1a16)!important;
+  border:1px solid var(--theme-border,#f0ddd6)!important;font-weight:700;
+  box-shadow:none!important;outline:none}
+.root :global(.muse-side-search input::placeholder){color:var(--theme-muted,#6f5a54)}
+.root :global(.muse-side-search input:focus){background:var(--theme-soft,#fff1ea)!important}
+.root :global(.muse-side-search-top){border-bottom:1px solid var(--theme-border,#f0ddd6)!important}
+.root :global(.muse-side-search-top button){
+  background:linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))!important;
+  color:var(--theme-on-accent,#fff)!important;font-weight:800;border-radius:14px;
+  box-shadow:0 8px 20px var(--theme-shadow,rgba(90,30,20,.14))!important;outline:none}
+.root :global(.muse-side-nav a),.root :global(.muse-soon){
+  min-height:50px;padding:10px 12px;border:0!important;border-radius:14px;
+  background:transparent!important;color:var(--theme-text,#2a1a16)!important;
+  font-size:16.5px!important;font-weight:800!important;box-shadow:none!important;outline:none;
+  transition:background .16s ease,color .16s ease}
+.root :global(.muse-side-nav a:hover),.root :global(.muse-side-nav a:focus-visible){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),transparent)!important;
+  color:var(--theme-text,#2a1a16)!important;box-shadow:none!important;outline:none}
+.root :global(.muse-side-nav a.active){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-accent,#e10600)!important;box-shadow:none!important}
+.root :global(.muse-soon){color:var(--theme-muted,#6f5a54)!important}
+.root :global(.muse-soon small),.soonPill{
+  margin-left:auto;padding:6px 10px;border-radius:999px;white-space:nowrap;
+  background:var(--theme-soft,#fff1ea);color:var(--theme-accent,#e10600)!important;
+  font-size:11px!important;font-weight:800;letter-spacing:.04em}
+.openPill{
+  margin-left:auto;padding:6px 11px;border-radius:999px;white-space:nowrap;flex:0 0 auto;
+  border:1px solid var(--theme-border,#f0ddd6);background:var(--theme-surface,#fffdfb);
+  color:var(--theme-accent,#e10600);font-size:11px;font-weight:800;letter-spacing:.05em}
+/* History: blended panel, plain rows, bold Open pill per chat */
+.root :global(.muse-side-chats){
+  display:grid;gap:2px;padding:8px;border:1px solid var(--theme-border,#f0ddd6);
+  border-radius:18px;
+  background:linear-gradient(160deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0));
+  box-shadow:0 12px 30px var(--theme-shadow,rgba(90,30,20,.10))}
+.root :global(.muse-side-chat){
+  display:flex;align-items:center;background:transparent!important;border:0!important;
+  border-radius:12px!important;box-shadow:none!important}
+.root :global(.muse-side-chat:hover){background:linear-gradient(120deg,var(--theme-soft,#fff1ea),transparent)!important}
+.root :global(.muse-side-chat button:first-child){
+  display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:48px;
+  padding:10px 12px;border:0;background:transparent;color:var(--theme-text,#2a1a16)!important;
+  font-size:15px;font-weight:800;text-align:left;cursor:pointer;outline:none}
+.historyTitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.root :global(.muse-side-chat button:last-child){
+  width:42px;height:48px;border:0;background:transparent;
+  color:var(--theme-accent,#e10600)!important;font-size:20px;font-weight:800;cursor:pointer;outline:none}
+.root :global(.muse-side-note){color:var(--theme-muted,#6f5a54)!important;font-weight:700}
+.root :global(.muse-clear){
+  margin-top:10px;padding:10px 14px;border:0;border-radius:999px;background:var(--theme-soft,#fff1ea);
+  color:var(--theme-accent,#e10600);font-weight:800;cursor:pointer;outline:none}
+/* Settings bar at the foot of the menu */
+.root :global(.muse-settings-bar){
+  gap:6px;padding:10px;border-top:1px solid var(--theme-border,#f0ddd6)!important;
+  background:linear-gradient(160deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb))!important}
+.root :global(.muse-settings-bar a){
+  display:flex;align-items:center;gap:8px;min-height:48px;padding:10px 12px;border-radius:12px;
+  background:transparent!important;color:var(--theme-text,#2a1a16)!important;
+  font-size:15px!important;font-weight:800!important;box-shadow:none!important;outline:none}
+.root :global(.muse-settings-bar a:hover),.root :global(.muse-settings-bar a:focus-visible){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),transparent)!important;
+  color:var(--theme-text,#2a1a16)!important;box-shadow:none!important;outline:none}
+/* Welcome suggestions: plain bold list */
+.root :global(.plain-welcome h2){color:var(--theme-text,#2a1a16)!important}
+.root :global(.plain-suggestions button){
+  border:0!important;border-bottom:1px solid var(--theme-border,#f0ddd6)!important;border-radius:12px!important;
+  background:transparent!important;color:var(--theme-text,#2a1a16)!important;
+  font-size:15px!important;font-weight:800;padding:14px 12px!important;
+  box-shadow:none!important;outline:none;text-align:left}
+.root :global(.plain-suggestions button:hover),.root :global(.plain-suggestions button:focus-visible){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),transparent)!important;
+  color:var(--theme-accent,#e10600)!important;text-decoration:none!important}
+/* Thread stays plain, theme-aware */
+.root :global(.plain-message p){color:var(--theme-text,#2a1a16)!important}
+.root :global(.plain-message.user p){
+  background:linear-gradient(140deg,var(--theme-soft,#fff1ea),var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-text,#2a1a16)!important}
+.root :global(.plain-voice-strip){color:var(--theme-muted,#6f5a54)!important}
+.root :global(.plain-text-button),.root :global(.plain-voice-strip a),
+.root :global(.plain-error){color:var(--theme-accent,#e10600)!important;font-weight:800}
+/* Composer: centred, blended; keyboard-open lifts it close above the
+   keyboard (bottom/left/width set from visualViewport in page.tsx,
+   no transition so it moves immediately and returns on close). */
+.root :global(.plain-composer){
+  margin-inline:auto!important;
+  background:linear-gradient(160deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))!important;
+  border:1px solid var(--theme-border,#f0ddd6)!important;border-radius:26px;
+  box-shadow:0 16px 40px var(--theme-shadow,rgba(90,30,20,.14))!important;
+  transition:none!important}
+.root :global(.plain-composer textarea){
+  color:var(--theme-text,#2a1a16)!important;background:transparent!important;
+  font-size:16px!important;box-shadow:none!important;outline:none}
+.root :global(.plain-composer textarea::placeholder){color:var(--theme-muted,#6f5a54)!important}
+.composerKeyboard{
+  position:fixed!important;z-index:70;margin:0!important;transition:none!important}
+.root :global(.muse-plus),.root :global(.muse-mic){
+  border:0!important;border-radius:50%!important;background:var(--theme-soft,#fff1ea)!important;
+  color:var(--theme-text,#2a1a16)!important;font-weight:800;box-shadow:none!important;outline:none}
+.root :global(.muse-mic.listening){
+  background:linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))!important;
+  color:var(--theme-on-accent,#fff)!important}
+.root :global(.plain-send){
+  background:linear-gradient(135deg,var(--theme-accent2,#ff7a66),var(--theme-accent,#e10600))!important;
+  color:var(--theme-on-accent,#fff)!important;font-weight:800;
+  box-shadow:0 8px 20px var(--theme-shadow,rgba(90,30,20,.18))!important;outline:none}
+/* Plus menu: blended panel opening above the composer, plain bold rows */
+.root :global(.muse-plus-menu){
+  left:0;bottom:calc(100% + 10px);width:min(320px,calc(100vw - 32px));
+  max-height:min(340px,46dvh);overflow:auto;padding:8px;gap:2px;
+  border:1px solid var(--theme-border,#f0ddd6)!important;border-radius:20px;
+  background:linear-gradient(160deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-text,#2a1a16)!important;
+  box-shadow:0 20px 48px var(--theme-shadow,rgba(90,30,20,.18))!important}
+.root :global(.muse-plus-menu a),.root :global(.muse-plus-menu span){
+  display:flex;align-items:center;gap:10px;min-height:52px;padding:11px 12px;border-radius:13px;
+  background:transparent!important;color:var(--theme-text,#2a1a16)!important;
+  font-size:16px!important;font-weight:800!important;text-decoration:none;
+  box-shadow:none!important;outline:none}
+.root :global(.muse-plus-menu a:hover),.root :global(.muse-plus-menu a:focus-visible){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),transparent)!important;
+  color:var(--theme-text,#2a1a16)!important}
+.root :global(.muse-plus-menu span){color:var(--theme-muted,#6f5a54)!important}
+.root :global(.muse-plus-menu small){
+  margin-left:auto;padding:6px 10px;border-radius:999px;white-space:nowrap;
+  background:var(--theme-soft,#fff1ea);color:var(--theme-accent,#e10600)!important;
+  font-size:11px!important;font-weight:800;letter-spacing:.04em}
+@media(prefers-reduced-motion:reduce){
+  .root :global(.muse-side-nav a),.root :global(.muse-soon){transition:none}}
+/* Pill spans must not inherit list-row sizing from globals. */
+.root :global(.muse-plus-menu) .openPill,.root :global(.muse-side-chat) .openPill{
+  min-height:0!important;padding:6px 11px!important;color:var(--theme-accent,#e10600)!important;
+  background:var(--theme-surface,#fffdfb)!important;font-size:11px!important}
+.root :global(.muse-side-search-top button){flex:0 0 52px;width:52px;height:52px}
+.root :global(.plain-send:disabled){opacity:1!important;cursor:default}
