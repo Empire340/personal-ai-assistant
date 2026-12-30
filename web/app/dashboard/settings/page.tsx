@@ -6,11 +6,12 @@ import VoicePicker from "@/components/VoicePicker";
 import ThemePicker from "@/components/ThemePicker";
 import { api, Memory, savedToken } from "@/lib/api";
 import { loadSelectedVoice, saveSelectedVoice } from "@/lib/voices";
+import home from "../home.module.css";
 
 const simpleSettings = [
   {
     id: "personality",
-    icon: "✧",
+    icon: "✨",
     title: "Assistant Personality",
     subtitle: "Your AI’s character and point of view",
     badge: "COMING SOON",
@@ -26,7 +27,7 @@ const simpleSettings = [
   },
   {
     id: "appearance",
-    icon: "◐",
+    icon: "🎨",
     title: "Appearance",
     subtitle: "The look and feel of your workspace",
     badge: "5 THEMES",
@@ -42,7 +43,7 @@ const simpleSettings = [
   },
   {
     id: "permissions",
-    icon: "◇",
+    icon: "🛡️",
     title: "Permissions",
     subtitle: "Connected capabilities and access",
     badge: "COMING SOON",
@@ -113,12 +114,15 @@ export default function SettingsPage() {
   const notifications = setting("notifications");
 
   return (
-    <>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">A SPACE THAT FITS YOU</div>
-          <h1>Your <em>settings.</em></h1>
-          <p>Tap a setting to open its dropdown.</p>
+    <div className={home.home}>
+      <div className={home.hero}>
+        <div className={home.eyebrow}>A SPACE THAT FITS YOU</div>
+        <h1>Your <em>settings.</em></h1>
+        <p>Tap a setting to open it. Themes, voices and your account — all in one premium space.</p>
+        <div className={home.quick}>
+          <a href="#appearance">🎨 Appearance</a>
+          <a href="#voices">🎙 Voices</a>
+          <a href="#profile">👤 Profile</a>
         </div>
       </div>
 
@@ -138,7 +142,7 @@ export default function SettingsPage() {
 
       <DropdownSection
         id="memory"
-        icon="✦"
+        icon="🧠"
         title="Memory"
         subtitle="Information available to your assistant"
         badge={memoryState === "ready" ? `${memories.length} ITEMS` : memoryState === "loading" ? "LOADING" : "UNAVAILABLE"}
@@ -169,7 +173,7 @@ export default function SettingsPage() {
 
       <DropdownSection
         id="overlay"
-        icon="▣"
+        icon="🪟"
         title="Overlay / Picture-in-Picture"
         subtitle="Quick replies across your dashboard"
         badge={overlayEnabled ? "ON" : "OFF"}
@@ -218,7 +222,7 @@ export default function SettingsPage() {
         </p>
       </DropdownSection>
 
-      <DropdownSection id="appearance" icon="◐" title="Appearance" subtitle="Five premium looks — pick your best" badge="5 THEMES">
+      <DropdownSection id="appearance" icon="🎨" title="Appearance" subtitle="Five premium looks — pick your best" badge="5 THEMES">
         <ThemePicker />
       </DropdownSection>
 
@@ -228,9 +232,9 @@ export default function SettingsPage() {
         </DropdownSection>
       ))}
 
-      <DropdownSection id="account" icon="◎" title="Account" subtitle="Your Personal AI account" badge="ACTIVE">
+      <DropdownSection id="account" icon="👤" title="Account" subtitle="Your Personal AI account" badge="ACTIVE">
         <p className="settings-note">Signed in as {email}. Account management controls coming soon.</p>
       </DropdownSection>
-    </>
+    </div>
   );
 }
