@@ -11,5 +11,5 @@ assert.equal(silenceDelayMs(true, false), 1400);
 assert.equal(silenceDelayMs(false, true), 2600);
 assert.equal(silenceDelayMs(false, false), null);
 assert.equal(normalizeSpeech("Hello,  MUSK!"), "hello musk");
-assert.match(presetFallbackNote("Marcus"), /Marcus.*default voice \(Aria\)/);
+assert.match(presetFallbackNote("Marcus"), /Marcus.*Elon Musk/);
 console.log("voice-logic: all assertions passed");

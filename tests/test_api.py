@@ -393,7 +393,7 @@ class VoiceChatTests(unittest.TestCase):
     def test_voice_chat_reply_and_audio(self):
         fake = _FakeAssistant("[happy] Hey Musk, good to hear you.")
         spoken = {}
-        def fake_tts(text, reference_id=None):
+        def fake_tts(text, reference_id=None, adjustments=None):
             spoken["text"] = text
             return b"mp3bytes"
         with mock.patch.object(core, "assistant_for", return_value=fake), \
@@ -784,6 +784,53 @@ class VoicePreviewCacheTests(unittest.TestCase):
         self.assertEqual(out["missing_formats"], [])
         self.assertLess(elapsed, 0.45)  # sequential would be >= 0.50s
 
+    def test_voice_adjustments_validated_and_wired(self):
+        # Defaults = previous good sound; bad values are 422, and
+        # no-effect Fish knobs (temperature etc.) are refused, not faked.
+        self.assertEqual(core._validate_voice_adjustments(None),
+                         core.VOICE_ADJUSTMENT_DEFAULTS)
+        for bad in ({"volume_db": 99}, {"latency": "fast"},
+                    {"mp3_bitrate": 96}, {"sample_rate": 48000},
+                    {"normalize": "yes"}, {"language": "en US!"},
+                    {"temperature": 0.5}, {"top_p": 0.5}):
+            with self.assertRaises(core.ApiError) as ctx:
+                core._validate_voice_adjustments(bad)
+            self.assertEqual(ctx.exception.status, 422)
+        # Adjustments reach the Fish payload; prosody is never sent
+        # (free tier accepts only default speed/volume).
+        seen = {}
+        class Resp:
+            def read(self): return b"mp3bytes"
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+        def fake_open(req, timeout=None):
+            import json as _json
+            seen.update(_json.loads(req.data.decode()))
+            seen["model"] = req.headers.get("Model")
+            return Resp()
+        with mock.patch.object(core, "open_request", fake_open):
+            core._fish_tts_one("Hello", "ref-x", {
+                "latency": "normal", "mp3_bitrate": 192,
+                "sample_rate": 32000, "normalize": False,
+                "language": "es-MX", "volume_db": 3})
+        self.assertEqual(seen["latency"], "normal")
+        self.assertEqual(seen["mp3_bitrate"], 192)
+        self.assertEqual(seen["sample_rate"], 32000)
+        self.assertFalse(seen["normalize"])
+        self.assertEqual(seen["language"], "es-MX")
+        self.assertNotIn("prosody", seen)
+        self.assertNotIn("temperature", seen)
+        # Different adjustments = different cache entry / voice_id.
+        fish = mock.Mock(return_value=b"mp3bytes")
+        with mock.patch.object(core, "_fish_tts_raw", fish), \
+             mock.patch.object(core, "_apply_voice_speed",
+                               side_effect=lambda a, *args: a):
+            one = core.voice(self.user, "Hello Musk", preview=True)
+            two = core.voice(self.user, "Hello Musk", preview=True,
+                             adjustments={"mp3_bitrate": 192})
+        self.assertNotEqual(one["voice_id"], two["voice_id"])
+        self.assertEqual(fish.call_count, 2)
+
 
 class _FakeFishResponse:
     def __init__(self, payload):
@@ -1084,7 +1131,7 @@ class VoiceSpeedTests(unittest.TestCase):
         text = " ".join(f"Sentence number {i} is here now today."
                         for i in range(40))
         calls = []
-        def fake(chunk, ref=None):
+        def fake(chunk, ref=None, adjustments=None):
             calls.append(chunk); _t.sleep(0.3); return b"mp3"
         start = _t.time()
         with mock.patch.object(core, "_fish_tts_one", side_effect=fake), \
@@ -1126,7 +1173,7 @@ class VoiceSpeedTests(unittest.TestCase):
         import time as _t
         text = " ".join(f"Sentence number {i} is here now today."
                         for i in range(20))
-        def fake(chunk, ref=None):
+        def fake(chunk, ref=None, adjustments=None):
             _t.sleep(0.2); return b"mp3:" + chunk[:4].encode()
         with mock.patch.object(core, "_fish_tts_one", side_effect=fake), \
              mock.patch.object(core, "_concat_mp3",
