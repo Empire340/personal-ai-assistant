@@ -1,4 +1,5 @@
 import HomeNavMenu from "@/components/HomeNavMenu";
+import pv from "./home-preview.module.css";
 
 const rows = [
   ["01", "AI Chat", "Talk or type. History stays yours."],
@@ -10,6 +11,16 @@ const faqs = [
   ["What is Musk AI?", "Chat, voice, replies, memory."],
   ["How do voice notes work?", "Write, listen, send."],
   ["Is my history private?", "Yes — only yours, until deleted."],
+];
+const chatQA = [
+  ["Plan my morning.", "Gym 7. Work 9. Call Mum 12."],
+  ["Write a kind no.", "Thanks — I can't this time."],
+  ["Remind me Friday.", "Done. Friday, 9am. ✓"],
+];
+const chatSteps = [
+  ["Ask", "Type or talk."],
+  ["T-Wise answers", "Fast, streaming."],
+  ["History", "Kept. Only yours."],
 ];
 const demoSteps = [
   ["Write", "Type it."],
@@ -38,63 +49,107 @@ export default function Landing() {
         </div>
       </header>
 
-      {/* Real hand-held iPhone, first on the landing page: animated voice
-          tutorial playing inside the screen. */}
-      <section id="watch" className="home-section home-preview-section wrap" aria-labelledby="watch-heading">
-        <p className="eyebrow">WATCH IT WORK</p>
-        <h2 id="watch-heading">Voice note, <em>made live.</em></h2>
-        <div className="home-preview-grid">
-          <div className="home-phone-wrap">
-            <span className="home-orbit home-orbit-a" aria-hidden="true" />
-            <span className="home-orbit home-orbit-b" aria-hidden="true" />
-            <span className="home-glass-chip home-chip-a" aria-hidden="true">🎙 Ready</span>
-            <span className="home-glass-chip home-chip-b" aria-hidden="true">✓ Listen first</span>
-            <div className="home-real-phone" role="img" aria-label="A hand holding an iPhone showing a quick Musk AI voice tutorial: write, choose voice and tags, generate, then listen and send">
-              <img className="home-real-phone-img" src="/hand-iphone-voice-preview.webp" alt="" width={900} height={1600} decoding="async" fetchPriority="high" />
-              <div className="home-real-screen" aria-hidden="true">
-                <div className="home-real-status"><span>9:41</span><span>▰▰▰ ▭</span></div>
-                <p className="home-phone-live"><i /> 🎙 Voice Studio</p>
-                <div className="home-demo home-real-demo">
-                  <div className="home-scene home-scene-1">
-                    <p className="home-demo-label">1 · Write</p>
-                    <p className="home-bubble home-bubble-user home-typing">Running 10 minutes late — start without me<span className="home-caret" /></p>
+      {/* Voice tutorial first: big photoreal hand-held iPhone, playing. */}
+      <section id="watch" className={`home-section home-preview-section wrap ${pv.section}`} aria-labelledby="watch-heading">
+        <div className={pv.head}>
+          <div>
+            <p className="eyebrow">WATCH IT WORK</p>
+            <h2 id="watch-heading">Voice note, <em>made live.</em></h2>
+          </div>
+          <span className={pv.live}><i />PLAYING</span>
+        </div>
+        <div className={pv.grid}>
+          <div className={pv.phoneWrap}>
+            <div className={pv.phone} role="img" aria-label="A hand holding a real iPhone showing a Musk AI voice tutorial: write, choose voice and tags, generate, then listen and send">
+              <img className={pv.phoneImg} src="/hand-iphone-voice-preview.webp" alt="" width={900} height={2000} decoding="async" fetchPriority="high" />
+              <div className={pv.screen} aria-hidden="true">
+                <div className={pv.status}><span>9:41</span><span>▰▰▰ ▭</span></div>
+                <p className={pv.appTitle}><i />🎙 Voice Studio</p>
+                <div className={pv.progress}><span /></div>
+                <div className={pv.scenes}>
+                  <div className={pv.scene}>
+                    <p className={pv.label}>1 · Write</p>
+                    <p className={pv.bubble}>Running 10 minutes late — start without me<span className={pv.caret} /></p>
                   </div>
-                  <div className="home-scene home-scene-2">
-                    <p className="home-demo-label">2 · Voice / tags</p>
-                    <p className="home-voice-choice"><span>Aria</span><small>Settings → Voices</small></p>
-                    <p className="home-tag-row"><span>[soft]</span><span>[smiling]</span><span>[chuckling]</span></p>
+                  <div className={pv.scene}>
+                    <p className={pv.label}>2 · Voice / tags</p>
+                    <p className={pv.voiceChoice}><b>Elon Musk</b><small>Select voice</small></p>
+                    <p className={pv.tags}><span>[soft]</span><span>[smiling]</span><span>[chuckling]</span></p>
                   </div>
-                  <div className="home-scene home-scene-3">
-                    <p className="home-demo-label">3 · Generate</p>
-                    <div className="home-wave-bars">
+                  <div className={pv.scene}>
+                    <p className={pv.label}>3 · Generate</p>
+                    <div className={pv.wave}>
                       {Array.from({ length: 18 }).map((_, i) => <span key={i} style={{ animationDelay: `${(i % 8) * 0.09}s` }} />)}
                     </div>
-                    <div className="home-progress"><span /></div>
+                    <div className={pv.genBar}><span /></div>
                   </div>
-                  <div className="home-scene home-scene-4">
-                    <p className="home-demo-label">4 · Listen / send</p>
-                    <p className="home-play-row"><span className="home-play">▶</span>
-                      <span className="home-wave-bars home-wave-small">
+                  <div className={pv.scene}>
+                    <p className={pv.label}>4 · Listen / send</p>
+                    <p className={pv.playRow}><span className={pv.play}>▶</span>
+                      <span className={`${pv.wave} ${pv.waveSmall}`}>
                         {Array.from({ length: 12 }).map((_, i) => <span key={i} style={{ animationDelay: `${(i % 6) * 0.11}s` }} />)}
                       </span>
                       <small>0:12</small>
                     </p>
-                    <p className="home-send-row"><span>WhatsApp</span><span>Telegram</span><span>Discord</span></p>
-                    <p className="home-sent"><b>✓</b> Sent</p>
+                    <p className={pv.sendRow}><span>WhatsApp</span><span>Telegram</span><span>Discord</span></p>
+                    <p className={pv.sent}><b>✓</b>Sent</p>
                   </div>
                 </div>
               </div>
+              <span className={pv.glare} aria-hidden="true" />
             </div>
-            <span className="home-phone-shadow" aria-hidden="true" />
+            <div className={pv.dots} aria-hidden="true"><span /><span /><span /><span /></div>
           </div>
-
-          <div className="home-review">
-            <ol className="home-demo-steps">
-              {demoSteps.map(([t, b], i) => (
-                <li key={t} style={{ animationDelay: `${i * 3.5}s` }}><b>{t}</b><span>{b}</span></li>
+          <div className={pv.side}>
+            <ol className={pv.steps}>
+              {demoSteps.map(([t, b]) => (
+                <li key={t}><b>{t}</b><span>{b}</span></li>
               ))}
             </ol>
-            <a className="home-text-link" href="/preview">How it works ↗</a>
+            <a className={pv.textLink} href="/sign-in">Try Voice Studio ↗</a>
+          </div>
+        </div>
+      </section>
+
+      {/* Chat next: T-Wise answering questions, live. */}
+      <section id="chat" className={`home-section home-preview-section wrap ${pv.section}`} aria-labelledby="chat-heading">
+        <div className={pv.head}>
+          <div>
+            <p className="eyebrow">ASK ANYTHING</p>
+            <h2 id="chat-heading">Chat with <em>T-Wise.</em></h2>
+          </div>
+          <span className={pv.live}><i />ANSWERING</span>
+        </div>
+        <div className={`${pv.grid} ${pv.gridFlip}`}>
+          <div className={pv.phoneWrap}>
+            <div className={pv.phone} role="img" aria-label="A hand holding a real iPhone showing a chat with T-Wise answering questions">
+              <img className={`${pv.phoneImg} ${pv.phoneImgFlip}`} src="/hand-iphone-voice-preview.webp" alt="" width={900} height={2000} decoding="async" />
+              <div className={`${pv.screen} ${pv.screenFlip}`} aria-hidden="true">
+                <div className={pv.status}><span>9:41</span><span>▰▰▰ ▭</span></div>
+                <p className={pv.chatTop}><span>✎ New chat</span><b>🤖 T-Wise</b><span>History</span></p>
+                <div className={`${pv.progress} ${pv.progressChat}`}><span /></div>
+                <div className={pv.scenes}>
+                  {chatQA.map(([q, a]) => (
+                    <div className={pv.qa} key={q}>
+                      <p className={pv.question}>{q}</p>
+                      <p className={pv.thinking}><span /><span /><span /></p>
+                      <p className={pv.answer}><b>T-Wise</b><br />{a}<span className={pv.caret} /></p>
+                    </div>
+                  ))}
+                </div>
+                <p className={pv.composer}><span className={pv.plus}>＋</span><span className={pv.ask}>Ask T-Wise…</span><span>🎙</span><span className={pv.send}>↑</span></p>
+              </div>
+              <span className={pv.glare} aria-hidden="true" />
+            </div>
+            <div className={`${pv.dots} ${pv.dotsChat}`} aria-hidden="true"><span /><span /><span /></div>
+          </div>
+          <div className={pv.side}>
+            <ol className={`${pv.steps} ${pv.stepsChat}`}>
+              {chatSteps.map(([t, b]) => (
+                <li key={t}><b>{t}</b><span>{b}</span></li>
+              ))}
+            </ol>
+            <a className={pv.textLink} href="/sign-in">Start chatting ↗</a>
           </div>
         </div>
       </section>
