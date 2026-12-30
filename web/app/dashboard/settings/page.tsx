@@ -4,13 +4,7 @@ import { useEffect, useState } from "react";
 import DropdownSection from "@/components/DropdownSection";
 import VoicePicker from "@/components/VoicePicker";
 import { api, Memory, savedToken } from "@/lib/api";
-import {
-  VOICE_OPTIONS,
-  loadSelectedVoice,
-  loadVoiceReferenceIds,
-  saveSelectedVoice,
-  saveVoiceReferenceId,
-} from "@/lib/voices";
+import { loadSelectedVoice, saveSelectedVoice } from "@/lib/voices";
 
 const simpleSettings = [
   {
@@ -73,14 +67,11 @@ export default function SettingsPage() {
   const [memoryState, setMemoryState] = useState("loading");
   const [overlayEnabled, setOverlayEnabled] = useState(true);
   const [voiceId, setVoiceId] = useState("aria");
-  const [voiceRefs, setVoiceRefs] = useState<Record<string, string>>({});
-  const [voiceRefSaved, setVoiceRefSaved] = useState("");
 
   useEffect(() => {
     setEmail(localStorage.getItem("pa_email") || "Your account");
     setOverlayEnabled(localStorage.getItem("pa_overlay_enabled") !== "0");
     setVoiceId(loadSelectedVoice());
-    setVoiceRefs(loadVoiceReferenceIds());
 
     const sync = (event: Event) => {
       if (event instanceof StorageEvent && event.key !== "pa_overlay_enabled") return;
@@ -222,38 +213,9 @@ export default function SettingsPage() {
           }}
         />
         <p className="settings-note">
-          Aria uses the voice already configured on the server. Nova, Marcus and Leo each need their own Fish Audio
-          reference ID — paste it here and it is saved in this browser and sent with Voice Chat requests. Leave a
-          field empty to keep using the configured default voice for that name.
+          Elon Musk is your added voice. Search for any Fish Audio voice or clone one,
+          and it joins the Select voice list by name.
         </p>
-        <div className="voice-ref-list">
-          {VOICE_OPTIONS.map((voice) => (
-            <label key={voice.id} className="voice-ref-row">
-              <span>
-                <b>{voice.name}</b>
-                <small>{voice.gender} · {voice.description}{voice.isDefault ? " · configured default" : ""}</small>
-              </span>
-              <input
-                value={voiceRefs[voice.id] || ""}
-                onChange={(event) => setVoiceRefs((previous) => ({ ...previous, [voice.id]: event.target.value }))}
-                placeholder={voice.isDefault ? "Optional — override the configured voice" : "Fish reference ID"}
-                aria-label={`${voice.name} Fish reference ID`}
-              />
-            </label>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="studio-action-button"
-          onClick={() => {
-            VOICE_OPTIONS.forEach((voice) => saveVoiceReferenceId(voice.id, voiceRefs[voice.id] || ""));
-            setVoiceRefs(loadVoiceReferenceIds());
-            setVoiceRefSaved("Voice reference IDs saved in this browser.");
-          }}
-        >
-          Save voice reference IDs
-        </button>
-        {voiceRefSaved && <p className="settings-note" role="status">{voiceRefSaved}</p>}
       </DropdownSection>
 
       {[appearance, privacy, permissions, notifications].map((item) => (
