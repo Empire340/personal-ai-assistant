@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, isAbortError, savedToken, streamChat } from "@/lib/api";
+import { takeSharedText } from "@/lib/shareRouting";
 import { VOICE_OPTIONS, customVoiceId, loadCustomVoices, loadSelectedVoice, referenceIdFor, saveSelectedVoice, useLiveVoice, voiceStatusNote } from "@/lib/voices";
 
 type ChatMessage = { id: number; role: "user" | "assistant"; content: string; audioUrl?: string; audioNote?: string; pending?: boolean; failed?: boolean; retryText?: string };
@@ -30,6 +31,9 @@ export default function AIPage() {
   const [history, setHistory] = useState<HistoryMessage[]>([]);
   const [historyState, setHistoryState] = useState(""); const [sidebarOpen,setSidebarOpen]=useState(false); const [sideSearch,setSideSearch]=useState(""); const [plusOpen,setPlusOpen]=useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Text shared into Musk AI and routed to Chat: prefill the composer
+  // exactly as shared; Musk reviews and sends it himself.
+  useEffect(() => { const shared = takeSharedText("chat"); if (shared) { setInput(shared); requestAnimationFrame(() => inputRef.current?.focus()); } }, []);
   const bottom = useRef<HTMLDivElement>(null);
   const urls = useRef<string[]>([]);
   const busyRef = useRef(false); const queuedRef = useRef("");
@@ -199,7 +203,7 @@ export default function AIPage() {
       </nav>
       <div className="muse-side-label">MORE</div>
       <nav className="muse-side-nav">
-        <a href="/dashboard">⌂ Home</a><a href="/dashboard/studio">🎙 Studio</a><a href="/dashboard/studio/reply">↗ Reply Studio</a><a href="/dashboard/settings#memory">✦ Library / Memory</a>
+        <a href="/dashboard">🏠 Home</a><a href="/dashboard/studio">🎙 Studio</a><a href="/dashboard/studio/reply">↗ Reply Studio</a><a href="/dashboard/settings#memory">✦ Library / Memory</a>
         <a href="/dashboard/settings">🔌 Connectors</a>
         <a href="/dashboard">🤖 Personal AI Assistant</a>
         <a href="/preview">⊞ Create a space</a>
