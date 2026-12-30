@@ -34,7 +34,7 @@ export default function HomeNavMenu({ items }: { items?: [string, string][] }) {
         aria-controls="home-nav-dropdown"
         onClick={() => setOpen((value) => !value)}
       >
-        Menu <span aria-hidden="true" className="home-nav-chevron">▾</span>
+        Menu
       </button>
       {open && (
         <nav id="home-nav-dropdown" className="home-nav-dropdown" aria-label="Primary" style={{ display: "grid" }}>

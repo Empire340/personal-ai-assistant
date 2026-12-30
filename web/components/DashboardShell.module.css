@@ -1,0 +1,123 @@
+/* Musk AI lists premium (2026-12-30): plain bold lists, blended
+   theme-aware panels, bold Open/Close pills, NO little arrows, NO rings.
+   Scoped to the shell root so globals.css stays untouched for parallel
+   work; every colour comes from the active theme (--theme-*), so all
+   five themes blend. !important only where globals forces fixed colours. */
+.root :global(.sidebar){
+  background:linear-gradient(170deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-text,#2a1a16)!important;
+  border-right:1px solid var(--theme-border,#f0ddd6);
+  box-shadow:18px 0 44px var(--theme-shadow,rgba(90,30,20,.14))}
+.root :global(.side-label),.root :global(.muse-menu-label){
+  color:var(--theme-accent,#e10600)!important;font-weight:800!important}
+/* Search + new chat */
+.root :global(.muse-menu-tools input){
+  background:var(--theme-surface,#fffdfb)!important;color:var(--theme-text,#2a1a16)!important;
+  border:1px solid var(--theme-border,#f0ddd6)!important;border-radius:14px;
+  font-weight:700;box-shadow:none!important;outline:none}
+.root :global(.muse-menu-tools input::placeholder){color:var(--theme-muted,#6f5a54)}
+.root :global(.muse-menu-tools input:focus){background:var(--theme-soft,#fff1ea)!important}
+.root :global(.muse-menu-tools a){
+  background:linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))!important;
+  color:var(--theme-on-accent,#fff)!important;border-radius:14px;font-weight:800;
+  box-shadow:0 8px 20px var(--theme-shadow,rgba(90,30,20,.14))!important;outline:none}
+/* Plain menu list: bold rows, no ring cards */
+.root :global(.sidebar nav a),.root :global(.muse-menu-soon),
+.root :global(.history-dropdown-button),.root :global(.settings-bar>button){
+  min-height:50px;padding:10px 12px;border-radius:14px;border:0!important;
+  background:transparent!important;color:var(--theme-text,#2a1a16)!important;
+  font-size:16.5px!important;font-weight:800!important;letter-spacing:.01em;
+  box-shadow:none!important;outline:none;text-decoration:none;
+  transition:background .16s ease,color .16s ease}
+.root :global(.sidebar nav a:hover),.root :global(.sidebar nav a:focus-visible),
+.root :global(.history-dropdown-button:hover),.root :global(.history-dropdown-button:focus-visible),
+.root :global(.settings-bar>button:hover),.root :global(.settings-bar>button:focus-visible){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),var(--theme-surface2,#fbf3f0))!important;
+  color:var(--theme-text,#2a1a16)!important;box-shadow:none!important;outline:none}
+.root :global(.sidebar nav a.active){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-accent,#e10600)!important;box-shadow:none!important}
+.root :global(.muse-menu-soon){color:var(--theme-muted,#6f5a54)!important}
+.root :global(.muse-menu-soon small),.soonPill{
+  margin-left:auto;padding:6px 10px;border-radius:999px;white-space:nowrap;
+  background:var(--theme-soft,#fff1ea);color:var(--theme-accent,#e10600)!important;
+  font-size:11px!important;font-weight:800;letter-spacing:.04em}
+/* Bold Open/Close toggle pill (replaces the little arrows) */
+.togglePill{
+  margin-left:auto;padding:8px 14px;border-radius:999px;white-space:nowrap;
+  background:linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66));
+  color:var(--theme-on-accent,#fff);font-size:12px;font-weight:800;letter-spacing:.05em;
+  box-shadow:0 7px 18px var(--theme-shadow,rgba(90,30,20,.14))}
+.openPill{
+  margin-left:auto;padding:6px 11px;border-radius:999px;white-space:nowrap;flex:0 0 auto;
+  border:1px solid var(--theme-border,#f0ddd6);background:var(--theme-surface,#fffdfb);
+  color:var(--theme-accent,#e10600);font-size:11px;font-weight:800;letter-spacing:.05em}
+/* Expanded History / Settings: one blended panel, plain rows inside */
+.root :global(.history-dropdown){margin:2px 0 6px}
+.root :global(.history-dropdown-list),.root :global(.settings-bar-list){
+  display:grid;gap:2px;margin:6px 0 8px;padding:8px;max-height:42vh;overflow:auto;
+  border:1px solid var(--theme-border,#f0ddd6)!important;border-radius:18px;
+  background:linear-gradient(160deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-text,#2a1a16)!important;
+  box-shadow:0 14px 34px var(--theme-shadow,rgba(90,30,20,.14))!important}
+.root :global(.history-dropdown-list button),.root :global(.settings-bar-list a){
+  display:flex;align-items:center;gap:10px;width:100%;min-height:48px;
+  padding:10px 12px;border:0!important;border-radius:12px;background:transparent!important;
+  color:var(--theme-text,#2a1a16)!important;font-size:15px!important;font-weight:800!important;
+  text-align:left;text-decoration:none;box-shadow:none!important;outline:none;cursor:pointer}
+.root :global(.history-dropdown-list button:hover),.root :global(.history-dropdown-list button:focus-visible),
+.root :global(.settings-bar-list a:hover),.root :global(.settings-bar-list a:focus-visible){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),transparent)!important;
+  color:var(--theme-text,#2a1a16)!important;box-shadow:none!important;outline:none}
+.historyTitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.root :global(.history-dropdown-list p){
+  margin:0;padding:10px 12px;color:var(--theme-muted,#6f5a54)!important;
+  font-size:14px;font-weight:700}
+/* Settings bar sits in its own blended strip */
+.root :global(.settings-bar){
+  margin-top:auto;padding:8px;border:1px solid var(--theme-border,#f0ddd6);
+  border-radius:18px;
+  background:linear-gradient(160deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb));
+  box-shadow:0 10px 26px var(--theme-shadow,rgba(90,30,20,.10))}
+.root :global(.settings-bar-list){margin-bottom:0}
+/* Profile / sign out */
+.root :global(.profile-row){color:var(--theme-text,#2a1a16)!important;outline:none}
+.root :global(.profile-row .profile-name){color:var(--theme-text,#2a1a16)!important;font-weight:800}
+.root :global(.profile-row .profile-name small){color:var(--theme-accent,#e10600)!important;font-weight:800}
+.root :global(.profile-row .avatar){
+  background:linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))!important;
+  color:var(--theme-on-accent,#fff)!important;font-weight:800}
+/* Top bar + phone bottom nav blend with the theme too */
+.root :global(.dash-top){
+  background:linear-gradient(170deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))!important;
+  border-bottom:1px solid var(--theme-border,#f0ddd6)!important;color:var(--theme-text,#2a1a16)!important}
+.root :global(.top-greeting),.root :global(.top-user){color:var(--theme-muted,#6f5a54)!important;font-weight:700}
+.root :global(.mobile-nav){
+  background:linear-gradient(170deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))!important;
+  border-top:1px solid var(--theme-border,#f0ddd6)!important;
+  box-shadow:0 -12px 32px var(--theme-shadow,rgba(90,30,20,.12))}
+.root :global(.mobile-nav a){
+  color:var(--theme-muted,#6f5a54)!important;border-radius:14px;
+  box-shadow:none!important;outline:none}
+.root :global(.mobile-nav a small){font-size:11px;font-weight:800}
+.root :global(.mobile-nav a.active){
+  background:linear-gradient(140deg,var(--theme-soft,#fff1ea),var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-accent,#e10600)!important;box-shadow:none!important}
+@media(prefers-reduced-motion:reduce){
+  .root :global(.sidebar nav a),.root :global(.history-dropdown-button),
+  .root :global(.settings-bar>button){transition:none}}
+/* Pill spans must not inherit list-row sizing from globals. */
+.root :global(.settings-bar-list) .openPill,.root :global(.history-dropdown-list) .openPill{
+  min-height:0!important;padding:6px 11px!important;color:var(--theme-accent,#e10600)!important;
+  background:var(--theme-surface,#fffdfb)!important;font-size:11px!important}
+/* Menu list scrolls inside the sidebar when History + Settings are open. */
+.root :global(.sidebar nav){flex:1;min-height:0;overflow-y:auto;scrollbar-width:none}
+.root :global(.sidebar nav::-webkit-scrollbar){display:none}
+.root :global(.history-dropdown-list){max-height:30vh}
+.root :global(.settings-bar-list){max-height:34vh}
+.root :global(.settings-bar){flex:0 0 auto}
+/* Rows shrink inside the sidebar so Open pills never clip outside it. */
+.root :global(.history-dropdown-list),.root :global(.settings-bar-list){min-width:0}
+.root :global(.history-dropdown-list button),.root :global(.settings-bar-list a){
+  min-width:0;overflow:hidden}
+.root :global(.settings-bar-list a){font-size:14.5px!important}

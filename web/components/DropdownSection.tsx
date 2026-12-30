@@ -14,7 +14,7 @@ type DropdownSectionProps = {
 };
 
 /**
- * Plain dashboard section: a full-width dropdown button, never a card.
+ * Premium blended dashboard dropdown: noticeable, bold, no little arrows.
  * Tap to expand/collapse. A matching URL hash (Settings bar links such
  * as /dashboard/settings#voices) opens the section automatically.
  */
@@ -58,7 +58,7 @@ export default function DropdownSection({
           {subtitle && <span className={styles.subtitle}>{subtitle}</span>}
         </span>
         {badge ? <span className={styles.badge}>{badge}</span> : <span aria-hidden="true" />}
-        <span className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`} aria-hidden="true">⌄</span>
+        <span className={styles.togglePill}>{open ? "Close" : "Open"}</span>
       </button>
       {open && (
         <div id={panelId} role="region" aria-labelledby={buttonId} className={styles.content}>

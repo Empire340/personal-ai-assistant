@@ -6,6 +6,7 @@ import Brand from "@/components/Brand";
 import ReplyOverlay from "@/components/ReplyOverlay";
 import ShareRouter from "@/components/ShareRouter";
 import { api, savedToken } from "@/lib/api";
+import styles from "./DashboardShell.module.css";
 
 // Simplified menu (Musk): only four categories. Voice Chat lives inside
 // AI (dropdown: voice on/off + pick a voice, History beside it) and
@@ -125,7 +126,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     );
 
   return (
-    <div className={`dashboard-app${aiActive ? " chat-route" : ""}`}>
+    <div className={`dashboard-app${aiActive ? " chat-route" : ""} ${styles.root}`}>
       <aside className="sidebar" aria-label="Dashboard sidebar">
         <Brand compact />
         <div className="side-label" aria-hidden="true">
@@ -136,11 +137,11 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
           <div className="muse-menu-label">TABS</div>
           {(aiActive?[["/dashboard/ai","🤖","Main chat"],["/dashboard","🏠","Home"]]:[["/dashboard","🏠","Home"]]).filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([href,icon,label])=><a key={href} href={href} className={activeClass(href)} aria-current={current(href)}><span>{icon}</span><span className="nav-label">{label}</span></a>)}
           {aiActive&&!menuSearch&&<><span className="muse-menu-soon">📰 Feed <small>Coming Soon</small></span><span className="muse-menu-soon">💡 Ideas <small>Coming Soon</small></span><span className="muse-menu-soon">☑ Goals <small>Coming Soon</small></span></>}
-          <div className="history-dropdown"><button type="button" className="history-dropdown-button" aria-expanded={historyOpen} onClick={()=>void toggleHistory()}><span>◷</span> History <span>{historyOpen?"▴":"▾"}</span></button>{historyOpen&&<div className="history-dropdown-list">{historyNote?<p>{historyNote}</p>:historyItems.length?historyItems.filter(m=>m.content.toLowerCase().includes(menuSearch.toLowerCase())).map((m,i)=><button key={m.id??i} type="button" onClick={()=>openHistoryItem(m.content)}>{m.content}</button>):<p>No past chats yet.</p>}</div>}</div>
+          <div className="history-dropdown"><button type="button" className="history-dropdown-button" aria-expanded={historyOpen} onClick={()=>void toggleHistory()}><span>◷</span> History <span className={styles.togglePill}>{historyOpen?"Close":"Open"}</span></button>{historyOpen&&<div className="history-dropdown-list">{historyNote?<p>{historyNote}</p>:historyItems.length?historyItems.filter(m=>m.content.toLowerCase().includes(menuSearch.toLowerCase())).map((m,i)=><button key={m.id??i} type="button" onClick={()=>openHistoryItem(m.content)}><span className={styles.historyTitle}>{m.content}</span><span className={styles.openPill}>Open</span></button>):<p>No past chats yet.</p>}</div>}</div>
           <div className="muse-menu-label">MORE</div>
-          {[["/dashboard/studio","🎙","Studio"],["/dashboard/studio/voice","🎙","Voice Studio"],["/dashboard/studio/reply","↗","Reply Studio"],["/dashboard/studio/image","▧","Image Studio"],["/dashboard/settings","🔌","Connectors"],["/dashboard","🤖","Personal AI Assistant"],["/preview","⊞","Create a space"],["/dashboard/settings#memory","✦","Library / Memory"]].filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([href,icon,label])=><a key={label} href={href}><span>{icon}</span><span className="nav-label">{label}</span></a>)}
+          {[["/dashboard/studio","🎙","Studio"],["/dashboard/studio/voice","🎙","Voice Studio"],["/dashboard/studio/reply","💬","Reply Studio"],["/dashboard/studio/image","▧","Image Studio"],["/dashboard/settings","🔌","Connectors"],["/dashboard","🤖","Personal AI Assistant"],["/preview","⊞","Create a space"],["/dashboard/settings#memory","✦","Library / Memory"]].filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([href,icon,label])=><a key={label} href={href}><span>{icon}</span><span className="nav-label">{label}</span></a>)}
         </nav>
-        <div className="settings-bar"><button type="button" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(!settingsOpen)}><span>⚙</span> Settings <span>{settingsOpen?"▴":"▾"}</span></button>{settingsOpen&&<div className="settings-bar-list">{[["profile","👤","Personal Profile"],["personality","✧","Assistant Personality"],["communication","💬","Communication"],["memory","✦","Memory"],["overlay","▣","Overlay / PiP"],["voices","🎙","Voices"],["appearance","◐","Appearance"],["privacy","🔒","Privacy & Security"],["permissions","◇","Permissions"],["notifications","🔔","Notifications"],["account","◎","Account"]].filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([id,icon,text])=><a key={id} href={`/dashboard/settings#${id}`}><span>{icon}</span>{text}</a>)}{admin&&<a href="/dashboard/admin"><span>⌘</span>Admin / Owner Control</a>}</div>}</div>
+        <div className="settings-bar"><button type="button" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(!settingsOpen)}><span>⚙</span> Settings <span className={styles.togglePill}>{settingsOpen?"Close":"Open"}</span></button>{settingsOpen&&<div className="settings-bar-list">{[["profile","👤","Personal Profile"],["personality","✧","Assistant Personality"],["communication","💬","Communication"],["memory","✦","Memory"],["overlay","▣","Overlay / PiP"],["voices","🎙","Voices"],["appearance","◐","Appearance"],["privacy","🔒","Privacy & Security"],["permissions","◇","Permissions"],["notifications","🔔","Notifications"],["account","◎","Account"]].filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([id,icon,text])=><a key={id} href={`/dashboard/settings#${id}`}><span>{icon}</span><span className={styles.historyTitle}>{text}</span></a>)}{admin&&<a href="/dashboard/admin"><span>⌘</span><span className={styles.historyTitle}>Admin / Owner Control</span></a>}</div>}</div>
         <div className="sidebar-bottom">
           <button type="button" className="profile-row" onClick={signOut} aria-label={`Sign out (${email})`}>
             <span className="avatar" aria-hidden="true">
@@ -148,7 +149,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
             </span>
             <span className="profile-name" aria-hidden="true">
               {email}
-              <small>Sign out ↗</small>
+              <small>Sign out</small>
             </span>
             <b aria-hidden="true">···</b>
           </button>
