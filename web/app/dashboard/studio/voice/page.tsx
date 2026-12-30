@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, API_URL, ApiError, freshToken, isAbortError, savedToken } from "@/lib/api";
 import VoicePicker from "@/components/VoicePicker";
-import { loadSelectedVoice, referenceIdFor, saveSelectedVoice, selectCustomVoice, selectedReference } from "@/lib/voices";
+import { loadSelectedVoice, referenceIdFor, saveSelectedVoice } from "@/lib/voices";
 
 /** Fish Audio bracket tags, grouped for the Tags dropdown. Tap a tag to
  *  drop it into the message where the voice should do it. */
@@ -25,7 +25,22 @@ type VoiceResponse = {
 };
 /** A generated voice note plus the exact inputs that produced it, so lazy
  *  format requests and captions still match after the editor text changes. */
-type VoiceResult = { text: string; referenceId: string; speed: number; pitch: number; voiceId?: string; formats: Partial<Record<AudioFormat, string>> };
+/** Voice adjustments that really change the note on Fish s3-pro-free
+ *  (docs checked 2026-12-30): latency quality, MP3 bitrate/sample rate,
+ *  text normalization + language are Fish parameters; volume is ours
+ *  (Fish prosody speed/volume accept only defaults on the free tier,
+ *  and temperature/top_p don't change s3-pro audio, so they are not
+ *  offered). Defaults = the previous good sound. */
+type VoiceAdjustments = { volume_db: number; latency: "balanced" | "normal"; mp3_bitrate: 64 | 128 | 192; sample_rate: 32000 | 44100; normalize: boolean; language: string };
+const defaultAdjustments: VoiceAdjustments = { volume_db: 0, latency: "balanced", mp3_bitrate: 64, sample_rate: 44100, normalize: true, language: "" };
+type VoiceSnapshot = { text: string; referenceId: string; speed: number; pitch: number; adjustments: VoiceAdjustments };
+type VoiceResult = VoiceSnapshot & { voiceId?: string; formats: Partial<Record<AudioFormat, string>> };
+/** Safari reports a dropped fetch as "Load failed" — never show that raw. */
+function friendlyVoiceError(caught: unknown): string {
+  const message = caught instanceof Error ? caught.message : "";
+  if (/load failed|failed to fetch|network|connection/i.test(message)) return "The connection dropped while generating. Tap Try again.";
+  return message || "Voice generation failed. Tap Try again.";
+}
 type ShareTarget = "WhatsApp" | "Telegram" | "Signal" | "Discord";
 type ShareSpec = { format: "ogg" | "m4a"; filename: string; mime: string; title: string; url?: string };
 const shareSpecs: Record<ShareTarget, ShareSpec> = {
@@ -84,6 +99,8 @@ export default function VoiceStudioPage() {
   const [referenceId, setReferenceId] = useState("");
   const [speed, setSpeed] = useState(1);
   const [pitch, setPitch] = useState(0);
+  const [adjustments, setAdjustments] = useState<VoiceAdjustments>(defaultAdjustments);
+  const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
   const [result, setResult] = useState<VoiceResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [busy, setBusy] = useState<"generate" | "tags" | null>(null);
@@ -97,8 +114,10 @@ export default function VoiceStudioPage() {
   const inflight = useRef(new Map<AudioFormat, Promise<string>>());
   const previewRef = useRef("");
   useEffect(() => {
-    setVoiceId(loadSelectedVoice());
-    setReferenceId(selectedReference()?.referenceId || "");
+    const selected = loadSelectedVoice();
+    setVoiceId(selected);
+    // Kept aside for the request only — never shown on the page.
+    setReferenceId(referenceIdFor(selected) || "");
   }, []);
   useEffect(() => () => {
     request.current?.abort();
@@ -118,11 +137,11 @@ export default function VoiceStudioPage() {
    * `format` (preview=false) is the expired-cache fallback and likewise
    * converts only that single format, never all of them.
    */
-  async function postVoice(snapshot: { text: string; referenceId: string; speed: number; pitch: number }, preview: boolean, signal?: AbortSignal, format?: AudioFormat) {
+  async function postVoice(snapshot: VoiceSnapshot, preview: boolean, signal?: AbortSignal, format?: AudioFormat) {
     const token = savedToken(); if (!token) throw new Error("Please sign in again to generate voice.");
     const response = await api<VoiceResponse>("/voice", {
       method: "POST",
-      body: JSON.stringify({ text: snapshot.text, speed: snapshot.speed, pitch: snapshot.pitch, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}), preview, ...(format ? { format } : {}) }),
+      body: JSON.stringify({ text: snapshot.text, speed: snapshot.speed, pitch: snapshot.pitch, adjustments: snapshot.adjustments, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}), preview, ...(format ? { format } : {}) }),
       signal, timeoutMs: 90_000,
     }, token);
     return { formats: extractFormats(response, format || "mp3"), voiceId: response.voice_id || undefined };
@@ -132,17 +151,25 @@ export default function VoiceStudioPage() {
   /** POST /voice/preview-stream: play MP3 chunks as they arrive
    *  (MediaSource where supported), collect the full note for
    *  download/share. Returns null-ish via ApiError 404 on old backends. */
-  async function streamVoice(snapshot: { text: string; referenceId: string; speed: number; pitch: number }, signal: AbortSignal, id: number) {
+  async function streamVoice(snapshot: VoiceSnapshot, signal: AbortSignal, id: number) {
     const token = await freshToken(savedToken()); if (!token) throw new Error("Please sign in again to generate voice.");
+    // Own deadline linked to the caller's Cancel: a hung stream must
+    // fail over to the standard preview, never hang or "Load failed".
+    const linked = new AbortController();
+    const onAbort = () => linked.abort(signal.reason);
+    if (signal.aborted) linked.abort(signal.reason);
+    else signal.addEventListener("abort", onAbort, { once: true });
+    const timer = window.setTimeout(() => linked.abort(new Error("stream-timeout")), 75_000);
+    let voiceId: string | undefined; const parts: Uint8Array[] = []; let total = 0; let playing = false;
+    try {
     const response = await fetch(`${API_URL}/voice/preview-stream`, {
-      method: "POST", cache: "no-store", signal,
+      method: "POST", cache: "no-store", signal: linked.signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ text: snapshot.text, speed: snapshot.speed, pitch: snapshot.pitch, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}) }),
+      body: JSON.stringify({ text: snapshot.text, speed: snapshot.speed, pitch: snapshot.pitch, adjustments: snapshot.adjustments, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}) }),
     });
     if (!response.ok || !response.body) throw new ApiError(`Voice generation failed (${response.status}).`, "http", response.status);
-    const voiceId = response.headers.get("x-voice-id") || undefined;
+    voiceId = response.headers.get("x-voice-id") || undefined;
     const reader = response.body.getReader();
-    const parts: Uint8Array[] = []; let total = 0; let playing = false;
     // MediaSource lets the preview start on the first chunk (desktop
     // Chrome/Edge/Firefox); elsewhere we still skip base64 overhead.
     let sourceBuffer: SourceBuffer | null = null; const queue: Uint8Array[] = [];
@@ -169,6 +196,10 @@ export default function VoiceStudioPage() {
       if (playing && generation.current === id) { queue.push(value); pump(); }
     }
     if (!total) throw new Error("The service returned no playable audio. Please try again.");
+    } catch (caught) {
+      if (!signal.aborted && linked.signal.aborted) throw new ApiError("Voice streaming took too long.", "timeout");
+      throw caught;
+    } finally { window.clearTimeout(timer); signal.removeEventListener("abort", onAbort); }
     const bytes = new Uint8Array(total); let offset = 0;
     for (const part of parts) { bytes.set(part, offset); offset += part.length; }
     let binary = ""; const STEP = 0x8000;
@@ -178,7 +209,7 @@ export default function VoiceStudioPage() {
 
   async function generate() {
     if (!savedToken()) { setError("Please sign in again to generate voice."); return; }
-    const snapshot = { text, referenceId: referenceId.trim(), speed, pitch };
+    const snapshot: VoiceSnapshot = { text, referenceId: referenceId.trim(), speed, pitch, adjustments };
     const id = ++generation.current;
     inflight.current.clear();
     request.current?.abort();
@@ -187,9 +218,13 @@ export default function VoiceStudioPage() {
     try {
       // Streaming preview: first chunk plays while the rest generates;
       // falls back to the JSON preview on older backends.
+      // Any streaming failure (Safari "Load failed" fetch drop, 401,
+      // timeout, gateway, mid-stream cut) falls back automatically to
+      // the standard JSON preview. Only the user's own Cancel stops.
       const streamed = await streamVoice(snapshot, controller.signal, id).catch(caught => {
-        if (caught instanceof ApiError && [404, 405, 501].includes(caught.status ?? 0)) return null;
-        throw caught;
+        if (controller.signal.aborted) throw caught;
+        setNotice("Streaming hit a problem — finishing the standard way…");
+        return null;
       });
       if (streamed) {
         if (generation.current !== id) return;
@@ -208,7 +243,7 @@ export default function VoiceStudioPage() {
     } catch (caught) {
       if (generation.current !== id) return;
       if (isAbortError(caught)) setNotice("Generation cancelled.");
-      else setError(caught instanceof Error ? caught.message : "Voice generation failed.");
+      else setError(friendlyVoiceError(caught));
     } finally {
       if (request.current === controller) request.current = null;
       if (generation.current === id) setBusy(null);
@@ -221,7 +256,7 @@ export default function VoiceStudioPage() {
    * without the route) re-POST /voice with that same single format. The
    * other formats are never converted unless the user picks them too.
    */
-  async function fetchChosenFormat(snapshot: { text: string; referenceId: string; speed: number; pitch: number }, voiceId: string | undefined, id: number, format: AudioFormat) {
+  async function fetchChosenFormat(snapshot: VoiceSnapshot, voiceId: string | undefined, id: number, format: AudioFormat) {
     let fetched: { formats: Partial<Record<AudioFormat, string>>; voiceId?: string } | null = null;
     if (voiceId) {
       const token = savedToken(); if (!token) throw new Error("Please sign in again to generate voice.");
@@ -249,7 +284,7 @@ export default function VoiceStudioPage() {
     if (cached) return Promise.resolve(cached);
     const pending = inflight.current.get(format);
     if (pending) return pending;
-    const snapshot = { text: result.text, referenceId: result.referenceId, speed: result.speed, pitch: result.pitch };
+    const snapshot: VoiceSnapshot = { text: result.text, referenceId: result.referenceId, speed: result.speed, pitch: result.pitch, adjustments: result.adjustments };
     const voiceId = result.voiceId;
     const id = generation.current;
     const promise = (async () => {
@@ -329,19 +364,69 @@ export default function VoiceStudioPage() {
   return <><div className="page-heading"><div><div className="eyebrow">VOICE STUDIO</div><h1>Make it <em>sound like you.</em></h1><p>Shape a message, add emotion, and generate a voice note.</p></div><a className="studio-back-link" href="/dashboard/studio">← Studio</a></div>
     <section className="studio-form-panel"><label className="studio-field-label" htmlFor="voice-text">YOUR MESSAGE <span>{count} characters</span></label><textarea id="voice-text" className="studio-textarea" value={text} onChange={event => setText(event.target.value)} rows={5} placeholder="Write what you want to say…" />
       <VoicePicker value={voiceId} onChange={id => { setVoiceId(id); saveSelectedVoice(id); setReferenceId(referenceIdFor(id) || ""); }} />
-      <div className="studio-field-row"><label className="studio-field-label" htmlFor="voice-reference">VOICE REFERENCE ID</label><input id="voice-reference" className="studio-input" value={referenceId} placeholder="Server default voice" onChange={event => setReferenceId(event.target.value)} onBlur={() => { const ref = referenceId.trim(); if (ref && ref !== referenceIdFor(voiceId)) setVoiceId(selectCustomVoice({ referenceId: ref, name: "Custom voice", source: "manual" })); }} /></div>
       <div className="studio-actions"><button className="studio-action-button" onClick={addEmotionTags} disabled={busy !== null}>{busy === "tags" ? "Adding tags…" : "Add Emotion Tags"}</button><button type="button" className="studio-action-button tags-toggle" aria-expanded={tagsOpen} aria-controls="voice-tags-dropdown" onClick={() => setTagsOpen(open => !open)}>Tags <small>{tagCount}</small><span className={tagsOpen ? "tags-chevron open" : "tags-chevron"} aria-hidden="true">⌄</span></button><button className="studio-action-button subtle" onClick={removeTags}>Remove tags</button></div>
       {tagsOpen && <div className="emotion-picker tags-dropdown" id="voice-tags-dropdown"><p className="tags-dropdown-note">Tap a tag to drop it into your message where the voice should do it.</p>{tagGroups.map(group => <div className="tags-group" key={group.label}><span className="studio-field-label">{group.label.toUpperCase()}</span><div>{group.tags.map(tag => <button type="button" key={tag} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>)}</div>}
+      <div style={{ marginTop: 10, borderTop: "1px solid #e3e3e3", borderBottom: "1px solid #e3e3e3" }}>
+        <button type="button" aria-expanded={adjustmentsOpen} aria-controls="voice-adjustments-panel"
+          onClick={() => setAdjustmentsOpen(open => !open)}
+          style={{ width: "100%", minHeight: 56, display: "flex", alignItems: "center", gap: 12, padding: "12px 4px", border: 0, background: "transparent", color: "#191919", cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
+          <span><span style={{ display: "block", fontSize: 15, fontWeight: 700 }}>Voice adjustments</span>
+          <span style={{ display: "block", marginTop: 2, fontSize: 13, color: "#777" }}>Speed, pitch, volume, quality</span></span>
+          <span aria-hidden="true" style={{ marginLeft: "auto", width: 30, height: 30, display: "grid", placeItems: "center", borderRadius: "50%", background: adjustmentsOpen ? "#e10600" : "#fff0ef", color: adjustmentsOpen ? "#fff" : "#e10600", transform: adjustmentsOpen ? "rotate(180deg)" : "none", transition: "transform .18s ease" }}>⌄</span>
+        </button>
+        {adjustmentsOpen && <div id="voice-adjustments-panel" style={{ padding: "2px 4px 16px", borderTop: "1px solid #f0f0f0" }}>
       <div className="voice-speed"><label className="studio-field-label" htmlFor="voice-speed">PACING / SPEED <span>{speed.toFixed(2)}×{speed === 1 ? " · normal" : speed < 1 ? " · slower" : " · faster"}</span></label>
         <div className="voice-speed-row"><span>Slower</span><input id="voice-speed" type="range" min={0.5} max={2} step={0.05} value={speed} onChange={event => setSpeed(Number(event.target.value))} aria-valuetext={`${speed.toFixed(2)} times normal speed`} /><span>Faster</span></div>
         <div className="voice-speed-presets">{[0.75, 1, 1.25, 1.5].map(value => <button key={value} type="button" className={speed === value ? "selected" : ""} onClick={() => setSpeed(value)}>{value.toFixed(2)}×</button>)}</div>
         <label className="studio-field-label voice-pitch-label" htmlFor="voice-pitch">PITCH <span>{pitch === 0 ? "normal" : pitch < 0 ? "calmer · lower" : "higher · brighter"}</span></label>
         <div className="voice-speed-row"><span>Calmer</span><input id="voice-pitch" type="range" min={-3} max={3} step={0.5} value={pitch} onChange={event => setPitch(Number(event.target.value))} aria-valuetext={pitch === 0 ? "normal pitch" : pitch < 0 ? "calmer, lower pitch" : "higher pitch"} /><span>Higher</span></div>
         <div className="voice-speed-presets">{[-1.5, 0, 1.5].map(value => <button key={value} type="button" className={pitch === value ? "selected" : ""} onClick={() => setPitch(value)}>{value < 0 ? "Calmer" : value > 0 ? "Higher" : "Normal"}</button>)}</div>
-        <p>Subtle and natural: left is calmer and lower, right is higher and brighter. Preview, downloads and shares keep this speed and pitch.</p></div>
+        <p>Subtle and natural: left is calmer and lower, right is higher and brighter. Fish has no pitch control, so pitch is steered by direction plus a gentle shift. Preview, downloads and shares keep these adjustments.</p>
+        <label className="studio-field-label voice-pitch-label" htmlFor="voice-volume">VOLUME <span>{adjustments.volume_db === 0 ? "normal" : `${adjustments.volume_db > 0 ? "+" : ""}${adjustments.volume_db} dB`}</span></label>
+        <div className="voice-speed-row"><span>Quieter</span><input id="voice-volume" type="range" min={-20} max={20} step={1} value={adjustments.volume_db} onChange={event => setAdjustments(current => ({ ...current, volume_db: Number(event.target.value) }))} aria-valuetext={adjustments.volume_db === 0 ? "normal volume" : `${adjustments.volume_db} decibels`} /><span>Louder</span></div>
+        <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+          <label className="studio-field-label" style={{ display: "block" }}>QUALITY
+            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.latency} onChange={event => setAdjustments(current => ({ ...current, latency: event.target.value as VoiceAdjustments["latency"] }))} aria-label="Quality">
+              <option value="balanced">Balanced — faster (default)</option>
+              <option value="normal">Normal — best quality, slower</option>
+            </select></label>
+          <label className="studio-field-label" style={{ display: "block" }}>AUDIO QUALITY (MP3)
+            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.mp3_bitrate} onChange={event => setAdjustments(current => ({ ...current, mp3_bitrate: Number(event.target.value) as VoiceAdjustments["mp3_bitrate"] }))} aria-label="MP3 bitrate">
+              <option value={64}>64 kbps — voice note (default)</option>
+              <option value={128}>128 kbps — clearer</option>
+              <option value={192}>192 kbps — clearest, bigger file</option>
+            </select></label>
+          <label className="studio-field-label" style={{ display: "block" }}>SAMPLE RATE
+            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.sample_rate} onChange={event => setAdjustments(current => ({ ...current, sample_rate: Number(event.target.value) as VoiceAdjustments["sample_rate"] }))} aria-label="Sample rate">
+              <option value={44100}>44.1 kHz (default)</option>
+              <option value={32000}>32 kHz — smaller file</option>
+            </select></label>
+          <label className="studio-field-label" style={{ display: "block" }}>READ NUMBERS &amp; DATES AS WORDS
+            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.normalize ? "on" : "off"} onChange={event => setAdjustments(current => ({ ...current, normalize: event.target.value === "on" }))} aria-label="Read numbers and dates as words">
+              <option value="on">On (default)</option>
+              <option value="off">Off — read exactly as written</option>
+            </select></label>
+          <label className="studio-field-label" style={{ display: "block" }}>LANGUAGE (FOR NUMBERS &amp; DATES)
+            <select className="studio-input" style={{ display: "block", width: "100%", marginTop: 6, boxSizing: "border-box" }} value={adjustments.language} onChange={event => setAdjustments(current => ({ ...current, language: event.target.value }))} aria-label="Language">
+              <option value="">Auto-detect (default)</option>
+              <option value="en">English</option><option value="es">Spanish</option>
+              <option value="fr">French</option><option value="de">German</option>
+              <option value="pt">Portuguese</option><option value="it">Italian</option>
+              <option value="ar">Arabic</option><option value="hi">Hindi</option>
+              <option value="zh">Chinese</option><option value="ja">Japanese</option>
+              <option value="ko">Korean</option>
+            </select></label>
+        </div>
+        <button type="button" className="studio-action-button subtle" style={{ marginTop: 12 }}
+          onClick={() => { setSpeed(1); setPitch(0); setAdjustments(defaultAdjustments); setNotice("Voice adjustments reset to defaults."); }}>
+          Reset adjustments
+        </button>
+      </div>
+        </div>}
+      </div>
       <button className="button button-gold studio-generate" onClick={generate} disabled={busy !== null || !text.trim()}>{busy === "generate" ? "Generating…" : "Generate voice"}<span>↗</span></button>
       {busy === "generate" && <button className="studio-action-button subtle" onClick={() => request.current?.abort()}>Cancel</button>}
-      {error && <p className="studio-error" role="alert">{error}</p>}{notice && <p className="studio-notice" role="status">{notice}</p>}
+      {error && <><p className="studio-error" role="alert">{error}</p><button type="button" className="studio-action-button" onClick={() => void generate()} disabled={busy !== null}>Try again</button></>}{notice && <p className="studio-notice" role="status">{notice}</p>}
     </section>
     {result && <VoiceOutput result={result} previewUrl={previewUrl} preparing={preparing} generating={busy === "generate"} download={download} webhook={webhook} setWebhook={setWebhook} sendDiscord={sendDiscord} shareTo={shareTo} fallbackTarget={fallbackTarget} setNotice={setNotice} />}
     </>;
