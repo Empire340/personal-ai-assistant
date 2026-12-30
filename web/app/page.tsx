@@ -29,33 +29,20 @@ const demoSteps = [
   ["Listen / send", "WhatsApp, Telegram, Discord."],
 ];
 
-/* Realistic tapping finger: skin-gradient SVG index finger with nail,
-   knuckle creases and soft shadow. It glides in from the lower right,
-   presses each control in sync with the scenes, with a gentle ripple. */
+/* The holding hand's own thumb (Musk correction 2026-12-30): photoreal
+   frames of the SAME right hand — rest (base asset), thumb bent tapping
+   mid-screen, thumb flexed tapping low/send. No illustrated finger, no
+   second hand. Frames crossfade in sync with the controls being pressed;
+   clip-path traces the thumb silhouette (no white wedge). Chat variant
+   layers the thumb behind the screen so composer mic/send stay readable
+   at the tap moment. */
 function FingerTap({ variant }: { variant: "voice" | "chat" }) {
-  const id = `skin-${variant}`;
   return (
-    <span className={`${pv.fingerWrap} ${variant === "voice" ? pv.fingerVoice : pv.fingerChat}`} aria-hidden="true">
-      <span className={pv.ripple} />
-      <svg className={pv.finger} viewBox="0 0 72 168" fill="none">
-        <defs>
-          <linearGradient id={id} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#c98a5f" />
-            <stop offset=".28" stopColor="#eebd97" />
-            <stop offset=".55" stopColor="#f6cfab" />
-            <stop offset=".82" stopColor="#e3a878" />
-            <stop offset="1" stopColor="#c07f52" />
-          </linearGradient>
-        </defs>
-        <path d="M36 3c10 0 17 8 18 20l3 44c1 13 6 24 11 36 6 15 4 34-5 48-8 12-20 17-30 15-11-2-19-11-21-24-2-15 1-30 3-45l4-52C20 22 25 3 36 3Z" fill={`url(#${id})`} />
-        <path d="M20 44c-1 18-3 36-5 54-1 12 1 24 6 34" stroke="#b97a4e" strokeWidth="3" strokeLinecap="round" opacity=".45" />
-        <path d="M54 42c2 16 4 30 9 44" stroke="#a96f45" strokeWidth="3" strokeLinecap="round" opacity=".35" />
-        <ellipse cx="37" cy="20" rx="10.5" ry="14" fill="#f7ddd2" opacity=".95" />
-        <ellipse cx="37" cy="15" rx="7" ry="8.5" fill="#fff1e8" opacity=".9" />
-        <path d="M25 66c8 4 16 4 24 0M24 104c9 5 18 5 27 0" stroke="#b97a4e" strokeWidth="2.6" strokeLinecap="round" opacity=".5" />
-        <path d="M27 58c7 3 14 3 21 0M26 96c8 4 16 4 24 0" stroke="#f8d7b8" strokeWidth="2.2" strokeLinecap="round" opacity=".65" />
-      </svg>
-    </span>
+    <>
+      <img className={`${pv.thumbFrame} ${pv.thumbMid} ${variant === "voice" ? pv.thumbMidVoice : pv.thumbMidHidden}`} src="/hand-iphone-thumb-mid.webp" alt="" width={900} height={2000} decoding="async" aria-hidden="true" />
+      <img className={`${pv.thumbFrame} ${pv.thumbLow} ${variant === "voice" ? pv.thumbLowVoice : pv.thumbLowChat}`} src="/hand-iphone-thumb-low.webp" alt="" width={900} height={2000} decoding="async" aria-hidden="true" />
+      <span className={`${pv.ripple} ${variant === "voice" ? pv.rippleVoice : pv.rippleChat}`} aria-hidden="true" />
+    </>
   );
 }
 
@@ -92,8 +79,54 @@ export default function Landing() {
         </div>
       </header>
 
-      {/* Voice tutorial first: big photoreal hand-held iPhone, playing. */}
-      <section id="watch" className={`home-section home-preview-section wrap ${pv.section} ${pv.reveal}`} aria-labelledby="watch-heading">
+      {/* Chat FIRST (Musk order 2026-12-30): T-Wise answering, live. */}
+      <section id="chat" className={`home-section home-preview-section wrap ${pv.section} ${pv.reveal}`} aria-labelledby="chat-heading">
+        <div className={pv.head}>
+          <div>
+            <p className="eyebrow">ASK ANYTHING</p>
+            <h2 id="chat-heading">Chat with <em>T-Wise.</em></h2>
+          </div>
+          <span className={pv.live}><i />ANSWERING</span>
+        </div>
+        <div className={pv.grid}>
+          <div className={pv.phoneWrap}>
+            <div className={pv.phone} role="img" aria-label="A hand holding a real iPhone showing a chat with T-Wise answering questions">
+              <img className={pv.phoneImg} src="/hand-iphone-voice-preview.webp" alt="" width={900} height={2000} decoding="async" />
+              <div className={pv.screen} aria-hidden="true">
+                <div className={pv.status}><span>9:41</span><span>▰▰▰ ▭</span></div>
+                <p className={pv.chatTop}><span>✎ New chat</span><b>🤖 T-Wise</b><span>History</span></p>
+                <div className={`${pv.progress} ${pv.progressChat}`}><span /></div>
+                <div className={pv.scenes}>
+                  {chatQA.map(([q, a]) => (
+                    <div className={pv.qa} key={q}>
+                      <p className={pv.question}>{q}</p>
+                      <p className={pv.thinking}><span /><span /><span /></p>
+                      <p className={pv.answer}><b>T-Wise</b><br />{a}<span className={pv.caret} /></p>
+                    </div>
+                  ))}
+                </div>
+                <p className={pv.composer}><span className={pv.plus}>＋</span><span className={pv.ask}>Ask T-Wise…</span><span className={pv.mic}>🎙</span><span className={pv.send}>↑</span></p>
+              </div>
+              <FingerTap variant="chat" />
+              <span className={pv.glare} aria-hidden="true" />
+            </div>
+            <div className={`${pv.dots} ${pv.dotsChat}`} aria-hidden="true"><span /><span /><span /></div>
+          </div>
+          <div className={`${pv.side} ${pv.sideCopy}`}>
+            <h3>An AI that answers like a person, not a search box.</h3>
+            <p>T-Wise is the brain inside Musk AI. Ask it to plan, write, explain or decide — it answers in a natural, human way, fast, and remembers the conversation so you never start from zero.</p>
+            <ul className={pv.checks}>
+              <li>Ask anything, by typing or talking</li>
+              <li>Answers stream in as they are written</li>
+              <li>Your history is kept — only yours</li>
+            </ul>
+            <a className={pv.textLink} href="/sign-in">Start chatting ↗</a>
+          </div>
+        </div>
+      </section>
+
+      {/* Voice-note preview SECOND, different design: phone right, steps left. */}
+      <section id="watch" className={`home-section home-preview-section wrap ${pv.section} ${pv.voiceSecond}`} aria-labelledby="watch-heading">
         <div className={pv.head}>
           <div>
             <p className="eyebrow">WATCH IT WORK</p>
@@ -101,7 +134,7 @@ export default function Landing() {
           </div>
           <span className={pv.live}><i />PLAYING</span>
         </div>
-        <div className={pv.grid}>
+        <div className={`${pv.grid} ${pv.gridFlip}`}>
           <div className={pv.phoneWrap}>
             <div className={pv.phone} role="img" aria-label="A hand holding a real iPhone showing a Musk AI voice tutorial: write, choose voice and tags, generate, then listen and send">
               <img className={pv.phoneImg} src="/hand-iphone-voice-preview.webp" alt="" width={900} height={2000} decoding="async" fetchPriority="high" />
@@ -143,63 +176,21 @@ export default function Landing() {
                     <p className={pv.sceneFoot}>Listen first, then send</p>
                   </div>
                 </div>
-                <FingerTap variant="voice" />
               </div>
+              <FingerTap variant="voice" />
               <span className={pv.glare} aria-hidden="true" />
             </div>
             <div className={pv.dots} aria-hidden="true"><span /><span /><span /><span /></div>
           </div>
-          <div className={pv.side}>
-            <ol className={pv.steps}>
-              {demoSteps.map(([t, b]) => (
-                <li key={t}><b>{t}</b><span>{b}</span></li>
-              ))}
-            </ol>
+          <div className={`${pv.side} ${pv.sideCopy}`}>
+            <h3>Voice notes in a voice you choose.</h3>
+            <p>Write the message, pick the voice, add feeling with tags — Musk AI generates one steady, natural voice note. Listen first, then send it as a real voice message where your people already are.</p>
+            <ul className={pv.checks}>
+              <li>One steady, realistic tone from start to finish</li>
+              <li>Pause, laugh, sigh — every tag matches the wording</li>
+              <li>Send to WhatsApp, Telegram, Signal or Discord</li>
+            </ul>
             <a className={pv.textLink} href="/sign-in">Try Voice Studio ↗</a>
-          </div>
-        </div>
-      </section>
-
-      {/* Chat next: T-Wise answering questions, live. */}
-      <section id="chat" className={`home-section home-preview-section wrap ${pv.section}`} aria-labelledby="chat-heading">
-        <div className={pv.head}>
-          <div>
-            <p className="eyebrow">ASK ANYTHING</p>
-            <h2 id="chat-heading">Chat with <em>T-Wise.</em></h2>
-          </div>
-          <span className={pv.live}><i />ANSWERING</span>
-        </div>
-        <div className={`${pv.grid} ${pv.gridFlip}`}>
-          <div className={pv.phoneWrap}>
-            <div className={pv.phone} role="img" aria-label="A hand holding a real iPhone showing a chat with T-Wise answering questions">
-              <img className={`${pv.phoneImg} ${pv.phoneImgFlip}`} src="/hand-iphone-voice-preview.webp" alt="" width={900} height={2000} decoding="async" />
-              <div className={`${pv.screen} ${pv.screenFlip}`} aria-hidden="true">
-                <div className={pv.status}><span>9:41</span><span>▰▰▰ ▭</span></div>
-                <p className={pv.chatTop}><span>✎ New chat</span><b>🤖 T-Wise</b><span>History</span></p>
-                <div className={`${pv.progress} ${pv.progressChat}`}><span /></div>
-                <div className={pv.scenes}>
-                  {chatQA.map(([q, a]) => (
-                    <div className={pv.qa} key={q}>
-                      <p className={pv.question}>{q}</p>
-                      <p className={pv.thinking}><span /><span /><span /></p>
-                      <p className={pv.answer}><b>T-Wise</b><br />{a}<span className={pv.caret} /></p>
-                    </div>
-                  ))}
-                </div>
-                <p className={pv.composer}><span className={pv.plus}>＋</span><span className={pv.ask}>Ask T-Wise…</span><span>🎙</span><span className={pv.send}>↑</span></p>
-                <FingerTap variant="chat" />
-              </div>
-              <span className={pv.glare} aria-hidden="true" />
-            </div>
-            <div className={`${pv.dots} ${pv.dotsChat}`} aria-hidden="true"><span /><span /><span /></div>
-          </div>
-          <div className={pv.side}>
-            <ol className={`${pv.steps} ${pv.stepsChat}`}>
-              {chatSteps.map(([t, b]) => (
-                <li key={t}><b>{t}</b><span>{b}</span></li>
-              ))}
-            </ol>
-            <a className={pv.textLink} href="/sign-in">Start chatting ↗</a>
           </div>
         </div>
       </section>
@@ -228,18 +219,28 @@ export default function Landing() {
         </div>
       </section>
 
-      <section id="features" className="home-section wrap" aria-labelledby="features-heading">
-        <h2 id="features-heading">Made <em>for you.</em></h2>
-        <div className="home-rows">
-          {rows.map(([n, t, b]) => (
-            <article key={n}><span>{n}</span><h3>{t}</h3><p>{b}</p><a href="/sign-in" aria-label={`Open ${t}`}>↗</a></article>
-          ))}
+      <section id="features" className={`home-section wrap ${pv.infoSection}`} aria-labelledby="features-heading">
+        <p className="eyebrow">WHAT MUSK AI DOES</p>
+        <h2 id="features-heading">One personal AI, <em>made for you.</em></h2>
+        <p className={pv.infoLead}>Musk AI is not another chatbot tab. It is your own assistant — it chats, speaks in voices you choose, helps you reply, and remembers what matters to you.</p>
+        <div className={pv.infoList}>
+          <article className={pv.infoRow}><span>01</span><h3>Chat with T-Wise</h3><p>Talk or type and get fast, streaming answers — plans, writing, explanations and decisions, in a plain conversation that keeps your history.</p></article>
+          <article className={pv.infoRow}><span>02</span><h3>Voice Studio</h3><p>Turn writing into a natural voice note in a voice you pick or clone, with feeling tags that stay steady and realistic, ready to send as a voice message.</p></article>
+          <article className={pv.infoRow}><span>03</span><h3>Reply help</h3><p>Paste a message you received and get a fluent, human reply in your tone — ready to copy and send, without sounding like a robot wrote it.</p></article>
+          <article className={pv.infoRow}><span>04</span><h3>Memory</h3><p>T-Wise remembers what you teach it — your preferences, your people, your way of talking — so every conversation starts where the last one ended.</p></article>
+          <article className={pv.infoRow}><span>05</span><h3>Image Studio</h3><p>Create images and change photo backgrounds from a simple description, then download them clean, with no watermark.</p></article>
         </div>
+        <div className={pv.howGrid} aria-label="How Musk AI works">
+          <div><b>1 · Ask or write</b><p>Type a question, paste a message, or write the words for a voice note.</p></div>
+          <div><b>2 · T-Wise does the work</b><p>It answers, drafts the reply, or generates the voice — in seconds.</p></div>
+          <div><b>3 · Send or save</b><p>Copy the reply, send the voice message, or keep it in your history.</p></div>
+        </div>
+        <p className={pv.infoNote}><b>Yours, private.</b> Your conversations and history belong to you, your theme and voice are your choice, and Musk AI works your way — talk, think, your way.</p>
       </section>
 
       <section id="faq" className="home-section wrap" aria-labelledby="faq-heading">
         <h2 id="faq-heading">Questions.</h2>
-        <div className="home-faq">
+        <div className={`home-faq ${pv.faqPlain}`}>
           {faqs.map(([q, a]) => <details key={q}><summary>{q}<span aria-hidden="true">＋</span></summary><p>{a}</p></details>)}
         </div>
         <a className="button button-gold" href="/sign-in">Get started ↗</a>

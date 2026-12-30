@@ -25,13 +25,18 @@
 @keyframes float{0%,100%{transform:translateY(0) rotate(-.35deg)}50%{transform:translateY(-7px) rotate(.35deg)}}
 .phoneImg{position:absolute;inset:0;display:block;width:100%!important;height:100%!important;max-width:none!important;object-fit:cover;object-position:50% 27%}
 .phoneImgFlip{transform:scaleX(-1)}
-/* Screen area of the photoreal asset (measured): x 12.9–81.8%, island ~4% */
-.screen{position:absolute;z-index:3;left:14%;top:8%;width:66.5%;height:84%;overflow:hidden;
-  border-radius:26px;padding:34px 14px 14px;display:flex;flex-direction:column;pointer-events:none;
-  background:linear-gradient(175deg,rgba(255,255,255,.96),rgba(255,248,243,.94) 55%,rgba(255,255,255,.92))}
-.screenFlip{left:19.5%}
-.glare{position:absolute;inset:0;pointer-events:none;z-index:4;border-radius:inherit;
-  background:linear-gradient(112deg,transparent 42%,rgba(255,255,255,.20) 52%,transparent 63%)}
+/* Screen area of the photoreal asset (measured 2026-12-30): white screen
+   x 117–738/900 = 13–82%, y 195–1814/2000. Panel aspect 9/15 with
+   object-position 27% maps asset screen top to ~4% of panel height and
+   its bottom past the panel crop, so the overlay runs from 4% beyond the
+   bottom edge — no white band above/below the demo screen in any theme. */
+.screen{position:absolute;z-index:3;left:13%;top:4%;width:69%;height:100%;overflow:hidden;
+  border-radius:26px 26px 0 0;padding:48px 14px 70px;display:flex;flex-direction:column;pointer-events:none;
+  background:transparent}
+.screenFlip{left:18%}
+/* No diagonal glare strip: over a dark theme it read as a black panel
+   split by a white diagonal (Musk, 2026-12-30). */
+.glare{display:none}
 .status{position:absolute;top:9px;left:16px;right:16px;display:flex;justify-content:space-between;
   font-size:11px;font-weight:800;color:#3d3148}
 .appTitle{margin:2px 0 10px;font-size:14px;font-weight:800;color:#9c4358;display:flex;align-items:center;gap:6px}
@@ -44,7 +49,7 @@
 
 .scenes{position:relative;flex:1;min-height:0}
 .scene{position:absolute;inset:0;display:flex;flex-direction:column;opacity:0;visibility:hidden;
-  padding:16px;border-radius:20px;background:rgba(255,255,255,.96);border:1px solid rgba(255,255,255,.95);
+  padding:16px;border-radius:20px;background:rgba(255,255,255,.88);border:1px solid rgba(255,255,255,.95);
   box-shadow:0 18px 40px rgba(146,96,180,.15),inset 0 1px 0 #fff;
   animation:scene 14s ease-in-out infinite}
 .scene:nth-child(2){animation-delay:3.5s}.scene:nth-child(3){animation-delay:7s}.scene:nth-child(4){animation-delay:10.5s}
@@ -114,11 +119,12 @@
 .answer b{color:#9c4358}
 @keyframes stream{0%,24%{opacity:0;clip-path:inset(0 100% 0 0);transform:translateY(6px)}
   38%,100%{opacity:1;clip-path:inset(0 0 0 0);transform:none}}
-.composer{margin-top:auto;display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:99px;
-  background:rgba(255,255,255,.94);border:1px solid rgba(230,215,245,.95);
+.composer{position:relative;margin-top:auto;display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:99px;
+  background:rgba(255,255,255,.97);border:1px solid rgba(230,215,245,.95);
   box-shadow:0 14px 32px rgba(146,96,180,.16);font-size:13px;color:#8a7a94}
-.composer .plus{font-size:17px;font-weight:700;color:#7a6a80}
-.composer .ask{flex:1;white-space:nowrap;overflow:hidden}
+.composer .plus{flex:0 0 auto;font-size:17px;font-weight:700;color:#7a6a80}
+.composer .ask{flex:1;min-width:0;white-space:nowrap;overflow:hidden}
+.composer .mic{flex:0 0 auto;font-size:15px;line-height:1}
 .composer .send{flex:0 0 auto;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;
   color:#fff;font-size:14px;background:linear-gradient(135deg,#ffab91,#f2789f)}
 
@@ -144,9 +150,9 @@
   .phoneWrap{width:min(400px,50vw)}
 }
 @media(max-width:760px){
-  .grid,.gridFlip{grid-template-columns:1fr;gap:24px}
+  .grid,.gridFlip{grid-template-columns:minmax(0,1fr);gap:24px}
   .gridFlip .phoneWrap{order:1}.gridFlip .side{order:2}
-  .phoneWrap{width:min(370px,94vw)}
+  .phoneWrap{width:min(370px,100%)}
   .side{max-width:560px;margin:0 auto;width:100%}
   .steps{grid-template-columns:1fr 1fr}
   .steps li{flex-direction:column;gap:3px;padding:12px 14px}
@@ -169,52 +175,68 @@
 .bubble{margin-top:14px}
 .voiceChoice{margin-top:14px}
 
-/* Animated tapping finger (2026-12-30): glides in, presses each control
-   in sync with the scenes, gentle ripple, then retreats. Soft blended
-   tones only — no rings, no heavy color. */
+/* Holding hand's thumb selecting/picking/navigating (Musk correction
+   2026-12-30): anchored at the thenar base bottom-right, overlapping the
+   photoreal hand in the asset, pivoting/flexing from the grip. It never
+   floats free and never leaves the hand; at rest it lies along the right
+   edge over the asset thumb. Controls sit in thumb reach (bottom-anchored). */
 .genButton{margin:14px auto 0;padding:11px 20px;border-radius:99px;text-align:center;
   font-size:13.5px;font-weight:800;color:#fff;letter-spacing:.02em;
   background:linear-gradient(135deg,#ffb199,#f2789f);
   box-shadow:0 12px 26px rgba(242,120,159,.32),inset 0 1px 0 rgba(255,255,255,.55)}
-.fingerWrap{position:absolute;z-index:6;width:58px;height:136px;margin-left:-29px;
-  pointer-events:none;opacity:0;transform-origin:50% 4%;
-  filter:drop-shadow(0 14px 16px rgba(120,70,50,.35))}
-.finger{display:block;width:100%;height:100%}
-.ripple{position:absolute;left:50%;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;
-  border-radius:50%;border:2px solid rgba(242,120,159,.65);
+.voiceChoice{margin-top:auto}
+.playRow{margin-top:auto}
+.scene .wave{margin-top:auto}
+/* Photoreal thumb frames of the holding hand itself, clipped to the
+   thumb/palm so the real thumb sits OVER the demo UI it taps. */
+.thumbFrame{position:absolute;inset:0;z-index:6;width:100%!important;height:100%!important;max-width:none!important;
+  object-fit:cover;object-position:50% 27%;pointer-events:none;opacity:0;visibility:hidden}
+/* Clip edges trace the measured thumb silhouette (~0.5% inside it), so
+   no band of the frame's white screen is included above the thumb —
+   the old polygon sat 3–4.5% above the knuckle and showed as a white
+   wedge/triangle over the demo UI. The right-hand cover (x>=80.5%)
+   still replaces the base asset's resting thumb/palm, so only ONE
+   thumb — the holding hand's own — is ever visible. */
+.thumbMid{clip-path:polygon(57.5% 74.5%,60% 73.3%,65% 72.8%,70% 74.2%,75% 76.2%,79.5% 78.4%,80.5% 79.5%,80.5% 66%,85% 63.5%,90% 61.8%,95% 64.8%,100% 69.8%,100% 100%,82% 100%,76.5% 95.3%,68% 90.4%,61.5% 85.4%,57% 80.5%,57.2% 76%)}
+.thumbLow{clip-path:polygon(46.5% 100%,50.5% 97.8%,55.5% 95.8%,60.5% 93.8%,64.5% 91%,68% 90.1%,72% 90.1%,76% 91.2%,80% 93%,80.5% 93.5%,80.5% 66%,85% 63.5%,90% 61.8%,95% 64.8%,100% 69.8%,100% 100%)}
+.thumbMidVoice{animation:thumbMidVoice 14s ease-in-out infinite}
+.thumbLowVoice{animation:thumbLowVoice 14s ease-in-out infinite}
+/* Chat tap: the same photoreal thumb presses the composer from BEHIND
+   the screen layer (z2 < .screen z3), so the composer pill — mic and
+   send included — stays fully visible and readable at the tap moment.
+   Shifted up 3% so the thumb knuckle arch shows above the pill and the
+   tap reads; palm still merges with the holding hand at the right
+   edge (single thumb). Voice taps keep the thumb over the cards (z6). */
+.thumbLowChat{z-index:2;transform:translateY(-3%);animation:thumbLowChat 15s ease-in-out infinite}
+.thumbMidHidden{display:none}
+@keyframes thumbMidVoice{
+  0%,16.99%{opacity:0;visibility:hidden}
+  17%,22%{opacity:1;visibility:visible}
+  22.01%,33.99%{opacity:0;visibility:hidden}
+  34%,58%{opacity:1;visibility:visible}
+  58.01%,80.99%{opacity:0;visibility:hidden}
+  81%,86%{opacity:1;visibility:visible}
+  86.01%,100%{opacity:0;visibility:hidden}}
+@keyframes thumbLowVoice{
+  0%,91.99%{opacity:0;visibility:hidden}
+  92%,96%{opacity:1;visibility:visible}
+  96.01%,100%{opacity:0;visibility:hidden}}
+@keyframes thumbLowChat{
+  0%,5.49%{opacity:0;visibility:hidden}
+  5.5%,9%{opacity:1;visibility:visible}
+  9.01%,38.99%{opacity:0;visibility:hidden}
+  39%,42.5%{opacity:1;visibility:visible}
+  42.51%,72.49%{opacity:0;visibility:hidden}
+  72.5%,76%{opacity:1;visibility:visible}
+  76.01%,100%{opacity:0;visibility:hidden}}
+.ripple{position:absolute;z-index:7;left:61%;top:74%;width:46px;height:46px;margin:-23px 0 0 -23px;
+  border-radius:50%;border:2px solid rgba(242,120,159,.65);pointer-events:none;
   background:radial-gradient(circle,rgba(255,183,165,.35),transparent 68%);opacity:0}
-.fingerVoice{animation:fingerVoice 14s ease-in-out infinite}
-.fingerVoice .ripple{animation:rippleVoice 14s ease-out infinite}
-.fingerChat{animation:fingerChat 15s ease-in-out infinite}
-.fingerChat .ripple{animation:rippleChat 15s ease-out infinite}
-@keyframes fingerVoice{
-  0%{left:108%;top:104%;opacity:0;transform:rotate(26deg)}
-  10%{left:88%;top:94%;opacity:1;transform:rotate(24deg)}
-  17%{left:80%;top:88%;opacity:1;transform:rotate(22deg)}
-  19%{left:80%;top:86%;opacity:1;transform:rotate(22deg) scale(.96)}
-  22%{left:85%;top:93%;opacity:1;transform:rotate(24deg)}
-  28%{left:77%;top:45%;opacity:1;transform:rotate(22deg)}
-  32%{left:68%;top:36%;opacity:1;transform:rotate(20deg)}
-  34%{left:68%;top:34%;opacity:1;transform:rotate(20deg) scale(.96)}
-  37%{left:73%;top:43%;opacity:1;transform:rotate(22deg)}
-  40%{left:36%;top:53%;opacity:1;transform:rotate(20deg)}
-  42%{left:27%;top:46%;opacity:1;transform:rotate(18deg)}
-  43.5%{left:27%;top:44%;opacity:1;transform:rotate(18deg) scale(.96)}
-  47%{left:35%;top:53%;opacity:1;transform:rotate(21deg)}
-  51%{left:59%;top:61%;opacity:1;transform:rotate(23deg)}
-  54%{left:50%;top:54%;opacity:1;transform:rotate(21deg)}
-  56%{left:50%;top:52%;opacity:1;transform:rotate(21deg) scale(.96)}
-  60%{left:67%;top:93%;opacity:.95;transform:rotate(24deg)}
-  68%{left:94%;top:101%;opacity:0;transform:rotate(26deg)}
-  76%{left:31%;top:47%;opacity:1;transform:rotate(19deg)}
-  79%{left:20%;top:38%;opacity:1;transform:rotate(17deg)}
-  81%{left:20%;top:36%;opacity:1;transform:rotate(17deg) scale(.96)}
-  84%{left:27%;top:45%;opacity:1;transform:rotate(20deg)}
-  88%{left:43%;top:56%;opacity:1;transform:rotate(20deg)}
-  90%{left:34%;top:49%;opacity:1;transform:rotate(18deg)}
-  92%{left:34%;top:47%;opacity:1;transform:rotate(18deg) scale(.96)}
-  96%{left:68%;top:93%;opacity:1;transform:rotate(24deg)}
-  100%{left:108%;top:104%;opacity:0;transform:rotate(26deg)}}
+.rippleVoice{animation:rippleVoice 14s ease-out infinite}
+/* Ring centred on the thumb's contact edge of the composer, not on the
+   send glyph, so mic + send stay readable through the tap. */
+.rippleChat{left:75.5%;top:92%;animation:rippleChat 15s ease-out infinite}
+@media(max-width:430px){.rippleChat{left:74%;top:96.5%}}
 @keyframes rippleVoice{
   0%,17.5%{opacity:0;transform:scale(.35)}
   19%{opacity:.6;transform:scale(.55)}
@@ -229,23 +251,6 @@
   84.5%,90.5%{opacity:0;transform:scale(1.55)}
   92%{opacity:.6;transform:scale(.55)}
   95.5%,100%{opacity:0;transform:scale(1.55)}}
-@keyframes fingerChat{
-  0%{left:112%;top:108%;opacity:0;transform:rotate(26deg)}
-  2%{left:99%;top:100%;opacity:1;transform:rotate(24deg)}
-  4%{left:88%;top:94%;opacity:1;transform:rotate(22deg)}
-  5.5%{left:88%;top:92%;opacity:1;transform:rotate(22deg) scale(.96)}
-  8%{left:98%;top:100%;opacity:1;transform:rotate(24deg)}
-  12%,33%{left:112%;top:108%;opacity:0;transform:rotate(26deg)}
-  35%{left:99%;top:100%;opacity:1;transform:rotate(24deg)}
-  37.5%{left:88%;top:94%;opacity:1;transform:rotate(22deg)}
-  39%{left:88%;top:92%;opacity:1;transform:rotate(22deg) scale(.96)}
-  41.5%{left:98%;top:100%;opacity:1;transform:rotate(24deg)}
-  45.5%,66.5%{left:112%;top:108%;opacity:0;transform:rotate(26deg)}
-  68.5%{left:99%;top:100%;opacity:1;transform:rotate(24deg)}
-  71%{left:88%;top:94%;opacity:1;transform:rotate(22deg)}
-  72.5%{left:88%;top:92%;opacity:1;transform:rotate(22deg) scale(.96)}
-  75%{left:98%;top:100%;opacity:1;transform:rotate(24deg)}
-  79%,100%{left:112%;top:108%;opacity:0;transform:rotate(26deg)}}
 @keyframes rippleChat{
   0%,4%{opacity:0;transform:scale(.35)}
   5.5%{opacity:.6;transform:scale(.55)}
@@ -254,7 +259,7 @@
   42.5%,71%{opacity:0;transform:scale(1.55)}
   72.5%{opacity:.6;transform:scale(.55)}
   76%,100%{opacity:0;transform:scale(1.55)}}
-/* Pressed-control feedback, synced to the finger taps */
+/* Pressed-control feedback, synced to the thumb taps */
 .scene:first-child .sceneFoot{transform-origin:100% 50%;animation:pressFoot 14s ease-in-out infinite}
 .voiceChoice{animation:pressVoice 14s ease-in-out infinite}
 .tags span:first-child{animation:pressTag 14s ease-in-out infinite}
@@ -270,9 +275,8 @@
 @keyframes pressSend{0%,90%{transform:scale(1)}92%{transform:scale(.9)}96%,100%{transform:scale(1)}}
 @keyframes pressChatSend{0%,4%{transform:scale(1)}5.5%{transform:scale(.88)}8%,37.5%{transform:scale(1)}
   39%{transform:scale(.88)}41.5%,71%{transform:scale(1)}72.5%{transform:scale(.88)}75%,100%{transform:scale(1)}}
-@media(max-width:430px){.fingerWrap{width:50px;height:117px;margin-left:-25px}}
 @media(prefers-reduced-motion:reduce){
-  .fingerWrap{display:none}
+  .thumbFrame,.ripple{display:none}
   .scene:first-child .sceneFoot,.voiceChoice,.tags span:first-child,.genButton,
   .play,.sendRow span:first-child,.composer .send{animation:none}}
 
@@ -342,7 +346,7 @@
   .introHeader :global(.home-lockup),.reveal{animation:none;opacity:1}}
 /* Tutorial timeline starts when the phone appears after the intro */
 .reveal .progress span,.reveal .dots span,.reveal .steps li,
-.reveal .fingerVoice,.reveal .fingerVoice .ripple,
+.reveal .thumbMidVoice,.reveal .thumbLowVoice,.reveal .rippleVoice,
 .reveal .scene:first-child .sceneFoot,.reveal .voiceChoice,
 .reveal .tags span:first-child,.reveal .genButton,.reveal .play,
 .reveal .sendRow span:first-child{animation-delay:2.1s}
@@ -358,21 +362,83 @@
 :global(html:not([data-theme="premium"])) .intro{background:radial-gradient(560px 380px at 22% 18%,var(--theme-soft),transparent 65%),linear-gradient(165deg,var(--theme-bg),var(--theme-bg2) 55%,var(--theme-bg3))}
 :global(html:not([data-theme="premium"])) .introWord{color:var(--theme-text)}
 :global(html:not([data-theme="premium"])) .introAi span{background:linear-gradient(120deg,var(--theme-accent2),var(--theme-accent));-webkit-background-clip:text;background-clip:text}
-:global(html:not([data-theme="premium"])) .live,:global(html:not([data-theme="premium"])) .scene,
-:global(html:not([data-theme="premium"])) .composer,:global(html:not([data-theme="premium"])) .voiceChoice,
-:global(html:not([data-theme="premium"])) .playRow,:global(html:not([data-theme="premium"])) .sendRow span{
+/* The phone tutorial is a product demo screenshot: its screen stays the
+   same light, readable premium screen in EVERY theme. Theming it turned
+   Black/Sapphire into a near-black panel with a diagonal glare strip and
+   unreadable red-on-black text (Musk, 2026-12-30). Only the page around
+   the phone (intro, PLAYING pill, step rows, link) follows the theme. */
+:global(html:not([data-theme="premium"])) .live{
  background:var(--theme-surface);border-color:var(--theme-border);color:var(--theme-text)}
-:global(html:not([data-theme="premium"])) .screen{background:linear-gradient(175deg,var(--theme-surface),var(--theme-surface2))}
-:global(html:not([data-theme="premium"])) .status,:global(html:not([data-theme="premium"])) .answer,
 :global(html:not([data-theme="premium"])) .steps b{color:var(--theme-text)!important}
-:global(html:not([data-theme="premium"])) .appTitle,:global(html:not([data-theme="premium"])) .label,
-:global(html:not([data-theme="premium"])) .voiceChoice b,:global(html:not([data-theme="premium"])) .answer b,
-:global(html:not([data-theme="premium"])) .textLink,:global(html:not([data-theme="premium"])) .sceneFoot{color:var(--theme-accent)}
-:global(html:not([data-theme="premium"])) .bubble,:global(html:not([data-theme="premium"])) .tags span{
- background:var(--theme-soft);border-color:var(--theme-border);color:var(--theme-text)}
-:global(html:not([data-theme="premium"])) .question{background:var(--theme-accent);color:var(--theme-on-accent)!important}
-:global(html:not([data-theme="premium"])) .genButton,:global(html:not([data-theme="premium"])) .play,
-:global(html:not([data-theme="premium"])) .composer .send{background:linear-gradient(135deg,var(--theme-accent2),var(--theme-accent));color:var(--theme-on-accent)}
+:global(html:not([data-theme="premium"])) .textLink{color:var(--theme-accent)}
 :global(html:not([data-theme="premium"])) .steps li{background:var(--theme-surface);border-color:var(--theme-border)}
-:global(html:not([data-theme="premium"])) .steps span,:global(html:not([data-theme="premium"])) .chatTop,
-:global(html:not([data-theme="premium"])) .composer{color:var(--theme-muted)}
+:global(html:not([data-theme="premium"])) .steps span{color:var(--theme-muted)}
+/* Pin in-phone demo text dark in every theme: globals' theme rule
+   html:not([data-theme="premium"]) p{color:var(--theme-text)} otherwise
+   outranks the module and paints white text on the light demo screen. */
+.phone .screen p,.phone .screen span,.phone .screen b,.phone .screen small{color:#33263d}
+.phone .screen .label,.phone .screen .sceneFoot{color:#b0526b}
+.phone .screen .appTitle,.phone .screen .voiceChoice b,.phone .screen .answer b{color:#9c4358}
+.phone .screen .question{color:#fff!important}
+.phone .screen .genButton,.phone .screen .play,.phone .screen .composer .send{color:#fff}
+.phone .screen .voiceChoice small,.phone .screen .chatTop,.phone .screen .composer{color:#7a6a80}
+.phone .screen .sent{color:#047857}
+.phone .screen .sent b{color:#fff}
+/* Chat first after intro: its timeline also starts when the phone appears */
+.reveal .progressChat span,.reveal .thumbLowChat,.reveal .rippleChat,
+.reveal .composer .send{animation-delay:2.1s}
+.reveal .qa{animation-delay:2.1s}
+.reveal .qa:nth-child(2){animation-delay:7.1s}
+.reveal .qa:nth-child(3){animation-delay:12.1s}
+.reveal .dotsChat span{animation-delay:2.1s}
+.reveal .dotsChat span:nth-child(2){animation-delay:7.1s}
+.reveal .dotsChat span:nth-child(3){animation-delay:12.1s}
+.reveal .stepsChat li{animation-delay:2.1s}
+.reveal .stepsChat li:nth-child(2){animation-delay:7.1s}
+.reveal .stepsChat li:nth-child(3){animation-delay:12.1s}
+.reveal .question,.reveal .thinking,.reveal .answer{animation-delay:2.1s}
+/* Voice-note preview second, different design: warm tinted panel,
+   phone right / steps left, accent-bar step rows. Theme-aware. */
+.voiceSecond{background:linear-gradient(150deg,var(--theme-surface2),var(--theme-soft))!important;
+  border:1px solid var(--theme-border)!important}
+.voiceSecond .steps li{border-left:4px solid var(--theme-accent2)}
+.voiceSecond .live{color:var(--theme-accent)}
+
+.voiceSecond{background:linear-gradient(150deg,var(--theme-soft),var(--theme-surface))!important;
+  border:1px solid var(--theme-accent2)!important}
+
+:global(html) .section.voiceSecond{background:linear-gradient(150deg,var(--theme-soft),var(--theme-surface))!important;
+  border:1px solid var(--theme-accent2)!important}
+/* Landing information, not app cards (Musk direction 2026-12-30):
+   plain editorial copy beside the previews and template info sections.
+   No forced card boxes on the landing page. */
+.sideCopy{min-width:0;overflow-wrap:break-word}.sideCopy h3{font-family:Georgia,'Times New Roman',serif;font-size:clamp(21px,2.6vw,28px);
+  line-height:1.2;margin:0 0 12px;color:var(--theme-text)}
+.sideCopy p{font-size:14.5px;line-height:1.65;color:var(--theme-muted);margin:0 0 16px;max-width:52ch}
+.checks{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:9px}
+.checks li{position:relative;padding-left:26px;font-size:14px;line-height:1.5;color:var(--theme-text)}
+.checks li::before{content:"✓";position:absolute;left:0;top:0;font-weight:800;color:var(--theme-accent)}
+.infoSection{padding-bottom:34px}
+.infoLead{font-size:15.5px;line-height:1.65;color:var(--theme-muted);max-width:68ch;margin:0 0 26px}
+.infoList{border-top:1px solid var(--theme-border)}
+.infoRow{display:grid;grid-template-columns:56px 240px 1fr;gap:20px;align-items:baseline;
+  padding:22px 2px;border-bottom:1px solid var(--theme-border);background:transparent}
+.infoRow span{font-family:Georgia,'Times New Roman',serif;font-weight:700;color:var(--theme-accent);letter-spacing:.08em}
+.infoRow h3{font-family:Georgia,'Times New Roman',serif;font-size:20px;margin:0;color:var(--theme-text)}
+.infoRow p{font-size:14.5px;line-height:1.65;color:var(--theme-muted);margin:0;max-width:62ch}
+.howGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:34px 0 8px}
+.howGrid>div{border-top:3px solid var(--theme-accent2);padding-top:14px;background:transparent}
+.howGrid b{font-family:Georgia,'Times New Roman',serif;font-size:16.5px;color:var(--theme-text)}
+.howGrid p{font-size:14px;line-height:1.6;color:var(--theme-muted);margin:8px 0 0}
+.infoNote{font-size:15px;line-height:1.65;color:var(--theme-muted);max-width:68ch;margin:26px 0 0}
+.infoNote b{color:var(--theme-text)}
+.faqPlain{display:block!important;border-top:1px solid var(--theme-border)!important}
+.faqPlain details{border:0!important;border-bottom:1px solid var(--theme-border)!important;
+  border-radius:0!important;background:transparent!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;padding:16px 2px!important}
+@media(max-width:760px){
+  .infoRow{grid-template-columns:40px 1fr;gap:8px 14px}
+  .infoRow p{grid-column:2}
+  .howGrid{grid-template-columns:1fr;gap:20px}
+  .sideCopy{max-width:560px;margin:0 auto}
+}
