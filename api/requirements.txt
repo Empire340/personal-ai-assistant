@@ -4,3 +4,7 @@ pydantic>=2.6
 Pillow>=10.0
 numpy>=1.26
 onnxruntime>=1.19
+# Bundled static ffmpeg fallback for server-side clone-video audio
+# extraction when the host has no system ffmpeg (api/Dockerfile
+# installs system ffmpeg, which is preferred when present).
+imageio-ffmpeg>=0.5.1

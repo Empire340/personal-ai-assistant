@@ -2474,16 +2474,26 @@ def voice_chat(user_id: str, transcript: str | None = None,
 # id, or state=failed all surface as errors.
 FISH_API_BASE = "https://api.fish.audio"
 CLONE_MAX_BYTES = 15 * 1024 * 1024
+# Video containers are normally converted to WAV in the browser
+# (web/lib/cloneSample.ts), but iPhone Safari's decodeAudioData
+# cannot decode some .mov audio tracks. When that happens the
+# frontend uploads the original video (bounded here) and the server
+# extracts the audio with ffmpeg before calling Fish — the raw
+# video itself is never sent to Fish.
+CLONE_VIDEO_MAX_BYTES = 64 * 1024 * 1024
+CLONE_EXTRACT_SECONDS = 30
+CLONE_EXTRACT_SAMPLE_RATE = 24_000
 _CLONE_MIME_BY_EXT = {"wav": "audio/wav", "mp3": "audio/mpeg",
                       "m4a": "audio/mp4", "opus": "audio/opus"}
 _CLONE_EXT_BY_MIME = {"audio/wav": "wav", "audio/x-wav": "wav",
                       "audio/mpeg": "mp3", "audio/mp3": "mp3",
                       "audio/mp4": "m4a", "audio/x-m4a": "m4a",
                       "audio/opus": "opus", "audio/ogg": "opus"}
-# Video containers are converted to WAV in the browser before upload
-# (web/lib/cloneSample.ts). One reaching the server means extraction
-# did not happen, so say that plainly instead of a bare format error.
 _CLONE_VIDEO_EXTS = {"mov", "mp4", "m4v", "webm"}
+_CLONE_VIDEO_EXT_BY_MIME = {"video/quicktime": "mov",
+                            "video/mp4": "mp4",
+                            "video/x-m4v": "m4v",
+                            "video/webm": "webm"}
 
 
 def _fish_json(req: urllib.request.Request, action: str,
@@ -2626,9 +2636,9 @@ def parse_multipart_form(body: bytes,
     UploadFile would need python-multipart, which is not installed).
     Returns (fields, files) with files[name]=(filename, type, bytes).
     """
-    if len(body) > CLONE_MAX_BYTES + 1024 * 1024:
+    if len(body) > CLONE_VIDEO_MAX_BYTES + 1024 * 1024:
         raise ApiError(413, "Voice sample is too large "
-                            "(15 MB maximum).")
+                            "(15 MB audio / 64 MB video maximum).")
     match = re.search(r'boundary=(?:"([^"]+)"|([^;]+))',
                       content_type or "")
     if "multipart/form-data" not in (content_type or "") or not match:
@@ -2672,16 +2682,130 @@ def _clone_extension(filename: str, content_type: str) -> str:
     mime = (content_type or "").split(";")[0].strip().lower()
     if mime in _CLONE_EXT_BY_MIME:
         return _CLONE_EXT_BY_MIME[mime]
-    if ext in _CLONE_VIDEO_EXTS or mime.startswith("video/"):
-        raise ApiError(
-            422, "That is a video file, and its audio was not "
-                 "extracted before upload. Reopen Clone voice and "
-                 "choose the video again so the app can extract "
-                 "the audio, or upload wav, mp3, m4a or opus audio.")
     raise ApiError(422, "Voice sample must be a wav, mp3, m4a or "
                         "opus audio file — or a mov, mp4, m4v or "
-                        "webm video, whose audio the app extracts "
-                        "before upload.")
+                        "webm video, whose audio is extracted "
+                        "before cloning.")
+
+
+def _clone_video_extension(filename: str,
+                           content_type: str) -> str | None:
+    """Whitelisted video extension for this upload, else None.
+
+    Extension wins over MIME (iOS .mov reports video/quicktime,
+    .m4a reports audio/mp4); an audio extension is never treated
+    as video. Only known containers qualify, so the temp-file
+    suffix and ffmpeg input type stay fully server-chosen."""
+    ext = Path(filename or "").suffix.lower().lstrip(".")
+    if ext in _CLONE_VIDEO_EXTS:
+        return ext
+    if ext in _CLONE_MIME_BY_EXT:
+        return None
+    mime = (content_type or "").split(";")[0].strip().lower()
+    return _CLONE_VIDEO_EXT_BY_MIME.get(mime)
+
+
+def _ffmpeg_executable() -> str | None:
+    """System ffmpeg first (api/Dockerfile installs it); otherwise
+    the static binary bundled by the imageio-ffmpeg wheel, so
+    extraction still works on hosts without a system ffmpeg."""
+    import shutil as _shutil
+    override = (os.environ.get("PA_FFMPEG_PATH") or "").strip()
+    if override:
+        return override if Path(override).is_file() \
+            and os.access(override, os.X_OK) else None
+    found = _shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+        bundled = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+    return bundled if bundled and Path(bundled).is_file() \
+        and os.access(bundled, os.X_OK) else None
+
+
+def _clone_extract_timeout() -> float:
+    try:
+        value = float(os.environ.get(
+            "PA_CLONE_EXTRACT_TIMEOUT_S", "") or 60)
+    except ValueError:
+        value = 60.0
+    return max(5.0, min(180.0, value))
+
+
+def _extract_clone_audio(video: bytes, ext: str) -> bytes:
+    """Extract the first audio track of an uploaded video as a
+    mono 24 kHz WAV trimmed to 30s, for Fish.
+
+    Safety: fixed argv list (no shell, no user-controlled strings —
+    temp paths and the whitelisted extension are server-chosen),
+    file-protocol-only input (no network/concat demuxer tricks),
+    private 0600 temp files in a TemporaryDirectory that is always
+    removed, a hard subprocess timeout, and an output size cap.
+    ffmpeg's stderr is never echoed to the client."""
+    exe = _ffmpeg_executable()
+    if not exe:
+        raise ApiError(
+            503, "Server audio extraction is not available right "
+                 "now. Export the video's audio as m4a or mp3 "
+                 "and upload that instead.")
+    import tempfile as _tempfile
+    timeout = _clone_extract_timeout()
+    # 30s of 24 kHz 16-bit mono is ~1.44 MB; cap well under the
+    # 15 MB audio limit so a crafted stream cannot fill the disk.
+    max_wav = CLONE_EXTRACT_SECONDS * CLONE_EXTRACT_SAMPLE_RATE * 2 \
+        + 1024 * 1024
+    with _tempfile.TemporaryDirectory(
+            prefix="musk-clone-") as tmp:
+        src = Path(tmp) / f"input.{ext}"
+        dst = Path(tmp) / "sample.wav"
+        fd = os.open(src, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                     0o600)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(video)
+        except Exception:
+            raise ApiError(502, "Could not prepare the video "
+                                "for audio extraction. Try again.")
+        argv = [
+            exe, "-hide_banner", "-nostdin", "-v", "error",
+            "-protocol_whitelist", "file",
+            "-i", str(src),
+            "-map", "0:a:0", "-vn",
+            "-t", str(CLONE_EXTRACT_SECONDS),
+            "-ac", "1", "-ar", str(CLONE_EXTRACT_SAMPLE_RATE),
+            "-c:a", "pcm_s16le",
+            "-fs", str(max_wav),
+            "-y", str(dst),
+        ]
+        try:
+            proc = _subprocess.run(
+                argv, stdin=_subprocess.DEVNULL,
+                stdout=_subprocess.DEVNULL,
+                stderr=_subprocess.PIPE, timeout=timeout)
+        except _subprocess.TimeoutExpired:
+            raise ApiError(
+                504, "Extracting audio from that video took too "
+                     "long. Trim it to 10-30 seconds of one clear "
+                     "speaker, or export its audio as m4a/mp3.")
+        except Exception:
+            raise ApiError(
+                503, "Server audio extraction is not available "
+                     "right now. Export the video's audio as m4a "
+                     "or mp3 and upload that instead.")
+        wav = b""
+        if proc.returncode == 0 and dst.is_file():
+            if dst.stat().st_size <= max_wav:
+                wav = dst.read_bytes()
+    if len(wav) <= 44 or wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
+        raise ApiError(
+            422, "Couldn't extract audio from that video — it may "
+                 "have no audio track, or use a codec the server "
+                 "can't decode. Export its audio as m4a or mp3, "
+                 "or try a different video.")
+    return wav
 
 
 def voice_clone(user, name: str, audio: bytes, filename: str = "",
@@ -2704,11 +2828,29 @@ def voice_clone(user, name: str, audio: bytes, filename: str = "",
     if not audio:
         raise ApiError(422, "Upload an audio sample of the voice "
                             "(10-30 seconds of one clear speaker).")
-    if len(audio) > CLONE_MAX_BYTES:
-        raise ApiError(413, "Voice sample is too large "
-                            "(15 MB maximum).")
-    ext = _clone_extension(filename, content_type)
-    key = _fish_api_key()
+    # Consent/admin/name are already enforced above, before any
+    # extraction work. Video (browser decode failed, e.g. iPhone
+    # Safari + .mov): extract audio server-side; audio passes
+    # through under its own smaller cap.
+    video_ext = _clone_video_extension(filename, content_type)
+    extracted_from_video = False
+    if video_ext:
+        if len(audio) > CLONE_VIDEO_MAX_BYTES:
+            raise ApiError(413, "That video is too large "
+                                "(64 MB maximum). Trim it to "
+                                "10-30 seconds of one clear "
+                                "speaker, or export its audio "
+                                "as m4a/mp3.")
+        key = _fish_api_key()
+        audio = _extract_clone_audio(audio, video_ext)
+        ext = "wav"
+        extracted_from_video = True
+    else:
+        if len(audio) > CLONE_MAX_BYTES:
+            raise ApiError(413, "Voice sample is too large "
+                                "(15 MB maximum).")
+        ext = _clone_extension(filename, content_type)
+        key = _fish_api_key()
     fields = [("type", "tts"), ("title", title),
               ("train_mode", "fast"), ("visibility", "private")]
     if str(description or "").strip():
@@ -2741,6 +2883,7 @@ def voice_clone(user, name: str, audio: bytes, filename: str = "",
                 "reference_id": voice["reference_id"],
                 "name": voice["name"] or title,
                 "state": voice["state"],
+                "extracted_from_video": extracted_from_video,
                 "ready": voice["state"] == "trained"}
 
     assistant = assistant_for(uid)

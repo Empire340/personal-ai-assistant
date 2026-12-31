@@ -250,12 +250,26 @@ async def voices_clone(request: Request,
     (admin) only — core.voice_clone enforces it — because the model
     is created private in the owner's Fish workspace. Parsed in core
     (stdlib) so no python-multipart dependency is needed."""
+    # Audio samples cap at 15 MB in core; a video whose audio the
+    # browser could not extract (iPhone Safari + .mov) may upload
+    # up to 64 MB for server-side extraction. Read bounded either
+    # way so an oversize/chunked body cannot fill memory.
+    cap = core.CLONE_VIDEO_MAX_BYTES + 1024 * 1024
     length = request.headers.get("content-length", "")
-    if length.isdigit() and int(length) > core.CLONE_MAX_BYTES \
-            + 1024 * 1024:
+    if length.isdigit() and int(length) > cap:
         raise core.ApiError(413, "Voice sample is too large "
-                                 "(15 MB maximum).")
-    body = await request.body()
+                                 "(15 MB audio / 64 MB video "
+                                 "maximum).")
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > cap:
+            raise core.ApiError(413, "Voice sample is too large "
+                                     "(15 MB audio / 64 MB video "
+                                     "maximum).")
+        chunks.append(chunk)
+    body = b"".join(chunks)
     return core.voice_clone_multipart(
         user, body, request.headers.get("content-type", ""))
 
