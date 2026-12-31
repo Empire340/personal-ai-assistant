@@ -42,10 +42,21 @@ from personal_ai.supabase_store import (  # noqa: E402
 
 # The verified caller's Supabase JWT for the current request. RLS needs
 # the user's own token on every PostgREST call (never a service-role
-# key); verify_token() binds it here so route handlers keep passing
-# only the verified user_id. ContextVar = isolated per request/task.
+# key); route handlers keep passing only the verified user_id.
+# ContextVar = isolated per request/task. WARNING: FastAPI runs sync
+# dependencies and sync endpoints in separate threadpool calls, each
+# with a copied context — a set() inside verify_token() (dependency
+# thread) never reaches the endpoint thread. The HTTP layer must call
+# bind_request_token() in the async request context after verification
+# so the endpoint's copied context carries it. (Live bug: /me 200,
+# cloud routes 503 "needs a verified session".)
 _request_token: contextvars.ContextVar[str] = contextvars.ContextVar(
     "pa_request_token", default="")
+
+
+def bind_request_token(token: str) -> None:
+    """Bind the verified JWT to the current (request) context."""
+    _request_token.set(token)
 
 
 class ApiError(Exception):
@@ -186,6 +197,33 @@ def health() -> dict:
         "auth_configured": pa_auth.configured(),
         "provider": config.provider,
         "store_backend": config.store_backend,
+    }
+
+
+def backend_evidence() -> dict:
+    """Report backend selection without exposing paths or credentials.
+
+    This is configuration evidence, not a connectivity or persistence probe.
+    The actual SQLite mount is owned by the staging host and cannot be
+    established from inside this process.
+    """
+    config = Config.from_env()
+    backend = config.store_backend
+    valid_backend = backend in ("sqlite", "supabase")
+    return {
+        "status": "ok" if valid_backend else "misconfigured",
+        "auth_configured": pa_auth.configured(),
+        "configured_store_backend": backend,
+        "browser_store_backend": backend if valid_backend else "unavailable",
+        "browser_permissions_backend": backend if valid_backend else "unavailable",
+        # Verified admin = Supabase Auth user with admin email + JWT;
+        # assistant_for() binds it to Supabase store/permissions too.
+        "admin_store_backend": backend if valid_backend else "unavailable",
+        "admin_permissions_backend": backend if valid_backend else "unavailable",
+        "sqlite_fallback_on_supabase_error": False,
+        "sqlite_is_active_fallback": False,
+        "sqlite_mode_selected": backend == "sqlite",
+        "secrets_exposed": False,
     }
 
 

@@ -63,15 +63,29 @@ class ChatRequest(BaseModel):
     message: str
 
 
-def current_user(authorization: str = Header(default="")) -> dict:
+async def current_user(authorization: str = Header(default="")) -> dict:
+    # Async dependency: verification (blocking HTTP) runs in the
+    # threadpool, then the verified token is bound in THIS request
+    # context so sync endpoints (threadpool, copied context) and
+    # assistant_for() can read it. A sync dependency set() was lost
+    # between threads -> live 503 on cloud routes despite /me 200.
+    from starlette.concurrency import run_in_threadpool
     token = authorization[7:].strip() if authorization.lower().startswith(
         "bearer ") else ""
-    return core.verify_token(token)
+    user = await run_in_threadpool(core.verify_token, token)
+    core.bind_request_token(token)
+    return user
 
 
 @app.get("/health")
 def health():
     return core.health()
+
+
+@app.get("/health/backend-evidence")
+def health_backend_evidence():
+    """Public, credential-free evidence of configured data backends."""
+    return core.backend_evidence()
 
 
 @app.post("/auth/sign-in")
