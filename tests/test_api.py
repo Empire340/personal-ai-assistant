@@ -1062,6 +1062,38 @@ class FishVoiceSearchCloneTests(unittest.TestCase):
                                  filename="a.mp3", consent=True)
         fish.assert_not_called()
 
+    def test_clone_video_reaches_server_honest_error_wav_ok(self):
+        # .mov/.mp4 are extracted to WAV in the browser; raw video
+        # reaching the server gets a clear extraction error, and the
+        # extracted .wav is accepted by the same endpoint.
+        fish = mock.Mock(side_effect=AssertionError("Fish must not run"))
+        with mock.patch.object(core, "open_request", fish):
+            for filename, ctype in (
+                    ("677df562.mov", "video/quicktime"),
+                    ("clip.mp4", "video/mp4"),
+                    ("clip.webm", "video/webm")):
+                with self.assertRaises(core.ApiError) as ctx:
+                    core.voice_clone(self.admin, "Little X", b"video",
+                                     filename=filename,
+                                     content_type=ctype, consent=True)
+                self.assertEqual(ctx.exception.status, 422)
+                self.assertIn("extract", ctx.exception.detail)
+        fish.assert_not_called()
+        seen = {}
+        def fake_open(req, timeout=60):
+            seen["body"] = req.data
+            return _FakeFishResponse({
+                "_id": "wavclone1", "title": "Little X",
+                "state": "training", "visibility": "private"})
+        with mock.patch.object(core, "open_request", side_effect=fake_open):
+            out = core.voice_clone(
+                self.admin, "Little X", b"RIFF....WAVEfmt ",
+                filename="677df562.wav", content_type="audio/wav",
+                consent=True)
+        self.assertEqual(out["reference_id"], "wavclone1")
+        self.assertIn(b"voice-sample.wav", seen["body"])
+        self.assertIn(b"audio/wav", seen["body"])
+
     def test_clone_fish_failure_is_not_fake_success(self):
         for payload in ({"state": "failed", "_id": "x"},
                         {"state": "trained"}):  # no id
