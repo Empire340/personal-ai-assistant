@@ -31,9 +31,19 @@ assert.ok(page.indexOf('aria-label="Start live voice"') < page.indexOf('aria-lab
 assert.match(css, /\.plain-composer\.composer-with-voice\{display:grid!important/);
 assert.match(css, /\.composer-main\{display:flex/);
 // Clicking Live turns spoken replies on itself; dictation is text-only.
-assert.match(page, /onSend: \(text, mode\) => \{ void send\(undefined, text, mode === "live"\); \}/);
-assert.match(page, /async function send\(event\?: FormEvent, text = input, spoken = liveRef\.current\)/);
-assert.match(page, /live\.playReply\(url, text\)/);
+assert.match(page, /spokenRepliesRef\.current/);
+assert.match(page, /detectVoiceAction\(message\)/);
+assert.match(page, /isPureVoiceCommand\(message\)/);
+// Audible guarantee: Fish raced against a short wait, browser
+// speech fallback, late Fish abandoned (no duplicate speech).
+assert.match(page, /FISH_FIRST_SENTENCE_WAIT_MS/);
+assert.match(page, /live\.speakBrowser\(text\)/);
+assert.match(page, /controller\.abort\(\);\s*await speakBrowser\(\);/);
+assert.match(voices, /speechSynthesis/);
+assert.match(voices, /function speakBrowser/);
+assert.match(voices, /window\.speechSynthesis\?\.cancel\(\)/);
+assert.match(page, /onInterrupt: \(\) => \{ speechGenRef\.current\+\+; \}/);
+assert.match(page, /live\.playReply\(outcome\.url, text\)/);
 assert.match(voices, /onSend: \(text: string, mode: "live" \| "dictation"\) => void;/);
 assert.match(page, /aria-label="Start live voice"/);
 assert.match(page, /aria-label="End live voice"/);

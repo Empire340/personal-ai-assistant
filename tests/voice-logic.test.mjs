@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { isEcho, normalizeSpeech, presetFallbackNote, shouldBargeIn, silenceDelayMs, isSpeechLevel, shouldFinishUtterance, preferredRecorderMime, extractSentences } from "../web/lib/voiceLogic.ts";
+import { isEcho, normalizeSpeech, presetFallbackNote, shouldBargeIn, silenceDelayMs, isSpeechLevel, shouldFinishUtterance, preferredRecorderMime, extractSentences, detectVoiceAction, isPureVoiceCommand, FISH_FIRST_SENTENCE_WAIT_MS } from "../web/lib/voiceLogic.ts";
 // echo: mic hearing the AI reply must not send or barge in
 assert.equal(isEcho("hello musk", "Hello, Musk! How are you?", true), true);
 assert.equal(shouldBargeIn("hello musk", "Hello, Musk! How are you?", true), false);
@@ -28,3 +28,18 @@ assert.equal(out.rest, "");
 assert.deepEqual(extractSentences("Timing test OK", true).sentences,
   ["Timing test OK"]);
 console.log("voice-logic: all assertions passed");
+
+// deterministic voice app-actions (screenshot wording included)
+assert.equal(detectVoiceAction("Can you respond back to me in voice?"), "voice-on");
+assert.equal(detectVoiceAction("I can't hear anything you say"), "voice-on");
+assert.equal(detectVoiceAction("Turn voice on"), "voice-on");
+assert.equal(detectVoiceAction("speak to me"), "voice-on");
+assert.equal(detectVoiceAction("Turn voice off"), "voice-off");
+assert.equal(detectVoiceAction("stop speaking, text only"), "voice-off");
+assert.equal(detectVoiceAction("End live"), "end-live");
+assert.equal(detectVoiceAction("stop listening"), "end-live");
+assert.equal(detectVoiceAction("What is the capital of France?"), null);
+assert.equal(detectVoiceAction("Write a voice note about my day"), null);
+assert.equal(isPureVoiceCommand("Can you respond back to me in voice?"), true);
+assert.equal(isPureVoiceCommand("Turn voice on and tell me a long story about rockets and space"), false);
+assert.ok(FISH_FIRST_SENTENCE_WAIT_MS <= 3000);
