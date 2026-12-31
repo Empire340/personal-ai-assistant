@@ -1,6 +1,6 @@
-import { api } from "@/lib/api";
+import { api, savedToken } from "@/lib/api";
 import { apiUpload, type UploadProgress } from "@/lib/upload";
-import { isEcho as isEchoText, normalizeSpeech, shouldBargeIn, silenceDelayMs } from "@/lib/voiceLogic";
+import { isEcho as isEchoText, isSpeechLevel, normalizeSpeech, preferredRecorderMime, shouldBargeIn, shouldFinishUtterance, silenceDelayMs } from "@/lib/voiceLogic";
 
 export type VoiceOption = { id: string; name: string; gender: "Female" | "Male"; description: string; isDefault?: boolean };
 
@@ -265,6 +265,7 @@ export type LiveVoice = {
   listening: boolean;
   dictating: boolean;
   speaking: boolean;
+  transcribing: boolean;
   /** Finalized words not yet sent (live) or dictated so far. */
   heard: string;
   interim: string;
@@ -292,6 +293,7 @@ export function useLiveVoice(options: {
   const [listening, setListening] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [heard, setHeard] = useState("");
   const [interim, setInterim] = useState("");
   const [unsupported, setUnsupported] = useState(false);
@@ -314,6 +316,19 @@ export function useLiveVoice(options: {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const speakingRef = useRef(false);
   const spokenTextRef = useRef("");
+  const streamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const vadFrameRef = useRef<number | null>(null);
+  const segmentStartedRef = useRef(0);
+  const speechStartedRef = useRef(0);
+  const lastSpeechRef = useRef(0);
+  const speechMsRef = useRef(0);
+  const noiseFloorRef = useRef(0.006);
+  const recorderMimeRef = useRef("");
+  const finishingSegmentRef = useRef(false);
 
   function clearTimers() {
     if (silenceTimer.current) window.clearTimeout(silenceTimer.current);
@@ -385,6 +400,207 @@ export function useLiveVoice(options: {
 
   function isEcho(text: string): boolean {
     return isEchoText(text, spokenTextRef.current, speakingRef.current);
+  }
+
+
+  async function blobToBase64(blob: Blob): Promise<string> {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  async function transcribeBlob(blob: Blob): Promise<string> {
+    const token = savedToken();
+    if (!token) throw new Error("Sign in again to use live voice.");
+    const result = await api<{ transcript?: string }>("/transcribe", {
+      method: "POST",
+      body: JSON.stringify({ audio_base64: await blobToBase64(blob), mime_type: blob.type || recorderMimeRef.current || "audio/webm" }),
+      timeoutMs: 60_000,
+    }, token);
+    return (result.transcript || "").trim();
+  }
+
+  function stopVad() {
+    if (vadFrameRef.current) cancelAnimationFrame(vadFrameRef.current);
+    vadFrameRef.current = null;
+  }
+
+  function monitorVad() {
+    stopVad();
+    const analyser = analyserRef.current;
+    if (!analyser) return;
+    const data = new Float32Array(analyser.fftSize);
+    const tick = () => {
+      if (!modeRef.current || intentionalStopRef.current) return;
+      analyser.getFloatTimeDomainData(data);
+      let sum = 0;
+      for (const value of data) sum += value * value;
+      const rms = Math.sqrt(sum / data.length);
+      const now = performance.now();
+      if (!isSpeechLevel(rms, noiseFloorRef.current)) {
+        noiseFloorRef.current = Math.min(0.03, noiseFloorRef.current * 0.98 + rms * 0.02);
+      }
+      if (isSpeechLevel(rms, noiseFloorRef.current)) {
+        if (!speechStartedRef.current) speechStartedRef.current = now;
+        if (lastSpeechRef.current) speechMsRef.current += Math.min(100, now - lastSpeechRef.current);
+        lastSpeechRef.current = now;
+        setListening(true);
+        if (speakingRef.current && now - speechStartedRef.current > 280) {
+          stopSpeaking();
+          setMicNote("Interrupted — I'm listening.");
+          restartRecorderSegment();
+          return;
+        }
+      } else if (lastSpeechRef.current && now - lastSpeechRef.current > 350) {
+        speechStartedRef.current = 0;
+      }
+      if (modeRef.current === "live" && !finishingSegmentRef.current && shouldFinishUtterance({
+        speechMs: speechMsRef.current,
+        silenceMs: lastSpeechRef.current ? now - lastSpeechRef.current : 0,
+        segmentMs: now - segmentStartedRef.current,
+      })) {
+        void finishRecorderSegment(true);
+        return;
+      }
+      vadFrameRef.current = requestAnimationFrame(tick);
+    };
+    vadFrameRef.current = requestAnimationFrame(tick);
+  }
+
+  function startRecorderSegment() {
+    const stream = streamRef.current;
+    if (!stream || !modeRef.current || intentionalStopRef.current) return;
+    chunksRef.current = [];
+    speechStartedRef.current = 0;
+    lastSpeechRef.current = 0;
+    speechMsRef.current = 0;
+    segmentStartedRef.current = performance.now();
+    finishingSegmentRef.current = false;
+    const mime = preferredRecorderMime(type => {
+      try { return MediaRecorder.isTypeSupported(type); } catch { return false; }
+    });
+    recorderMimeRef.current = mime;
+    const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    recorderRef.current = recorder;
+    recorder.ondataavailable = event => { if (event.data.size) chunksRef.current.push(event.data); };
+    recorder.onerror = () => setMicError("Recording failed. Tap Start live voice again.");
+    recorder.start(250);
+    setListening(true);
+    monitorVad();
+  }
+
+  function restartRecorderSegment() {
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    if (recorder && recorder.state !== "inactive") {
+      recorder.onstop = () => startRecorderSegment();
+      try { recorder.stop(); return; } catch { /* restart below */ }
+    }
+    startRecorderSegment();
+  }
+
+  async function finishRecorderSegment(send: boolean) {
+    const recorder = recorderRef.current;
+    if (!recorder || finishingSegmentRef.current) return;
+    finishingSegmentRef.current = true;
+    stopVad();
+    const mode = modeRef.current;
+    const hadSpeech = speechMsRef.current >= 250 || mode === "dictation";
+    const blob = await new Promise<Blob | null>(resolve => {
+      recorder.onstop = () => resolve(chunksRef.current.length
+        ? new Blob(chunksRef.current, { type: recorder.mimeType || recorderMimeRef.current || "audio/webm" }) : null);
+      try { recorder.stop(); } catch { resolve(null); }
+    });
+    recorderRef.current = null;
+    if (send && hadSpeech && blob && blob.size > 1200) {
+      setTranscribing(true);
+      setMicNote("Heard you — transcribing…");
+      try {
+        const text = await transcribeBlob(blob);
+        if (text && !isEcho(text)) {
+          setHeard(text);
+          if (mode === "dictation") onDictationRef.current?.(text);
+          onSendRef.current(text);
+          setMicNote(mode === "live" ? "● Live — listening, pause to send" : "");
+        } else if (!text) {
+          setMicNote("I didn't catch that. Say it again.");
+        }
+      } catch (error) {
+        setMicError(error instanceof Error ? error.message : "Transcription failed. Try again.");
+      } finally {
+        setTranscribing(false);
+      }
+    }
+    if (mode === "live" && modeRef.current === "live" && !intentionalStopRef.current) {
+      startRecorderSegment();
+    } else if (mode === "dictation" && send) {
+      stopRecorderStream();
+      modeRef.current = null;
+      setDictating(false);
+      setListening(false);
+    }
+  }
+
+  function stopRecorderStream() {
+    stopVad();
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    if (recorder && recorder.state !== "inactive") {
+      recorder.onstop = null;
+      try { recorder.stop(); } catch { /* already stopped */ }
+    }
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+    analyserRef.current = null;
+    void audioContextRef.current?.close().catch(() => undefined);
+    audioContextRef.current = null;
+  }
+
+  async function startRecorderMode(mode: "live" | "dictation"): Promise<boolean> {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return false;
+    try {
+      setMicNote("Allow microphone access to talk.");
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (intentionalStopRef.current || modeRef.current !== mode) {
+        stream.getTracks().forEach(track => track.stop());
+        return true;
+      }
+      streamRef.current = stream;
+      const AudioCtor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtor) {
+        const context = new AudioCtor();
+        audioContextRef.current = context;
+        const source = context.createMediaStreamSource(stream);
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 2048;
+        source.connect(analyser);
+        analyserRef.current = analyser;
+        await context.resume().catch(() => undefined);
+      }
+      setMicError("");
+      setMicNote(mode === "live" ? "● Live — listening, pause to send" : "● Dictating — tap the mic to send");
+      startRecorderSegment();
+      return true;
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        setMicError("Microphone permission was denied. Allow microphone access for musk-ai.pages.dev in your browser/site settings, then tap Start live voice again.");
+      } else if (name === "NotFoundError" || name === "OverconstrainedError") {
+        setMicError("No microphone was found on this device.");
+      } else {
+        setMicError("The microphone could not start. Check browser permissions and tap Start live voice again.");
+      }
+      modeRef.current = null;
+      setLive(false);
+      setDictating(false);
+      setListening(false);
+      return true; // handled honestly; do not silently fall through
+    }
   }
 
   function startRecognition() {
@@ -495,6 +711,7 @@ export function useLiveVoice(options: {
   function stopAll(sendPending: boolean) {
     intentionalStopRef.current = true;
     clearTimers();
+    stopRecorderStream();
     const recognition = recognitionRef.current;
     recognitionRef.current = null;
     modeRef.current = null;
@@ -526,7 +743,9 @@ export function useLiveVoice(options: {
     modeRef.current = "live";
     setLive(true);
     setDictating(false);
-    startRecognition();
+    void startRecorderMode("live").then(handled => {
+      if (!handled && modeRef.current === "live") startRecognition();
+    });
   }
 
   function stopLive() {
@@ -548,11 +767,14 @@ export function useLiveVoice(options: {
     setInterim("");
     modeRef.current = "dictation";
     setDictating(true);
-    startRecognition();
+    void startRecorderMode("dictation").then(handled => {
+      if (!handled && modeRef.current === "dictation") startRecognition();
+    });
   }
 
   function stopDictation() {
     if (modeRef.current !== "dictation") return;
+    if (recorderRef.current) { void finishRecorderSegment(true); return; }
     // Send what was heard (final + any interim), then stop.
     stopAll(true);
   }
@@ -560,12 +782,13 @@ export function useLiveVoice(options: {
   useEffect(() => () => {
     intentionalStopRef.current = true;
     clearTimers();
+    stopRecorderStream();
     try { recognitionRef.current?.abort(); } catch { /* noop */ }
     audioRef.current?.pause();
   }, []);
 
   return {
-    live, listening, dictating, speaking, heard, interim, unsupported,
+    live, listening, dictating, speaking, transcribing, heard, interim, unsupported,
     micError, micNote, startLive, stopLive, startDictation, stopDictation,
     playReply, stopSpeaking,
     clearMicMessages: () => { setMicError(""); setMicNote(""); },
