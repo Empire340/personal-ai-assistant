@@ -265,7 +265,7 @@ export default function PreviewLanding() {
             like you on your best day — and pick every conversation back up where
             you left it.
           </p>
-          <a className={styles.cta} href="/sign-in">Start free ↗</a>
+          <a className={styles.cta} href="/sign-in">Get started ↗</a>
         </article>
         <article className={styles.audienceCard}>
           <p className={styles.featureTag}>FOR BUSINESS</p>
@@ -274,7 +274,6 @@ export default function PreviewLanding() {
             Consistent voice notes and replies for your team, private history per
             person, and owner admin control over rules, memory and access.
           </p>
-          <a className={styles.ctaLight} href="/sign-in">Talk to us ↗</a>
         </article>
       </section>
 
