@@ -1508,14 +1508,213 @@ def reply(user_id: str, incoming: str, tone: str = "Like me") -> dict:
     return {"reply": text}
 
 
+# --- Speech-to-text for live voice ---------------------------------------
+# POST /transcribe {audio_base64, mime_type} -> {transcript, provider}.
+# Browser SpeechRecognition is unreliable/absent on the owner's devices,
+# so the client records a short clip (MediaRecorder) and the server
+# transcribes it: Cloudflare Workers AI Whisper first (same account/token
+# as chat + Image Studio), Gemini generateContent inlineData audio as
+# fallback. Keys stay server-side; provider bodies/errors are never
+# echoed to the client (sanitized ApiError only).
+TRANSCRIBE_MAX_BYTES = 8 * 1024 * 1024
+_TRANSCRIBE_CF_MODEL = "@cf/openai/whisper-large-v3-turbo"
+# Accepted upload types (codec parameters stripped before matching).
+# Values are the canonical type sent to Gemini inlineData.
+_TRANSCRIBE_MIME = {
+    "audio/webm": "audio/webm",
+    "audio/ogg": "audio/ogg",
+    "audio/mp4": "audio/mp4",
+    "audio/m4a": "audio/mp4",
+    "audio/x-m4a": "audio/mp4",
+    "audio/wav": "audio/wav",
+    "audio/x-wav": "audio/wav",
+    "audio/wave": "audio/wav",
+    "audio/mpeg": "audio/mp3",
+    "audio/mp3": "audio/mp3",
+    "audio/aac": "audio/aac",
+    "audio/flac": "audio/flac",
+    "audio/x-flac": "audio/flac",
+}
+
+
+def _transcribe_timeout() -> float:
+    try:
+        value = float(os.environ.get("PA_TRANSCRIBE_TIMEOUT_S", "30"))
+    except ValueError:
+        value = 30.0
+    return max(5.0, min(value, 120.0))
+
+
+def _validate_transcribe_audio(audio_base64, mime_type):
+    """Return (canonical_base64, canonical_mime) or raise ApiError."""
+    mime = (mime_type or "").split(";")[0].strip().lower()
+    if mime not in _TRANSCRIBE_MIME:
+        raise ApiError(415, "That audio type is not supported. "
+                            "Record as WebM, OGG, MP4/M4A, WAV, MP3, "
+                            "AAC or FLAC.")
+    encoded = (audio_base64 or "").strip()
+    if encoded.startswith("data:") and "," in encoded:
+        encoded = encoded.split(",", 1)[1]
+    encoded = "".join(encoded.split())  # tolerate wrapped base64
+    if not encoded:
+        raise ApiError(422, "No audio was received. Try speaking again.")
+    # Reject oversize before decoding: 8 MB decoded is ~10.7M chars.
+    if len(encoded) > (TRANSCRIBE_MAX_BYTES // 3 + 1) * 4:
+        raise ApiError(413, "That recording is too large "
+                            "(8 MB maximum). Keep it shorter.")
+    try:
+        import base64 as _b64
+        decoded = _b64.b64decode(encoded, validate=True)
+    except Exception:
+        raise ApiError(422, "That audio upload could not be read.")
+    if not decoded:
+        raise ApiError(422, "No audio was received. Try speaking again.")
+    if len(decoded) > TRANSCRIBE_MAX_BYTES:
+        raise ApiError(413, "That recording is too large "
+                            "(8 MB maximum). Keep it shorter.")
+    # Re-encode canonically so providers get clean standard base64.
+    import base64 as _b64
+    return _b64.b64encode(decoded).decode(), _TRANSCRIBE_MIME[mime]
+
+
+def _extract_cf_transcript(data) -> str | None:
+    """Whisper REST shapes: {result:{text|transcript|segments|words},
+    success:true}; tolerate flatter variants. None = no usable field
+    (provider failure -> fallback); '' = heard silence."""
+    if not isinstance(data, dict) or data.get("success") is False:
+        return None
+    result = data.get("result")
+    candidates = [result, data]
+    for holder in candidates:
+        if not isinstance(holder, dict):
+            continue
+        for key in ("text", "transcript"):
+            value = holder.get(key)
+            if isinstance(value, str):
+                return value.strip()
+        segments = holder.get("segments")
+        if isinstance(segments, list) and segments:
+            text = " ".join(
+                str(s.get("text", "")).strip() for s in segments
+                if isinstance(s, dict)).strip()
+            if text:
+                return text
+        words = holder.get("words")
+        if isinstance(words, list) and words:
+            text = " ".join(
+                str(w.get("word", "")).strip() for w in words
+                if isinstance(w, dict)).strip()
+            if text:
+                return text
+    return None
+
+
+def _transcribe_cloudflare(encoded: str, timeout: float) -> str | None:
+    account = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
+    token = (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
+    if not account or not token:
+        return None
+    url = ("https://api.cloudflare.com/client/v4/accounts/"
+           f"{urllib.parse.quote(account, safe='')}"
+           f"/ai/run/{_TRANSCRIBE_CF_MODEL}")
+    req = urllib.request.Request(
+        url,
+        data=json.dumps({"audio": encoded}).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {token}"},
+        method="POST")
+    with open_request(req, timeout=timeout) as resp:
+        data = json.loads(resp.read() or b"{}")
+    return _extract_cf_transcript(data)
+
+
+def _transcribe_gemini(encoded: str, mime: str,
+                       timeout: float) -> str | None:
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        return None
+    model = (os.environ.get("PA_TRANSCRIBE_MODEL")
+             or "gemini-3.5-flash-lite").strip()
+    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+           f"{urllib.parse.quote(model, safe='')}:generateContent")
+    payload = {
+        "contents": [{"parts": [
+            {"text": "Transcribe this audio exactly as spoken. "
+                     "Output only the transcript, with no commentary, "
+                     "labels or quotation marks."},
+            {"inlineData": {"mimeType": mime, "data": encoded}},
+        ]}],
+        "generationConfig": {"temperature": 0, "maxOutputTokens": 2048},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json",
+                 "x-goog-api-key": key},
+        method="POST")
+    with open_request(req, timeout=timeout) as resp:
+        data = json.loads(resp.read() or b"{}")
+    if not isinstance(data, dict) or data.get("error"):
+        return None
+    parts = []
+    for candidate in data.get("candidates") or []:
+        content = (candidate or {}).get("content") or {}
+        for part in content.get("parts") or []:
+            if isinstance(part, dict) and isinstance(
+                    part.get("text"), str):
+                parts.append(part["text"])
+    if not parts:
+        return None
+    return "".join(parts).strip()
+
+
+def transcribe(user_id: str, audio_base64: str | None = None,
+               mime_type: str | None = None) -> dict:
+    """Transcribe one recorded clip for live voice.
+
+    Authenticated route only (identity from the verified token; the
+    user_id is not sent to providers). Cloudflare Whisper primary,
+    Gemini fallback on failure/empty/unconfigured. Errors are
+    sanitized: no provider body, account id or key ever surfaces.
+    """
+    encoded, mime = _validate_transcribe_audio(audio_base64, mime_type)
+    timeout = _transcribe_timeout()
+    cf_configured = bool(
+        (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
+        and (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip())
+    gemini_configured = bool(
+        (os.environ.get("GEMINI_API_KEY") or "").strip())
+    if not cf_configured and not gemini_configured:
+        raise ApiError(503, "Speech-to-text is not configured on "
+                            "the server yet.")
+    if cf_configured:
+        try:
+            text = _transcribe_cloudflare(encoded, timeout)
+        except Exception:
+            text = None  # timeout/HTTP/bad JSON -> Gemini fallback
+        if text:
+            return {"transcript": text, "provider": "cloudflare"}
+        if text == "" and not gemini_configured:
+            return {"transcript": "", "provider": "cloudflare"}
+    if gemini_configured:
+        try:
+            text = _transcribe_gemini(encoded, mime, timeout)
+        except Exception:
+            text = None
+        if text is not None:
+            return {"transcript": text, "provider": "gemini"}
+    raise ApiError(502, "Could not transcribe that audio. "
+                        "Please try speaking again.")
+
+
 def voice_chat(user_id: str, transcript: str | None = None,
                audio_base64: str | None = None,
                reference_id: str | None = None) -> dict:
     """Voice Chat turn: transcribed speech -> AI reply -> spoken reply.
 
-    Transcription happens on the client (e.g. browser speech recognition):
-    the server stack has no speech-to-text service, so audio sent without
-    a transcript gets an honest 501 instead of a fake result. The reply is
+    Transcription happens before this turn (POST /transcribe, or browser
+    speech recognition): audio sent here without a transcript gets an
+    honest 501 instead of a fake result. The reply is
     tag-stripped before display and before TTS, so the spoken words match
     the shown message. TTS is gated tool.voice_generate exactly like
     /voice, checked before the chat turn so a denied/approval-gated rule

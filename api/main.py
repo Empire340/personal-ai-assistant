@@ -297,6 +297,21 @@ def voice_chat(body: VoiceChatRequest, user: dict = Depends(current_user)):
                            body.audio_base64, body.reference_id)
 
 
+class TranscribeRequest(BaseModel):
+    audio_base64: str
+    mime_type: str
+
+
+@app.post("/transcribe")
+def transcribe(body: TranscribeRequest, user: dict = Depends(current_user)):
+    """Live-voice speech-to-text: recorded clip -> {transcript, provider}.
+
+    Cloudflare Whisper primary, Gemini fallback (core.transcribe).
+    Signed-in only, same verified-token auth as /chat and /voice-chat.
+    """
+    return core.transcribe(user["id"], body.audio_base64, body.mime_type)
+
+
 # --- Owner Control / Admin API -------------------------------------------
 # Every /admin/* route depends on current_user (verified Supabase token)
 # and core.require_admin() inside each core.admin_* call: the token's
