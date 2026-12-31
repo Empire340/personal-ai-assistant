@@ -266,6 +266,9 @@ export type LiveVoice = {
   dictating: boolean;
   speaking: boolean;
   transcribing: boolean;
+  /** Smoothed 0..1 level: mic input while listening/dictating,
+   *  reply playback while speaking. 0 when neither is active. */
+  audioLevel: number;
   /** Finalized words not yet sent (live) or dictated so far. */
   heard: string;
   interim: string;
@@ -294,6 +297,7 @@ export function useLiveVoice(options: {
   const [dictating, setDictating] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
   const [heard, setHeard] = useState("");
   const [interim, setInterim] = useState("");
   const [unsupported, setUnsupported] = useState(false);
@@ -329,6 +333,13 @@ export function useLiveVoice(options: {
   const noiseFloorRef = useRef(0.006);
   const recorderMimeRef = useRef("");
   const finishingSegmentRef = useRef(false);
+  const audioLevelRef = useRef(0);
+  const audioLevelAtRef = useRef(0);
+  const playbackContextRef = useRef<AudioContext | null>(null);
+  const playbackAnalyserRef = useRef<AnalyserNode | null>(null);
+  const playbackSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const playbackFrameRef = useRef<number | null>(null);
+  const playbackAnalyserFailedRef = useRef(false);
 
   function clearTimers() {
     if (silenceTimer.current) window.clearTimeout(silenceTimer.current);
@@ -342,11 +353,90 @@ export function useLiveVoice(options: {
     setSpeaking(value);
   }
 
+  /** Publish a smoothed, throttled 0..1 level for the orb animation.
+   *  Fast attack, slower release so the orb rises with the voice and
+   *  settles back down instead of jittering per sample. */
+  function publishAudioLevel(raw: number, force = false) {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(raw) ? raw : 0));
+    const previous = audioLevelRef.current;
+    const next = force ? clamped
+      : previous + (clamped - previous) * (clamped > previous ? 0.55 : 0.22);
+    const now = performance.now();
+    if (!force && now - audioLevelAtRef.current < 48 && Math.abs(next - previous) < 0.08) {
+      audioLevelRef.current = next;
+      return;
+    }
+    if (Math.abs(next - previous) < 0.012 && !force) return;
+    audioLevelRef.current = next;
+    audioLevelAtRef.current = now;
+    setAudioLevel(next);
+  }
+
+  function stopPlaybackMonitor() {
+    if (playbackFrameRef.current) cancelAnimationFrame(playbackFrameRef.current);
+    playbackFrameRef.current = null;
+    if (!modeRef.current) publishAudioLevel(0, true);
+  }
+
+  /** Route reply playback through an analyser (once per audio element)
+   *  so the orb follows the actual spoken level. Blob/object URLs are
+   *  same-origin, so this is safe; any failure leaves normal playback
+   *  untouched and the UI uses its smooth fallback pulse. */
+  function ensurePlaybackAnalyser(player: HTMLAudioElement): AnalyserNode | null {
+    if (playbackAnalyserRef.current) {
+      void playbackContextRef.current?.resume().catch(() => undefined);
+      return playbackAnalyserRef.current;
+    }
+    if (playbackAnalyserFailedRef.current) return null;
+    try {
+      const AudioCtor = window.AudioContext
+        || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtor) { playbackAnalyserFailedRef.current = true; return null; }
+      const context = new AudioCtor();
+      const source = context.createMediaElementSource(player);
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.72;
+      source.connect(analyser);
+      analyser.connect(context.destination);
+      playbackContextRef.current = context;
+      playbackSourceRef.current = source;
+      playbackAnalyserRef.current = analyser;
+      void context.resume().catch(() => undefined);
+      return analyser;
+    } catch {
+      playbackAnalyserFailedRef.current = true;
+      return null;
+    }
+  }
+
+  function monitorPlayback(player: HTMLAudioElement) {
+    const analyser = ensurePlaybackAnalyser(player);
+    if (!analyser) return; // fallback pulse in the UI
+    if (playbackFrameRef.current) cancelAnimationFrame(playbackFrameRef.current);
+    const data = new Float32Array(analyser.fftSize);
+    const tick = () => {
+      if (!speakingRef.current || player.paused || player.ended) {
+        playbackFrameRef.current = null;
+        if (!modeRef.current) publishAudioLevel(0, true);
+        return;
+      }
+      analyser.getFloatTimeDomainData(data);
+      let sum = 0;
+      for (const value of data) sum += value * value;
+      const rms = Math.sqrt(sum / data.length);
+      publishAudioLevel(Math.sqrt(Math.min(1, rms / 0.28)));
+      playbackFrameRef.current = requestAnimationFrame(tick);
+    };
+    playbackFrameRef.current = requestAnimationFrame(tick);
+  }
+
   function stopSpeaking() {
     const player = audioRef.current;
     if (player && !player.paused) player.pause();
     spokenTextRef.current = "";
     setSpeakingBoth(false);
+    stopPlaybackMonitor();
   }
 
   /** Create/unlock the reply audio element inside the user's tap so
@@ -354,6 +444,7 @@ export function useLiveVoice(options: {
   function unlockAudio() {
     if (!audioRef.current) audioRef.current = new Audio();
     const player = audioRef.current;
+    ensurePlaybackAnalyser(player); // inside the tap: context can run
     player.muted = true;
     player.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
     player.play().then(() => { player.pause(); player.muted = false; })
@@ -363,15 +454,17 @@ export function useLiveVoice(options: {
   function playReply(url: string, spokenText = "") {
     if (!audioRef.current) audioRef.current = new Audio();
     const player = audioRef.current;
+    ensurePlaybackAnalyser(player);
     player.pause();
     player.muted = false;
     player.src = url;
     spokenTextRef.current = normalizeSpeech(spokenText);
-    player.onplay = () => setSpeakingBoth(true);
-    player.onended = () => { spokenTextRef.current = ""; setSpeakingBoth(false); };
-    player.onpause = () => setSpeakingBoth(false);
+    player.onplay = () => { setSpeakingBoth(true); monitorPlayback(player); };
+    player.onended = () => { spokenTextRef.current = ""; setSpeakingBoth(false); stopPlaybackMonitor(); };
+    player.onpause = () => { setSpeakingBoth(false); stopPlaybackMonitor(); };
     player.play().catch(() => {
       setSpeakingBoth(false);
+      stopPlaybackMonitor();
       setMicNote("The browser blocked auto-play of the voice reply. Tap Replay voice to hear it.");
     });
   }
@@ -426,6 +519,7 @@ export function useLiveVoice(options: {
   function stopVad() {
     if (vadFrameRef.current) cancelAnimationFrame(vadFrameRef.current);
     vadFrameRef.current = null;
+    if (!speakingRef.current) publishAudioLevel(0, true);
   }
 
   function monitorVad() {
@@ -439,6 +533,9 @@ export function useLiveVoice(options: {
       let sum = 0;
       for (const value of data) sum += value * value;
       const rms = Math.sqrt(sum / data.length);
+      // Orb follows the real mic level (above the adaptive noise floor).
+      publishAudioLevel(Math.sqrt(Math.max(0, Math.min(1,
+        (rms - noiseFloorRef.current) / 0.2))));
       const now = performance.now();
       if (!isSpeechLevel(rms, noiseFloorRef.current)) {
         noiseFloorRef.current = Math.min(0.03, noiseFloorRef.current * 0.98 + rms * 0.02);
@@ -718,6 +815,7 @@ export function useLiveVoice(options: {
     setLive(false);
     setDictating(false);
     setListening(false);
+    if (!speakingRef.current) publishAudioLevel(0, true);
     try { recognition?.abort(); } catch { /* already stopped */ }
     if (sendPending) flushPending();
     else {
@@ -784,11 +882,16 @@ export function useLiveVoice(options: {
     clearTimers();
     stopRecorderStream();
     try { recognitionRef.current?.abort(); } catch { /* noop */ }
+    if (playbackFrameRef.current) cancelAnimationFrame(playbackFrameRef.current);
+    playbackFrameRef.current = null;
+    try { playbackSourceRef.current?.disconnect(); } catch { /* noop */ }
+    try { playbackAnalyserRef.current?.disconnect(); } catch { /* noop */ }
+    void playbackContextRef.current?.close().catch(() => undefined);
     audioRef.current?.pause();
   }, []);
 
   return {
-    live, listening, dictating, speaking, transcribing, heard, interim, unsupported,
+    live, listening, dictating, speaking, transcribing, audioLevel, heard, interim, unsupported,
     micError, micNote, startLive, stopLive, startDictation, stopDictation,
     playReply, stopSpeaking,
     clearMicMessages: () => { setMicError(""); setMicNote(""); },
