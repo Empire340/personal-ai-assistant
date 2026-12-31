@@ -25,7 +25,8 @@ export default function UploadProgress({ state }: { state: UploadState | null })
       : "0 0 16px rgba(255,90,40,.75),0 0 4px rgba(225,6,0,.8)";
   const status = error ? "Upload failed"
     : done ? "Complete ✓"
-      : state.phase === "processing" ? state.label
+      : state.phase === "processing" || state.phase === "extracting"
+        ? state.label
         : `${state.label}…`;
   return (
     <div style={{ marginTop: 12 }} role="status" aria-live="polite">
