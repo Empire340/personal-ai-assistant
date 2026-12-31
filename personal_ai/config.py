@@ -31,7 +31,9 @@ class Config:
         if provider == "openrouter" and not model:
             model = "openrouter/free"
         if provider == "gemini" and not model:
-            model = "gemini-3.8-flash"
+            model = "gemini-3.5-flash-lite"
+        if provider == "cloudflare" and not model:
+            model = "@cf/google/gemma-4-26b-a4b-it"
         if provider == "groq" and not model:
             model = "openai/gpt-oss-20b"
         return cls(
@@ -41,6 +43,7 @@ class Config:
             api_key_env={
                 "openrouter": "OPENROUTER_API_KEY",
                 "gemini": "GEMINI_API_KEY",
+                "cloudflare": "CLOUDFLARE_API_TOKEN",
                 "groq": "GROQ_API_KEY",
             }.get(provider, "OPENAI_API_KEY"),
             store_backend=(os.environ.get("PA_STORE_BACKEND") or "sqlite").strip().lower(),

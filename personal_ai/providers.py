@@ -1,8 +1,9 @@
 """Provider abstraction. Mock is the default and works fully offline.
 
-Gemini Flash primary (PA_PROVIDER=gemini, GEMINI_API_KEY) with Groq
-(GROQ_API_KEY) then OpenRouter (OPENROUTER_API_KEY) automatic fallback
-when their keys are present; also OpenAI / OpenRouter / Groq alone.
+Gemini Flash-Lite primary (PA_PROVIDER=gemini, GEMINI_API_KEY) with
+Cloudflare Workers AI (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN),
+Groq (GROQ_API_KEY), then OpenRouter (OPENROUTER_API_KEY) automatic
+fallback when configured; also each provider alone.
 All use OpenAI-compatible chat-completions endpoints. Standard library
 only, no SDK required.
 """
@@ -534,7 +535,36 @@ class GeminiProvider(OpenAIProvider):
     endpoint = ("https://generativelanguage.googleapis.com"
                 "/v1beta/openai/chat/completions")
     key_env = "GEMINI_API_KEY"
-    default_model = "gemini-3.8-flash"
+    default_model = "gemini-3.5-flash-lite"
+
+
+class CloudflareProvider(OpenAIProvider):
+    """Cloudflare Workers AI OpenAI-compatible chat completions.
+
+    Official endpoint: /client/v4/accounts/{account_id}/ai/v1/
+    chat/completions, Bearer CLOUDFLARE_API_TOKEN (streaming SSE).
+    Both account ID and token are required; missing either skips it
+    in the failover chain."""
+    name = "cloudflare"
+    key_env = "CLOUDFLARE_API_TOKEN"
+    default_model = "@cf/google/gemma-4-26b-a4b-it"
+
+    @classmethod
+    def configured(cls) -> bool:
+        return bool(os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+                    and os.environ.get(cls.key_env))
+
+    def __init__(self, config: Config):
+        account = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+        if not account:
+            raise ProviderNotConfigured(
+                "PA_PROVIDER=cloudflare but no account ID in "
+                "CLOUDFLARE_ACCOUNT_ID.")
+        self.endpoint = (
+            "https://api.cloudflare.com/client/v4/accounts/"
+            f"{urllib.parse.quote(account, safe='')}"
+            "/ai/v1/chat/completions")
+        super().__init__(config)
 
 
 class GroqProvider(OpenAIProvider):
@@ -546,7 +576,7 @@ class GroqProvider(OpenAIProvider):
 
 
 class ChainProvider:
-    """Ordered failover: Gemini Flash -> Groq -> OpenRouter.
+    """Ordered failover: Gemini -> Cloudflare -> Groq -> OpenRouter.
 
     A provider whose key is absent is skipped at build time. At call
     time a failure (timeout/429/5xx/empty) before any streamed text
@@ -592,18 +622,21 @@ class ChainProvider:
 
 
 def _chain(config: Config):
-    """Build Gemini -> Groq -> OpenRouter from whichever keys exist.
+    """Build Gemini -> Cloudflare -> Groq -> OpenRouter from
+    whichever providers are configured.
 
     PA_MODEL / PA_GEMINI_MODEL pick the Gemini model (a stored admin
     model that is not a Gemini ID is ignored for Gemini so an old
-    OpenRouter model name cannot break it); PA_GROQ_MODEL and
-    PA_OPENROUTER_MODEL override the fallbacks."""
+    OpenRouter model name cannot break it); PA_CLOUDFLARE_MODEL,
+    PA_GROQ_MODEL and PA_OPENROUTER_MODEL override the fallbacks."""
     gemini_model = (os.environ.get("PA_GEMINI_MODEL")
                     or (config.model if (config.model or "")
                         .startswith("gemini") else None)
                     or GeminiProvider.default_model)
     specs = [
         (GeminiProvider, gemini_model),
+        (CloudflareProvider, os.environ.get("PA_CLOUDFLARE_MODEL")
+         or CloudflareProvider.default_model),
         (GroqProvider, os.environ.get("PA_GROQ_MODEL")
          or GroqProvider.default_model),
         (OpenRouterProvider, os.environ.get("PA_OPENROUTER_MODEL")
@@ -611,14 +644,19 @@ def _chain(config: Config):
     ]
     providers = []
     for cls, model in specs:
-        if os.environ.get(cls.key_env):
+        configured = (cls.configured()
+                      if hasattr(cls, "configured")
+                      else bool(os.environ.get(cls.key_env)))
+        if configured:
             providers.append(cls(_dc_replace(
                 config, provider=cls.name, model=model,
                 api_key_env=cls.key_env)))
     if not providers:
         raise ProviderNotConfigured(
-            "PA_PROVIDER=gemini but no API key in GEMINI_API_KEY, "
-            "GROQ_API_KEY or OPENROUTER_API_KEY.")
+            "PA_PROVIDER=gemini but no provider configured "
+            "(GEMINI_API_KEY, CLOUDFLARE_ACCOUNT_ID + "
+            "CLOUDFLARE_API_TOKEN, GROQ_API_KEY or "
+            "OPENROUTER_API_KEY).")
     return providers[0] if len(providers) == 1 else ChainProvider(providers)
 
 
@@ -629,11 +667,13 @@ def get_provider(config: Config):
         return OpenAIProvider(config)
     if config.provider == "gemini":
         return _chain(config)
+    if config.provider == "cloudflare":
+        return CloudflareProvider(config)
     if config.provider == "groq":
         return GroqProvider(config)
     if config.provider == "openrouter":
         return OpenRouterProvider(config)
     raise ProviderNotConfigured(
         f"Unknown PA_PROVIDER: {config.provider!r} "
-        "(use mock, gemini, groq, openai or openrouter)"
+        "(use mock, gemini, cloudflare, groq, openai or openrouter)"
     )
