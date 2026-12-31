@@ -53,7 +53,8 @@ class StreamlitWiringTests(unittest.TestCase):
         self.assertIn('"id":"admin:"', APP)
         self.assertIn("_session_user_id()", APP)
         self.assertIn("assistant.user_id = _auth_uid", APP)
-        self.assertIn("assistant.permissions = PermissionManager(store)", APP)
+        self.assertIn("SupabasePermissionManager(store)", APP)
+        self.assertIn("PermissionManager(store))", APP)
 
     def test_sensitive_operations_gated(self):
         for action in ("tool.voice_generate", "memory.delete",
