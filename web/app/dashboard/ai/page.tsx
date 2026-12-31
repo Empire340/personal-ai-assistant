@@ -261,19 +261,14 @@ export default function AIPage() {
   }
 
 
-  /** Speak a short app confirmation: selected Fish voice, with
-   *  browser speech as fallback only when it has real voices. When
-   *  it does not, Fish gets up to 20s instead of being aborted at
-   *  3s into guaranteed silence — never twice either way. Playback
-   *  failure is reported with its real reason, and a Fish clip that
-   *  cannot play falls back to browser speech in the same queue
-   *  slot (handled inside useLiveVoice). */
-  async function speakConfirmation(text: string, replyId: number,
-      token: string, speechGen: number) {
+  /** One live-TTS request (server: Gemini primary, Aura/Groq
+   *  alongside, Fish staggered) raced against its deadline. */
+  async function generateLiveAudio(text: string, token: string,
+      firstSentence: boolean): Promise<FishOutcome> {
     const controller = new AbortController();
     beginVoiceGeneration(controller);
     try {
-      const fish: Promise<FishOutcome> = (async () => {
+      const request: Promise<FishOutcome> = (async () => {
         const referenceId = referenceIdFor(voiceId);
         const result = await api<VoiceResponse>("/voice", {
           method: "POST",
@@ -287,28 +282,50 @@ export default function AIPage() {
           || "Live voice returned no audio.");
         return { ...makeAudioBlob(encoded, result.format || "mp3"), error: "" };
       })().catch(error => ({ url: "", error: safeVoiceReason(error) }));
-      const outcome = await awaitFishOutcome(fish, true);
-      if (speechGen !== speechGenRef.current
-        || !spokenRepliesRef.current) { controller.abort(); return; }
-      if (outcome.url) {
-        urls.current.push(outcome.url);
-        const played = await live.playReply(outcome.url, text, outcome.blob);
-        if (!played.ok && played.reason !== "interrupted"
-          && speechGen === speechGenRef.current) {
-          patchMessage(replyId, { audioNote:
-            `Voice is on, but audio couldn't play here — ${played.reason}. Tap Live or Send, then ask again.` });
-        }
-        return;
-      }
-      controller.abort();
-      const spoken = await live.speakBrowser(text);
-      if (!spoken.ok && spoken.reason !== "interrupted"
-        && speechGen === speechGenRef.current) {
-        patchMessage(replyId, { audioNote:
-          `Voice is on, but couldn't play audio — live voice: ${outcome.error}; browser speech: ${spoken.reason}. Tap Live or Send, then ask again.` });
-      }
+      const outcome = await awaitFishOutcome(request, firstSentence);
+      if (!outcome.url) controller.abort();
+      return outcome;
     } finally {
       endVoiceGeneration(controller);
+    }
+  }
+
+  /** Speak the short confirmation. Server audio first; browser
+   *  speech only when it really has voices, otherwise one server
+   *  retry -- never a voiceless browser-speech failure note. */
+  async function speakConfirmation(text: string, replyId: number,
+      token: string, speechGen: number) {
+    const current = () => speechGen === speechGenRef.current
+      && spokenRepliesRef.current;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const outcome = await generateLiveAudio(text, token, true);
+      if (!current()) return;
+      if (outcome.url) {
+        urls.current.push(outcome.url);
+        const played = await live.playReply(outcome.url, text,
+          outcome.blob, { browserFallback: false });
+        if (played.ok || played.reason === "interrupted"
+          || !current()) return;
+        if (attempt === 0) continue;
+        patchMessage(replyId, { audioNote:
+          `Voice is on, but audio couldn't play here — ${played.reason}. Tap Live or Send, then ask again.` });
+        return;
+      }
+      if (attempt === 0
+        && !(await live.browserSpeechAvailable().catch(() => false))) {
+        continue; // retry server once; browser has no voices
+      }
+      if (attempt === 0) {
+        const spoken = await live.speakBrowser(text);
+        if (spoken.ok || spoken.reason === "interrupted"
+          || !current()) return;
+        patchMessage(replyId, { audioNote:
+          `Voice is on, but couldn't play audio — live voice: ${outcome.error}; browser speech: ${spoken.reason}. Tap Live or Send, then ask again.` });
+        return;
+      }
+      patchMessage(replyId, { audioNote:
+        `Voice is on, but couldn't play audio — live voice: ${outcome.error}. Tap Live or Send, then ask again.` });
+      return;
     }
   }
 
@@ -336,12 +353,10 @@ export default function AIPage() {
     if (action && isPureVoiceCommand(message) && !busyRef.current) {
       const token = savedToken();
       const confirmation = action === "voice-on"
-        ? "Voice is on. I'll speak my replies from now on — ask me anything."
+        ? "Voice on."
         : action === "voice-off"
-          ? (liveRef.current
-            ? "Voice is off. I'll reply in text only, and live listening stays on."
-            : "Voice is off. I'll reply in text only.")
-          : "Live voice ended.";
+          ? "Voice off."
+          : "Live ended.";
       const userId = nextId.current++; const replyId = nextId.current++;
       setInput(""); setError("");
       setMessages(prev => [...prev,
@@ -377,76 +392,97 @@ export default function AIPage() {
     const speechGen = speechGenRef.current;
     let spokenSeen = 0;
     let speechTail = "";
-    let ttsChain: Promise<void> = Promise.resolve();
-    const speechState = { fallback: false, first: true };
+    // Sentence TTS prefetches in parallel (bounded 3) while
+    // playback stays strictly in order, so a long reply does not
+    // serially wait generate->play->generate->play per sentence.
+    let playbackChain: Promise<void> = Promise.resolve();
+    let sentenceIndex = 0;
+    let generationSlots = 3;
+    const generationWaiters: Array<() => void> = [];
+    const acquireGenerationSlot = () => new Promise<void>(resolve => {
+      if (generationSlots > 0) { generationSlots--; resolve(); }
+      else generationWaiters.push(resolve);
+    });
+    const releaseGenerationSlot = () => {
+      const next = generationWaiters.shift();
+      if (next) next(); else generationSlots++;
+    };
+    const speechState = {
+      serverSucceeded: false, browserSucceeded: false,
+      failedParts: 0,
+    };
+    const browserAvailable = live.browserSpeechAvailable()
+      .catch(() => false);
+    const currentSpeech = () => speechGen === speechGenRef.current
+      && spokenRepliesRef.current;
+    const notePartial = () => {
+      if (!currentSpeech()) return;
+      patchMessage(replyId, { audioNote: speechState.failedParts
+        ? (speechState.serverSucceeded || speechState.browserSucceeded
+          ? "Voice reply was partial — part of it couldn't play. The text above is complete."
+          : "Couldn't play the voice reply. The text above is complete; tap Live or Send, then ask again.")
+        : undefined });
+    };
     const queueSentence = (sentence: string) => {
       const text = sentence.trim();
       if (!text) return;
-      ttsChain = ttsChain.then(async () => {
-        if (speechGen !== speechGenRef.current
-          || !spokenRepliesRef.current) return;
-        const controller = new AbortController();
-        beginVoiceGeneration(controller);
+      const firstSentence = sentenceIndex++ === 0;
+      // Prefetch starts now (bounded 3), ahead of playback order.
+      const generation = (async (): Promise<FishOutcome> => {
+        await acquireGenerationSlot();
         try {
-          const speakBrowser = async (fishReason = "") => {
-            speechState.fallback = true;
-            const spokenResult = await live.speakBrowser(text);
-            if (!spokenResult.ok && spokenResult.reason !== "interrupted"
-              && speechGen === speechGenRef.current) {
-              patchMessage(replyId, { audioNote:
-                `Couldn't play audio — ${fishReason ? `live voice: ${fishReason}; ` : ""}browser speech: ${spokenResult.reason}. The text above is complete; tap Live or Send, then ask again.` });
-            }
-          };
-          // Once browser speech takes over a reply it finishes it:
-          // consistent voice, and a late Fish result can never
-          // duplicate a sentence already spoken.
-          if (speechState.fallback) { await speakBrowser(); return; }
-          const firstSentence = speechState.first;
-          speechState.first = false;
-          const fish: Promise<FishOutcome> = (async () => {
-            const referenceId = referenceIdFor(voiceId);
-            const result = await api<VoiceResponse>("/voice", {
-              method: "POST",
-              body: JSON.stringify({ text, preview: true, mode: "live",
-                ...(referenceId ? { reference_id: referenceId } : {}) }),
-              timeoutMs: 15_000,
-              signal: controller.signal,
-            }, token);
-            const encoded = result.audio_base64?.trim()
-              || result.formats?.mp3 || "";
-            if (!encoded) throw new Error(result.audio_error
-              || "Live voice returned no audio.");
-            return { ...makeAudioBlob(encoded, result.format || "mp3"), error: "" };
-          })().catch(error => ({ url: "", error: safeVoiceReason(error) }));
-          // 3s/8s only when browser speech can really take over;
-          // 20s first / 12s later when it has no voices, so Fish is
-          // not aborted into silence.
-          const outcome = await awaitFishOutcome(fish, firstSentence);
-          if (speechGen !== speechGenRef.current
-            || !spokenRepliesRef.current) { controller.abort(); return; }
+          if (!currentSpeech()) return { url: "", error: "interrupted" };
+          return await generateLiveAudio(text, token, firstSentence);
+        } finally {
+          releaseGenerationSlot();
+        }
+      })();
+      playbackChain = playbackChain.then(async () => {
+        if (!currentSpeech()) return;
+        let outcome = await generation;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (!currentSpeech()) return;
           if (outcome.url) {
             urls.current.push(outcome.url);
-            // Do not await playback here: next sentence generates
-            // while this speaks. Failure still surfaces with reason;
-            // hook falls back to browser speech in the same slot.
-            void live.playReply(outcome.url, text, outcome.blob)
-              .then(played => {
-                if (!played.ok && played.reason !== "interrupted"
-                  && speechGen === speechGenRef.current) {
-                  speechState.fallback = true;
-                  patchMessage(replyId, { audioNote:
-                    `Couldn't play audio — ${played.reason}. The text above is complete; tap Live or Send, then ask again.` });
-                }
-              });
-          } else {
-            // Fish failed or exceeded its deadline: speak now with
-            // browser speech and abandon the Fish request so it
-            // cannot duplicate.
-            controller.abort();
-            await speakBrowser(outcome.error);
+            const played = await live.playReply(outcome.url, text,
+              outcome.blob, { browserFallback: false });
+            if (played.ok) {
+              speechState.serverSucceeded = true;
+              notePartial();
+              return;
+            }
+            if (played.reason === "interrupted" || !currentSpeech()) return;
+            outcome = { url: "", error: played.reason || "playback failed" };
           }
-        } finally {
-          endVoiceGeneration(controller);
+          // This sentence failed. Once server audio has succeeded
+          // for this reply, browser speech must not take over or
+          // claim failure (production: opening heard, then a
+          // browser no-voices error and silence) -- retry the
+          // server once, then report an honest partial reply.
+          if (attempt === 0 && (speechState.serverSucceeded
+            || !(await browserAvailable))) {
+            await acquireGenerationSlot();
+            try {
+              outcome = await generateLiveAudio(text, token, false);
+            } finally {
+              releaseGenerationSlot();
+            }
+            continue;
+          }
+          if (!speechState.serverSucceeded
+            && await browserAvailable) {
+            const spokenResult = await live.speakBrowser(text);
+            if (spokenResult.ok) {
+              speechState.browserSucceeded = true;
+              notePartial();
+              return;
+            }
+            if (spokenResult.reason === "interrupted"
+              || !currentSpeech()) return;
+          }
+          speechState.failedParts++;
+          notePartial();
+          return;
         }
       });
     };
