@@ -19,14 +19,17 @@ class Fake:
         self.name = name
         self.config = SimpleNamespace(model=f"{name}-model")
         self.delay, self.text, self.chunks, self.error = delay, text, chunks, error
+        self.calls = 0
 
     def reply(self, *_):
+        self.calls += 1
         time.sleep(self.delay)
         if self.error:
             raise self.error
         return ProviderReply(self.text, self.name, self.config.model)
 
     def reply_stream(self, *_):
+        self.calls += 1
         time.sleep(self.delay)
         if self.error:
             raise self.error
@@ -35,6 +38,8 @@ class Fake:
 
 class RaceTests(unittest.TestCase):
     def test_reply_fast_second_wins(self):
+        os.environ["PA_RACE_STAGGER_MS"] = "0"
+        self.addCleanup(os.environ.pop, "PA_RACE_STAGGER_MS", None)
         chain = ChainProvider([
             Fake("gemini", delay=0.6, text="slow"),
             Fake("cloudflare", delay=0.01, text="fast")])
@@ -48,6 +53,8 @@ class RaceTests(unittest.TestCase):
                             for a in last_provider_attempts()))
 
     def test_stream_winner_only_no_duplicate(self):
+        os.environ["PA_RACE_STAGGER_MS"] = "0"
+        self.addCleanup(os.environ.pop, "PA_RACE_STAGGER_MS", None)
         chain = ChainProvider([
             Fake("gemini", delay=0.5, chunks=["slow1", "slow2"]),
             Fake("groq", delay=0.01, chunks=["fast1", "", "fast2"])])
@@ -58,6 +65,8 @@ class RaceTests(unittest.TestCase):
         self.assertEqual(chain.last_provider, "groq")
 
     def test_all_fail_reply_and_stream(self):
+        os.environ["PA_RACE_STAGGER_MS"] = "0"
+        self.addCleanup(os.environ.pop, "PA_RACE_STAGGER_MS", None)
         chain = ChainProvider([
             Fake("gemini", error=TimeoutError("x")),
             Fake("groq", error=ValueError("y"))])
@@ -120,3 +129,50 @@ class RaceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaggerTests(unittest.TestCase):
+    def setUp(self):
+        os.environ["PA_RACE_STAGGER_MS"] = "300"
+        self.addCleanup(os.environ.pop, "PA_RACE_STAGGER_MS", None)
+
+    def test_fast_primary_never_calls_fallbacks(self):
+        primary = Fake("gemini", delay=0.01, text="Timing test OK")
+        fallback = Fake("cloudflare", delay=0.01, text="other")
+        chain = ChainProvider([primary, fallback])
+        started = time.monotonic()
+        reply = chain.reply("q", [], [])
+        self.assertEqual(reply.text, "Timing test OK")
+        self.assertLess(time.monotonic() - started, 0.25)
+        time.sleep(0.4)  # past stagger: still never invoked
+        self.assertEqual(fallback.calls, 0)
+        self.assertTrue(any(a["outcome"] == "not_started"
+                            for a in last_provider_attempts()))
+
+    def test_slow_primary_fallback_joins_after_stagger(self):
+        primary = Fake("gemini", delay=2, text="slow")
+        fallback = Fake("cloudflare", delay=0.01, text="fast")
+        chain = ChainProvider([primary, fallback])
+        started = time.monotonic()
+        reply = chain.reply("q", [], [])
+        elapsed = time.monotonic() - started
+        self.assertEqual(reply.text, "fast")
+        self.assertGreaterEqual(elapsed, 0.28)  # head start honored
+        self.assertLess(elapsed, 0.8)           # then fast failover
+
+    def test_primary_failure_releases_fallbacks_immediately(self):
+        primary = Fake("gemini", delay=0.01, error=TimeoutError("x"))
+        fallback = Fake("groq", delay=0.01, text="rescued")
+        chain = ChainProvider([primary, fallback])
+        started = time.monotonic()
+        self.assertEqual(chain.reply("q", [], []).text, "rescued")
+        self.assertLess(time.monotonic() - started, 0.25)
+
+    def test_stream_fast_primary_skips_fallback(self):
+        primary = Fake("gemini", delay=0.01, chunks=["Timing test OK"])
+        fallback = Fake("groq", delay=0.01, chunks=["other"])
+        chain = ChainProvider([primary, fallback])
+        self.assertEqual(list(chain.reply_stream("q", [], [])),
+                         ["Timing test OK"])
+        time.sleep(0.4)
+        self.assertEqual(fallback.calls, 0)

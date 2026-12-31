@@ -15,9 +15,26 @@ assert.ok(!page.includes("chat-voice-toggle"), "old top voice toggle removed");
 assert.ok(!page.includes("plain-voice-strip"), "old voice strip removed");
 assert.ok(!page.includes("chat-mic-button"), "old composer mic removed");
 
-// Modern premium switch + clear Live/Dictate/Interrupt, accessible.
-assert.match(page, /premium-voice-dock/);
-assert.match(page, /role="switch" aria-checked=\{voiceOn\} aria-label="Spoken voice replies"/);
+// Live/Dictate integrated in composer row; NO Voice on/off switch,
+// NO separate dock, NO selected-voice status, NO replay button.
+assert.ok(!page.includes("premium-voice-dock"), "separate voice dock removed");
+assert.ok(!page.includes("premium-voice-switch"), "voice switch removed");
+assert.ok(!page.includes("voiceOn"), "voice on/off state removed");
+assert.ok(!page.includes("Replay"), "no replay button on live replies");
+assert.ok(!page.includes("is selected"), "no selected-voice status");
+assert.ok(!voices.includes("Tap Replay"), "autoplay note has no replay instruction");
+assert.match(page, /composer-with-voice/);
+assert.match(page, /composer-main/);
+assert.match(page, /composer-voice-actions/);
+assert.ok(page.indexOf("composer-main") < page.indexOf('aria-label="Start live voice"'), "Live inside composer");
+assert.ok(page.indexOf('aria-label="Start live voice"') < page.indexOf('aria-label="Send message"'), "Live/Dictate beside send");
+assert.match(css, /\.plain-composer\.composer-with-voice\{display:grid!important/);
+assert.match(css, /\.composer-main\{display:flex/);
+// Clicking Live turns spoken replies on itself; dictation is text-only.
+assert.match(page, /onSend: \(text, mode\) => \{ void send\(undefined, text, mode === "live"\); \}/);
+assert.match(page, /async function send\(event\?: FormEvent, text = input, spoken = liveRef\.current\)/);
+assert.match(page, /live\.playReply\(url, text\)/);
+assert.match(voices, /onSend: \(text: string, mode: "live" \| "dictation"\) => void;/);
 assert.match(page, /aria-label="Start live voice"/);
 assert.match(page, /aria-label="End live voice"/);
 assert.match(page, /aria-pressed=\{live\.dictating\}/);
@@ -53,4 +70,17 @@ assert.ok(!page.includes("SIDE CHATS"), "always-visible history section removed"
 assert.equal((page.match(/premium-history-button/g) || []).length, 1, "one history dropdown button");
 assert.match(css, /\.premium-history-button[,\{]/);
 
+// Text streams/completes without waiting Fish: no blocking
+// /voice-chat call, sentence TTS queued async in live mode only.
+assert.ok(!page.includes('api<VoiceResponse>("/voice-chat"'),
+  "blocking voice-chat await removed");
+assert.match(page, /extractSentences\(speechTail \+ fresh, final\)/);
+assert.match(page, /ttsChain = ttsChain\.then/);
+assert.match(page, /Done the moment text is done/);
+assert.match(voices, /playQueueRef/);
+assert.match(voices, /playNextQueued/);
+const admin = read("../web/app/dashboard/admin/page.tsx");
+assert.match(admin, /Chat speed diagnostics/);
+assert.match(admin, /chat_timings/);
+assert.match(admin, /provider_attempts/);
 console.log("composer-voice-ui: all assertions passed");

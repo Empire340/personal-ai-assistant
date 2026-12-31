@@ -143,7 +143,7 @@ class SpeedTests(unittest.TestCase):
                 gemini._last_payload["reasoning_effort"], "minimal")
             gemini._request("Explain in detail " + "x" * 200, [], [],
                             stream=True)
-            self.assertEqual(gemini._last_payload["max_tokens"], 900)
+            self.assertEqual(gemini._last_payload["max_tokens"], 1200)
             groq = GroqProvider(replace(cfg, provider="groq",
                                         model="openai/gpt-oss-20b"))
             groq._request("hi", [], [], stream=True)
