@@ -2198,3 +2198,11 @@ html[data-theme="black"] .home-aurora-c{background:radial-gradient(circle,rgba(2
 .home-aurora{opacity:.8}
 html:not([data-theme="premium"]) .home-preview-section,html:not([data-theme="premium"]) .home-section{
  background:linear-gradient(155deg,var(--theme-surface),var(--theme-surface2) 58%,var(--theme-soft))!important}
+
+/* Continue with Google (2026-12-31): premium, noticeable, both modes. */
+.auth-google{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:54px;margin:4px 0 2px;padding:14px 20px;border:1.5px solid rgba(120,90,40,.45);border-radius:14px;background:linear-gradient(180deg,#ffffff,#f7f2e7);color:#1c1a16;font-size:15.5px;font-weight:700;letter-spacing:.01em;cursor:pointer;box-shadow:0 10px 26px rgba(120,80,20,.16),inset 0 1px 0 #fff;transition:transform .18s,box-shadow .18s,border-color .18s}
+.auth-google:hover:not(:disabled){transform:translateY(-1px);border-color:rgba(160,110,30,.75);box-shadow:0 14px 32px rgba(120,80,20,.22),inset 0 1px 0 #fff}
+.auth-google:focus-visible{outline:3px solid rgba(225,6,0,.45);outline-offset:2px}
+.auth-google:disabled{opacity:.7;cursor:wait}
+.auth-divider{display:flex;align-items:center;gap:14px;margin:20px 0 2px;color:#8a8378;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
+.auth-divider::before,.auth-divider::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,rgba(140,110,60,.45),transparent)}
