@@ -21,6 +21,12 @@ class UserEndpoints(unittest.TestCase):
         self.assertNotIn("theme",core.user_get_settings(self.b)["settings"])
         with self.assertRaises(core.ApiError):
             core.user_update_settings(self.a,{core.ADMIN_CONFIG_SETTING_KEY:"x"})
+        for reserved in ("user_id","is_admin"):
+            with self.assertRaises(core.ApiError):
+                core.user_update_settings(self.a,{reserved:"spoof","theme":"white"})
+            self.assertNotIn(reserved,core.user_get_settings(self.a)["settings"])
+        # Rejected batch writes nothing.
+        self.assertEqual(core.user_get_settings(self.a)["settings"]["theme"],"black")
     def test_rules_history_rollback_own_only(self):
         r=core.user_create_rule(self.a,{"action_pattern":"tool.x","effect":"deny"})
         rid=r["rule"]["id"]; v=r["version"]
