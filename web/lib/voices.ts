@@ -248,6 +248,17 @@ export function speechRecognitionSupported(): boolean {
 
 const RESTART_DELAY_MS = 300;
 
+export type PlaybackResult = {
+  ok: boolean;
+  /** Safe, user-readable failure reason (no keys/prompts/bodies). */
+  reason?: string;
+  via?: "fish-webaudio" | "fish-element" | "browser-speech";
+};
+type PlayQueueItem = {
+  url?: string; blob?: Blob; text: string; browser?: boolean;
+  resolve?: (result: PlaybackResult) => void;
+};
+
 export type LiveVoice = {
   live: boolean;
   listening: boolean;
@@ -267,12 +278,17 @@ export type LiveVoice = {
   stopLive: () => void;
   startDictation: () => void;
   stopDictation: () => void;
-  /** Auto-play a reply immediately (reuses the tap-unlocked element). */
-  playReply: (url: string, spokenText?: string) => void;
+  /** Unlock element + WebAudio + speechSynthesis. MUST be called
+   *  synchronously inside Live/Dictate/Send tap handlers (iOS Safari
+   *  and Chrome autoplay policies key off that user activation). */
+  unlockAudio: () => void;
+  /** Auto-play Fish audio; on element/autoplay failure the same queue
+   *  slot falls back to WebAudio buffer, then browser speech, so
+   *  sentence order is preserved. Resolves with a safe reason. */
+  playReply: (url: string, spokenText?: string, blob?: Blob) => Promise<PlaybackResult>;
   /** Speak via the browser's built-in speechSynthesis (Fish fallback).
-   *  Resolves true only if it actually spoke; queued in order with
-   *  Fish audio so a reply never talks over itself or duplicates. */
-  speakBrowser: (text: string) => Promise<boolean>;
+   *  Queued in order with Fish audio; resolves ok only on onend. */
+  speakBrowser: (text: string) => Promise<PlaybackResult>;
   /** Barge-in: stop TTS now, keep listening if live. */
   stopSpeaking: () => void;
   clearMicMessages: () => void;
@@ -314,8 +330,7 @@ export function useLiveVoice(options: {
   const intentionalStopRef = useRef(false);
   const networkErrorsRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const playQueueRef = useRef<{ url?: string; text: string;
-    browser?: boolean; resolve?: (ok: boolean) => void }[]>([]);
+  const playQueueRef = useRef<PlayQueueItem[]>([]);
   const playingRef = useRef(false);
   const speakingRef = useRef(false);
   const spokenTextRef = useRef("");
@@ -339,6 +354,10 @@ export function useLiveVoice(options: {
   const playbackSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const playbackFrameRef = useRef<number | null>(null);
   const playbackAnalyserFailedRef = useRef(false);
+  const bufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const playbackGenRef = useRef(0);
+  const synthPrimedRef = useRef(false);
+  const elementPrimingRef = useRef(false);
 
   function clearTimers() {
     if (silenceTimer.current) window.clearTimeout(silenceTimer.current);
@@ -377,45 +396,73 @@ export function useLiveVoice(options: {
     if (!modeRef.current) publishAudioLevel(0, true);
   }
 
-  /** Route reply playback through an analyser (once per audio element)
-   *  so the orb follows the actual spoken level. Blob/object URLs are
-   *  same-origin, so this is safe; any failure leaves normal playback
-   *  untouched and the UI uses its smooth fallback pulse. */
-  function ensurePlaybackAnalyser(player: HTMLAudioElement): AnalyserNode | null {
-    if (playbackAnalyserRef.current) {
-      void playbackContextRef.current?.resume().catch(() => undefined);
-      return playbackAnalyserRef.current;
-    }
-    if (playbackAnalyserFailedRef.current) return null;
+  function playbackContext(): AudioContext | null {
+    if (playbackContextRef.current) return playbackContextRef.current;
     try {
       const AudioCtor = window.AudioContext
         || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtor) { playbackAnalyserFailedRef.current = true; return null; }
-      const context = new AudioCtor();
-      const source = context.createMediaElementSource(player);
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 512;
-      analyser.smoothingTimeConstant = 0.72;
-      source.connect(analyser);
-      analyser.connect(context.destination);
-      playbackContextRef.current = context;
-      playbackSourceRef.current = source;
-      playbackAnalyserRef.current = analyser;
-      void context.resume().catch(() => undefined);
-      return analyser;
-    } catch {
-      playbackAnalyserFailedRef.current = true;
-      return null;
-    }
+      if (!AudioCtor) return null;
+      playbackContextRef.current = new AudioCtor();
+      return playbackContextRef.current;
+    } catch { return null; }
   }
 
-  function monitorPlayback(player: HTMLAudioElement) {
-    const analyser = ensurePlaybackAnalyser(player);
+  async function resumePlaybackContext(timeoutMs = 700): Promise<AudioContext | null> {
+    const context = playbackContext();
+    if (!context) return null;
+    if (context.state === "running") return context;
+    try {
+      await Promise.race([
+        context.resume(),
+        new Promise(resolve => window.setTimeout(resolve, timeoutMs)),
+      ]);
+    } catch { /* reported by caller via state */ }
+    return (context.state as string) === "running" ? context : null;
+  }
+
+  /** Analyser for the orb. CRITICAL: a media element routed through
+   *  a *suspended* AudioContext plays silently even though play()
+   *  resolves and onplay fires ("Speaking" status, no sound). So the
+   *  element is only routed once the context is actually running;
+   *  buffer playback can use the analyser without that trap. */
+  function ensurePlaybackAnalyser(player?: HTMLAudioElement): AnalyserNode | null {
+    const context = playbackContext();
+    if (!context || context.state !== "running") return null;
+    if (!playbackAnalyserRef.current) {
+      if (playbackAnalyserFailedRef.current) return null;
+      try {
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 512;
+        analyser.smoothingTimeConstant = 0.72;
+        analyser.connect(context.destination);
+        playbackAnalyserRef.current = analyser;
+      } catch {
+        playbackAnalyserFailedRef.current = true;
+        return null;
+      }
+    }
+    if (player && !playbackSourceRef.current) {
+      try {
+        const source = context.createMediaElementSource(player);
+        source.connect(playbackAnalyserRef.current);
+        playbackSourceRef.current = source;
+      } catch {
+        // Already routed elsewhere / unsupported: element still plays
+        // directly; only the level meter is unavailable.
+        playbackAnalyserFailedRef.current = true;
+        return null;
+      }
+    }
+    return playbackAnalyserRef.current;
+  }
+
+  function monitorPlayback(isActive: () => boolean) {
+    const analyser = ensurePlaybackAnalyser();
     if (!analyser) return; // fallback pulse in the UI
     if (playbackFrameRef.current) cancelAnimationFrame(playbackFrameRef.current);
     const data = new Float32Array(analyser.fftSize);
     const tick = () => {
-      if (!speakingRef.current || player.paused || player.ended) {
+      if (!speakingRef.current || !isActive()) {
         playbackFrameRef.current = null;
         if (!modeRef.current) publishAudioLevel(0, true);
         return;
@@ -432,10 +479,18 @@ export function useLiveVoice(options: {
 
   function stopSpeaking() {
     // Barge-in / End live: drop every queued sentence too.
-    playQueueRef.current.forEach(item => item.resolve?.(false));
+    playbackGenRef.current++;
+    playQueueRef.current.forEach(item =>
+      item.resolve?.({ ok: false, reason: "interrupted" }));
     playQueueRef.current = [];
     try { window.speechSynthesis?.cancel(); } catch { /* unsupported */ }
-    playingRef.current = false;
+    const source = bufferSourceRef.current;
+    bufferSourceRef.current = null;
+    if (source) {
+      source.onended = null;
+      try { source.stop(); } catch { /* already ended */ }
+      try { source.disconnect(); } catch { /* noop */ }
+    }
     const player = audioRef.current;
     if (player && !player.paused) player.pause();
     spokenTextRef.current = "";
@@ -443,98 +498,392 @@ export function useLiveVoice(options: {
     stopPlaybackMonitor();
   }
 
-  /** Create/unlock the reply audio element inside the user's tap so
-   *  later auto-play is not blocked as unsolicited autoplay. */
+  /** Unlock every playback path inside the user's tap. Synchronous
+   *  on purpose: awaiting anything first (getUserMedia, fetch) loses
+   *  transient user activation on iOS Safari / Chrome, and the reply
+   *  seconds later is then blocked as unsolicited autoplay. Safe to
+   *  call on every Live/Dictate/Send gesture; never interrupts speech
+   *  already playing. */
   function unlockAudio() {
-    if (!audioRef.current) audioRef.current = new Audio();
+    if (typeof window === "undefined") return;
+    // 1) WebAudio: create + resume + silent buffer in the gesture.
+    const context = playbackContext();
+    if (context) {
+      void context.resume().catch(() => undefined);
+      try {
+        const buffer = context.createBuffer(1, 1, context.sampleRate);
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(context.destination);
+        source.start(0);
+      } catch { /* element/synth paths may still unlock */ }
+    }
+    // 2) Audio element: muted silent clip on the shared element.
+    //    Guarded so its async pause can never pause a real reply
+    //    whose src replaced the primer in the meantime.
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+      audioRef.current.preload = "auto";
+      (audioRef.current as HTMLAudioElement & { playsInline?: boolean })
+        .playsInline = true;
+    }
     const player = audioRef.current;
-    ensurePlaybackAnalyser(player); // inside the tap: context can run
-    player.muted = true;
-    player.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
-    player.play().then(() => { player.pause(); player.muted = false; })
-      .catch(() => { player.muted = false; });
-    // Unlock browser speech inside the same tap (iOS Safari requires
-    // the first utterance to come from a user gesture).
+    if (!playingRef.current && !speakingRef.current
+      && !elementPrimingRef.current) {
+      elementPrimingRef.current = true;
+      const primer = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+      player.muted = true;
+      player.src = primer;
+      player.play().then(() => {
+        elementPrimingRef.current = false;
+        if (!playingRef.current && player.src === primer) player.pause();
+        if (!playingRef.current) player.muted = false;
+      }).catch(() => {
+        elementPrimingRef.current = false;
+        if (!playingRef.current) player.muted = false;
+      });
+    }
+    // 3) speechSynthesis: iOS requires the first utterance from a
+    //    gesture; also triggers async voice loading (voiceschanged).
     try {
       const synth = window.speechSynthesis;
       if (synth) {
+        synth.getVoices();
         synth.resume();
-        const primer = new SpeechSynthesisUtterance(" ");
-        primer.volume = 0;
-        synth.speak(primer);
+        if (!synthPrimedRef.current && !synth.speaking && !synth.pending) {
+          synthPrimedRef.current = true;
+          const primer = new SpeechSynthesisUtterance(" ");
+          primer.volume = 0;
+          primer.onend = () => undefined;
+          primer.onerror = () => undefined;
+          synth.speak(primer);
+        }
       }
     } catch { /* fallback simply unavailable */ }
+  }
+
+  function speechErrorReason(code: string): string {
+    const reasons: Record<string, string> = {
+      "not-allowed": "browser speech was blocked (no user gesture reached it); tap Live or Send and ask again",
+      "synthesis-unavailable": "browser speech synthesis is unavailable in this browser",
+      "synthesis-failed": "browser speech engine failed to synthesize",
+      "audio-busy": "browser speech audio output was busy",
+      "audio-hardware": "browser speech found no audio output device",
+      "network": "browser speech network voice failed",
+      "language-unavailable": "browser speech has no voice for this language",
+      "voice-unavailable": "browser speech voice disappeared",
+      "text-too-long": "browser speech text was too long",
+      "invalid-argument": "browser speech rejected the utterance",
+      "interrupted": "interrupted",
+      "canceled": "interrupted",
+    };
+    return reasons[code] || `browser speech error (${code || "unknown"})`;
+  }
+
+  async function waitForVoices(
+    synth: SpeechSynthesis, timeoutMs: number,
+  ): Promise<SpeechSynthesisVoice[]> {
+    const ready = synth.getVoices();
+    if (ready.length) return ready;
+    return new Promise(resolve => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        synth.removeEventListener?.("voiceschanged", finish);
+        window.clearInterval(poll);
+        window.clearTimeout(timer);
+        resolve(synth.getVoices());
+      };
+      const poll = window.setInterval(() => {
+        if (synth.getVoices().length) finish();
+      }, 100);
+      const timer = window.setTimeout(finish, timeoutMs);
+      synth.addEventListener?.("voiceschanged", finish);
+    });
+  }
+
+  async function speakBrowserOnce(
+    text: string, gen: number, attempt: number,
+  ): Promise<PlaybackResult> {
+    const synth = typeof window !== "undefined"
+      ? window.speechSynthesis : undefined;
+    if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
+      return { ok: false, reason: "browser speech synthesis is not supported in this browser" };
+    }
+    // Voices load asynchronously (Chrome/cloud browsers especially):
+    // speaking with an empty list can error or silently do nothing.
+    const voices = await waitForVoices(synth, attempt === 0 ? 900 : 1600);
+    if (gen !== playbackGenRef.current) return { ok: false, reason: "interrupted" };
+    if (!voices.length) {
+      return { ok: false, reason: "browser speech reported no voices (voiceschanged never delivered any)" };
+    }
+    return new Promise(resolve => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "en-US";
+      utterance.volume = 1;
+      utterance.rate = 1;
+      const voice = voices.find(v => v.lang?.toLowerCase() === "en-us")
+        || voices.find(v => v.lang?.toLowerCase().startsWith("en"))
+        || voices.find(v => v.default) || voices[0];
+      if (voice) {
+        utterance.voice = voice;
+        if (voice.lang) utterance.lang = voice.lang;
+      }
+      spokenTextRef.current = normalizeSpeech(text);
+      let settled = false;
+      let startTimer = 0;
+      let endTimer = 0;
+      let resumeTimer = 0;
+      const finish = (result: PlaybackResult) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(startTimer);
+        window.clearTimeout(endTimer);
+        window.clearInterval(resumeTimer);
+        resolve(result);
+      };
+      utterance.onstart = () => {
+        setSpeakingBoth(true);
+        window.clearTimeout(startTimer);
+        // Watchdog: some engines fire onstart then never onend
+        // (cloud browser with no audio device). Estimate generously.
+        const estimateMs = Math.min(120_000,
+          8_000 + text.length * 140);
+        endTimer = window.setTimeout(() => {
+          try { synth.cancel(); } catch { /* noop */ }
+          finish({ ok: false, reason: "browser speech started but never finished (no audio output?)" });
+        }, estimateMs);
+      };
+      // Some engines (Safari) fire onend without onstart; onend
+      // without a prior error is the success signal available.
+      utterance.onend = () => finish({ ok: true, via: "browser-speech" });
+      utterance.onerror = event => finish({
+        ok: false, reason: speechErrorReason(event.error || ""),
+      });
+      startTimer = window.setTimeout(() => {
+        try { synth.cancel(); } catch { /* noop */ }
+        finish({ ok: false, reason: "browser speech never started (blocked or no audio output)" });
+      }, 2_500);
+      // Chrome desktop pauses long utterances; periodic resume is
+      // the standard workaround and is harmless elsewhere.
+      resumeTimer = window.setInterval(() => {
+        try { if (synth.speaking) synth.resume(); } catch { /* noop */ }
+      }, 5_000);
+      try {
+        synth.resume();
+        synth.speak(utterance);
+      } catch (error) {
+        finish({ ok: false, reason: `browser speech threw (${error instanceof Error ? error.name : "unknown"})` });
+      }
+    });
+  }
+
+  async function speakBrowserQueued(
+    text: string, gen: number,
+  ): Promise<PlaybackResult> {
+    let result = await speakBrowserOnce(text, gen, 0);
+    const retryable = !result.ok && result.reason !== "interrupted"
+      && !result.reason?.includes("blocked")
+      && !result.reason?.includes("not supported");
+    if (retryable && gen === playbackGenRef.current) {
+      // One retry after voiceschanged / engine reset: covers the
+      // "Speaking… then couldn't speak" first-utterance failure.
+      try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
+      await new Promise(resolve => window.setTimeout(resolve, 250));
+      const second = await speakBrowserOnce(text, gen, 1);
+      if (second.ok) return second;
+      result = { ok: false,
+        reason: `${result.reason}; retry: ${second.reason}` };
+    }
+    return result;
+  }
+
+  async function playBuffer(blob: Blob, gen: number): Promise<PlaybackResult> {
+    const context = await resumePlaybackContext();
+    if (!context) {
+      return { ok: false, reason: "WebAudio context stayed suspended (autoplay policy)" };
+    }
+    let buffer: AudioBuffer;
+    try {
+      // decodeAudioData detaches the ArrayBuffer: pass a copy.
+      buffer = await context.decodeAudioData(
+        (await blob.arrayBuffer()).slice(0));
+    } catch {
+      return { ok: false, reason: "WebAudio could not decode the Fish audio" };
+    }
+    if (gen !== playbackGenRef.current) return { ok: false, reason: "interrupted" };
+    return new Promise(resolve => {
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      const analyser = ensurePlaybackAnalyser();
+      if (analyser) source.connect(analyser);
+      else source.connect(context.destination);
+      bufferSourceRef.current = source;
+      let settled = false;
+      const finish = (result: PlaybackResult) => {
+        if (settled) return;
+        settled = true;
+        if (bufferSourceRef.current === source) bufferSourceRef.current = null;
+        try { source.disconnect(); } catch { /* noop */ }
+        resolve(result);
+      };
+      source.onended = () => finish(gen === playbackGenRef.current
+        ? { ok: true, via: "fish-webaudio" }
+        : { ok: false, reason: "interrupted" });
+      try {
+        source.start(0);
+        setSpeakingBoth(true);
+        monitorPlayback(() => bufferSourceRef.current === source);
+      } catch (error) {
+        finish({ ok: false, reason: `WebAudio start failed (${error instanceof Error ? error.name : "unknown"})` });
+      }
+    });
+  }
+
+  async function playElement(item: PlayQueueItem, gen: number): Promise<PlaybackResult> {
+    if (!item.url) return { ok: false, reason: "no Fish audio URL was produced" };
+    if (!audioRef.current) audioRef.current = new Audio();
+    const shared = audioRef.current;
+    // If the shared element is routed through a suspended context it
+    // would play silently; use a fresh unrouted element instead.
+    const routedSuspended = Boolean(playbackSourceRef.current)
+      && playbackContextRef.current?.state !== "running";
+    const player = routedSuspended ? new Audio() : shared;
+    (player as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+    player.muted = false;
+    player.volume = 1;
+    player.src = item.url;
+    return new Promise(resolve => {
+      let settled = false;
+      let timer = 0;
+      const finish = (result: PlaybackResult) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        player.onplaying = null;
+        player.onended = null;
+        player.onerror = null;
+        resolve(result);
+      };
+      player.onplaying = () => {
+        setSpeakingBoth(true);
+        if (player === shared) {
+          ensurePlaybackAnalyser(player);
+          monitorPlayback(() => !player.paused && !player.ended);
+        }
+      };
+      player.onended = () => finish(gen === playbackGenRef.current
+        ? { ok: true, via: "fish-element" }
+        : { ok: false, reason: "interrupted" });
+      player.onerror = () => finish({
+        ok: false,
+        reason: `audio element error (code ${player.error?.code ?? "unknown"})`,
+      });
+      timer = window.setTimeout(() => {
+        try { player.pause(); } catch { /* noop */ }
+        finish({ ok: false, reason: "audio element never finished playing" });
+      }, 180_000);
+      player.play().catch((error: unknown) => {
+        const name = error instanceof DOMException ? error.name
+          : error instanceof Error ? error.name : "unknown";
+        finish({ ok: false, reason: name === "NotAllowedError"
+          ? "browser blocked audio autoplay (NotAllowedError); tap Live or Send and ask again"
+          : `audio element play() rejected (${name})` });
+      });
+    });
+  }
+
+  async function playAudioItem(
+    item: PlayQueueItem, gen: number,
+  ): Promise<PlaybackResult> {
+    spokenTextRef.current = normalizeSpeech(item.text);
+    const reasons: string[] = [];
+    // WebAudio buffer first when we have bytes: once the context was
+    // unlocked in the tap it is immune to element autoplay rules.
+    if (item.blob && item.blob.size > 0) {
+      const buffered = await playBuffer(item.blob, gen);
+      if (buffered.ok || buffered.reason === "interrupted") return buffered;
+      if (buffered.reason) reasons.push(buffered.reason);
+    }
+    const element = await playElement(item, gen);
+    if (element.ok || element.reason === "interrupted") return element;
+    if (element.reason) reasons.push(element.reason);
+    // Element blocked but bytes exist and buffer path was skipped
+    // (e.g. context resumed late): one last WebAudio attempt.
+    if (item.blob && item.blob.size > 0 && !reasons.some(r => r.includes("decode"))) {
+      const buffered = await playBuffer(item.blob, gen);
+      if (buffered.ok || buffered.reason === "interrupted") return buffered;
+      if (buffered.reason && !reasons.includes(buffered.reason)) {
+        reasons.push(buffered.reason);
+      }
+    }
+    return { ok: false, reason: reasons.join("; ") || "audio playback failed" };
   }
 
   /** Sentence-by-sentence playback queue: live replies speak each
    *  finished sentence while the model/TTS produce the next. No
    *  replay button anywhere — speech just happens, until End live
-   *  or barge-in clears the queue. */
-  function playNextQueued() {
-    const next = playQueueRef.current.shift();
-    if (!next) {
-      playingRef.current = false;
-      spokenTextRef.current = "";
-      setSpeakingBoth(false);
-      stopPlaybackMonitor();
-      return;
-    }
+   *  or barge-in clears the queue. A failed Fish sentence falls
+   *  back to browser speech in the SAME queue slot (order kept). */
+  async function pumpPlayQueue() {
+    if (playingRef.current) return;
     playingRef.current = true;
-    if (next.browser) {
-      const synth = typeof window !== "undefined"
-        ? window.speechSynthesis : undefined;
-      if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
-        next.resolve?.(false);
-        playNextQueued();
-        return;
+    try {
+      while (playQueueRef.current.length) {
+        const item = playQueueRef.current.shift()!;
+        const gen = playbackGenRef.current;
+        let result: PlaybackResult;
+        if (item.browser) {
+          result = await speakBrowserQueued(item.text, gen);
+        } else {
+          result = await playAudioItem(item, gen);
+          if (!result.ok && result.reason !== "interrupted"
+            && item.text.trim() && gen === playbackGenRef.current) {
+            const browser = await speakBrowserQueued(item.text, gen);
+            result = browser.ok ? browser : { ok: false,
+              reason: `Fish audio: ${result.reason}; browser speech: ${browser.reason}` };
+          }
+        }
+        if (!result.ok && result.reason !== "interrupted"
+          && gen === playbackGenRef.current) {
+          setMicNote(`Couldn't play audio — ${result.reason}.`);
+        }
+        item.resolve?.(result);
+        if (gen !== playbackGenRef.current) break;
       }
-      const utterance = new SpeechSynthesisUtterance(next.text);
-      utterance.lang = "en-US";
-      const voice = synth.getVoices().find(v => v.lang?.startsWith("en"));
-      if (voice) utterance.voice = voice;
-      spokenTextRef.current = normalizeSpeech(next.text);
-      utterance.onstart = () => setSpeakingBoth(true);
-      utterance.onend = () => { next.resolve?.(true); playNextQueued(); };
-      utterance.onerror = () => { next.resolve?.(false); playNextQueued(); };
-      try { synth.resume(); synth.speak(utterance); }
-      catch { next.resolve?.(false); playNextQueued(); }
-      return;
-    }
-    if (!audioRef.current) audioRef.current = new Audio();
-    const player = audioRef.current;
-    ensurePlaybackAnalyser(player);
-    player.muted = false;
-    player.src = next.url || "";
-    spokenTextRef.current = normalizeSpeech(next.text);
-    player.onplay = () => { setSpeakingBoth(true); monitorPlayback(player); };
-    player.onended = () => playNextQueued();
-    player.onpause = () => {
-      if (!playingRef.current) { setSpeakingBoth(false); stopPlaybackMonitor(); }
-    };
-    player.play().catch(() => {
-      playQueueRef.current = [];
+    } finally {
       playingRef.current = false;
-      setSpeakingBoth(false);
-      stopPlaybackMonitor();
-      setMicNote("The browser blocked the spoken reply. End live, tap Live again, then ask again.");
+      if (!playQueueRef.current.length) {
+        spokenTextRef.current = "";
+        setSpeakingBoth(false);
+        stopPlaybackMonitor();
+      } else {
+        void pumpPlayQueue();
+      }
+    }
+  }
+
+  function playReply(
+    url: string, spokenText = "", blob?: Blob,
+  ): Promise<PlaybackResult> {
+    return new Promise(resolve => {
+      playQueueRef.current.push({ url, blob, text: spokenText, resolve });
+      void pumpPlayQueue();
     });
   }
 
-  function playReply(url: string, spokenText = "") {
-    playQueueRef.current.push({ url, text: spokenText });
-    if (!playingRef.current) playNextQueued();
-  }
-
-  function speakBrowser(text: string): Promise<boolean> {
+  function speakBrowser(text: string): Promise<PlaybackResult> {
     const clean = text.trim();
-    if (!clean || typeof window === "undefined"
-      || !window.speechSynthesis
+    if (!clean) return Promise.resolve({ ok: false, reason: "nothing to speak" });
+    if (typeof window === "undefined" || !window.speechSynthesis
       || typeof SpeechSynthesisUtterance === "undefined") {
-      return Promise.resolve(false);
+      return Promise.resolve({ ok: false,
+        reason: "browser speech synthesis is not supported in this browser" });
     }
     return new Promise(resolve => {
       playQueueRef.current.push({ text: clean, browser: true, resolve });
-      if (!playingRef.current) playNextQueued();
+      void pumpPlayQueue();
     });
   }
 
@@ -942,6 +1291,7 @@ export function useLiveVoice(options: {
   }
 
   function stopDictation() {
+    unlockAudio(); // Stop & send is a gesture: refresh activation
     if (modeRef.current !== "dictation") return;
     if (recorderRef.current) { void finishRecorderSegment(true); return; }
     // Send what was heard (final + any interim), then stop.
@@ -958,6 +1308,7 @@ export function useLiveVoice(options: {
     try { playbackSourceRef.current?.disconnect(); } catch { /* noop */ }
     try { playbackAnalyserRef.current?.disconnect(); } catch { /* noop */ }
     void playbackContextRef.current?.close().catch(() => undefined);
+    try { bufferSourceRef.current?.stop(); } catch { /* noop */ }
     audioRef.current?.pause();
     try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
   }, []);
@@ -965,7 +1316,7 @@ export function useLiveVoice(options: {
   return {
     live, listening, dictating, speaking, transcribing, audioLevel, heard, interim, unsupported,
     micError, micNote, startLive, stopLive, startDictation, stopDictation,
-    playReply, speakBrowser, stopSpeaking,
+    unlockAudio, playReply, speakBrowser, stopSpeaking,
     clearMicMessages: () => { setMicError(""); setMicNote(""); },
   };
 }
