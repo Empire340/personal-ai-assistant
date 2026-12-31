@@ -58,6 +58,18 @@ class _PooledResponse:
             self._exhausted = True
         return data
 
+    def read1(self, amt=-1):
+        """At most one underlying recv, so callers enforcing a total
+        deadline can re-check it between chunks. A plain read(n) on a
+        buffered response may keep receiving until n bytes arrive,
+        turning a per-recv socket timeout into an unbounded total."""
+        read1 = getattr(self._raw, "read1", None)
+        data = read1(amt) if read1 else self._raw.read(
+            65536 if amt is None or amt < 0 else amt)
+        if not data:
+            self._exhausted = True
+        return data
+
     def readline(self, limit=-1):
         line = self._raw.readline(limit)
         if not line:
