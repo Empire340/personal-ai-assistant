@@ -69,17 +69,28 @@ assert.equal(passthrough.file, audioFile);
 await assert.rejects(
   prepareCloneSample(new File(["x"], "notes.txt", { type: "text/plain" })),
   /mov, mp4/);
-// Node has no AudioContext: video extraction must fail honestly here,
-// naming the file and the workaround, not upload raw video.
+// Node has no AudioContext (like iPhone Safari failing to decode a
+// .mov): preparation must fall back to uploading the original video
+// for server-side extraction, not dead-end with an error.
+const movFile = new File([new Uint8Array(8)], "clip.mov",
+  { type: "video/quicktime" });
+const fallback = await prepareCloneSample(movFile);
+assert.equal(fallback.extracted, false);
+assert.equal(fallback.serverExtraction, true);
+assert.equal(fallback.file, movFile);
+// Oversize video still fails clearly before any upload.
 await assert.rejects(
-  prepareCloneSample(new File([new Uint8Array(8)], "Little X.mov",
+  prepareCloneSample(new File(
+    [new Uint8Array(64 * 1024 * 1024 + 1)], "big.mov",
     { type: "video/quicktime" })),
-  /extract audio from Little X\.mov.*m4a or mp3/s);
+  /64 MB maximum/);
 
 // Picker wiring: extraction + status + accept, consent/name/transcript kept.
 const picker = readFileSync(new URL("../web/components/VoicePicker.tsx", import.meta.url), "utf8");
 assert.ok(picker.includes("prepareCloneSample(cloneFile"));
 assert.ok(picker.includes("Extracting audio…"));
+assert.ok(picker.includes("prepared.serverExtraction"));
+assert.ok(picker.includes("server can extract it"));
 assert.ok(picker.includes("accept={CLONE_ACCEPT}"));
 assert.ok(picker.includes("file: prepared.file"));
 assert.ok(picker.includes("speaker's permission to clone it"));

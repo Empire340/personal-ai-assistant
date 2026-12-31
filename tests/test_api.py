@@ -1062,35 +1062,184 @@ class FishVoiceSearchCloneTests(unittest.TestCase):
                                  filename="a.mp3", consent=True)
         fish.assert_not_called()
 
-    def test_clone_video_reaches_server_honest_error_wav_ok(self):
-        # .mov/.mp4 are extracted to WAV in the browser; raw video
-        # reaching the server gets a clear extraction error, and the
-        # extracted .wav is accepted by the same endpoint.
-        fish = mock.Mock(side_effect=AssertionError("Fish must not run"))
-        with mock.patch.object(core, "open_request", fish):
-            for filename, ctype in (
-                    ("677df562.mov", "video/quicktime"),
-                    ("clip.mp4", "video/mp4"),
-                    ("clip.webm", "video/webm")):
-                with self.assertRaises(core.ApiError) as ctx:
-                    core.voice_clone(self.admin, "Little X", b"video",
-                                     filename=filename,
-                                     content_type=ctype, consent=True)
-                self.assertEqual(ctx.exception.status, 422)
-                self.assertIn("extract", ctx.exception.detail)
-        fish.assert_not_called()
+    def _synthetic_mov(self, seconds=32, audio=True):
+        """Real .mov bytes via ffmpeg lavfi (stereo AAC + video),
+        like an iPhone clip Safari could not decode."""
+        import subprocess
+        exe = core._ffmpeg_executable()
+        if not exe:
+            self.skipTest("ffmpeg not available")
+        out = Path(self.tmp.name) / "synth.mov"
+        argv = [exe, "-hide_banner", "-v", "error", "-y",
+                "-f", "lavfi", "-i",
+                f"testsrc=duration={seconds}:size=64x64:rate=5"]
+        if audio:
+            argv += ["-f", "lavfi", "-i",
+                     "sine=frequency=440:sample_rate=48000:"
+                     f"duration={seconds}",
+                     "-map", "0:v", "-map", "1:a",
+                     "-c:v", "mpeg4", "-c:a", "aac", "-ac", "2"]
+        else:
+            argv += ["-map", "0:v", "-c:v", "mpeg4"]
+        argv += ["-shortest", str(out)]
+        subprocess.run(argv, check=True, capture_output=True,
+                       timeout=60)
+        return out.read_bytes()
+
+    def test_clone_video_extracted_server_side_then_fish(self):
+        # iPhone Safari decodeAudioData failed: original .mov
+        # uploads, server extracts mono 24kHz <=30s WAV, Fish gets
+        # only that WAV (never the raw video).
+        mov = self._synthetic_mov(seconds=32)
         seen = {}
         def fake_open(req, timeout=60):
             seen["body"] = req.data
             return _FakeFishResponse({
-                "_id": "wavclone1", "title": "Little X",
+                "_id": "movclone1", "title": "My Voice",
                 "state": "training", "visibility": "private"})
-        with mock.patch.object(core, "open_request", side_effect=fake_open):
+        with mock.patch.object(core, "open_request",
+                               side_effect=fake_open):
             out = core.voice_clone(
-                self.admin, "Little X", b"RIFF....WAVEfmt ",
+                self.admin, "My Voice", mov,
+                filename="677df562-5a00-4c5c.mov",
+                content_type="video/quicktime", consent=True)
+        self.assertEqual(out["reference_id"], "movclone1")
+        self.assertTrue(out["extracted_from_video"])
+        self.assertIn(b"voice-sample.wav", seen["body"])
+        self.assertIn(b"audio/wav", seen["body"])
+        self.assertIn(b"RIFF", seen["body"])
+        self.assertNotIn(mov[:64], seen["body"])
+        # Extracted WAV itself: mono, 24 kHz, trimmed to 30s.
+        import io, wave
+        wav = core._extract_clone_audio(mov, "mov")
+        with wave.open(io.BytesIO(wav)) as handle:
+            self.assertEqual(handle.getnchannels(), 1)
+            self.assertEqual(handle.getframerate(), 24000)
+            seconds = handle.getnframes() / handle.getframerate()
+        self.assertLessEqual(seconds, 30.1)
+        self.assertGreater(seconds, 29.0)
+
+    def test_clone_video_multipart_roundtrip(self):
+        mov = self._synthetic_mov(seconds=3)
+        body, content_type = core._multipart_body(
+            [("name", "Uploaded Voice"), ("consent", "true")],
+            "audio", "clip.mov", "video/quicktime", mov)
+        with mock.patch.object(
+                core, "open_request",
+                side_effect=lambda req, timeout=60: _FakeFishResponse(
+                    {"_id": "movup1", "title": "Uploaded Voice",
+                     "state": "training", "visibility": "private"})):
+            out = core.voice_clone_multipart(self.admin, body,
+                                             content_type)
+        self.assertEqual(out["reference_id"], "movup1")
+        self.assertTrue(out["extracted_from_video"])
+
+    def test_clone_bad_video_honest_error_fish_not_called(self):
+        fish = mock.Mock(side_effect=AssertionError("Fish must not run"))
+        with mock.patch.object(core, "open_request", fish):
+            # Corrupt bytes with a video name/type.
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voice_clone(self.admin, "V", b"not a video",
+                                 filename="clip.mov",
+                                 content_type="video/quicktime",
+                                 consent=True)
+            self.assertEqual(ctx.exception.status, 422)
+            self.assertIn("extract", ctx.exception.detail)
+            # Real video with no audio track.
+            silent = self._synthetic_mov(seconds=2, audio=False)
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voice_clone(self.admin, "V", silent,
+                                 filename="clip.mp4",
+                                 content_type="video/mp4",
+                                 consent=True)
+            self.assertEqual(ctx.exception.status, 422)
+            # Unknown container still rejected plainly.
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voice_clone(self.admin, "V", b"data",
+                                 filename="clip.avi",
+                                 content_type="video/x-msvideo",
+                                 consent=True)
+            self.assertEqual(ctx.exception.status, 422)
+        fish.assert_not_called()
+
+    def test_clone_video_gates_before_extraction(self):
+        extract = mock.Mock(
+            side_effect=AssertionError("extract must not run"))
+        fish = mock.Mock(side_effect=AssertionError("Fish must not run"))
+        with mock.patch.object(core, "_extract_clone_audio", extract), \
+                mock.patch.object(core, "open_request", fish):
+            # Consent checkbox still required for video.
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voice_clone(self.admin, "V", b"video",
+                                 filename="clip.mov", consent=False)
+            self.assertEqual(ctx.exception.status, 422)
+            self.assertIn("permission", ctx.exception.detail)
+            # Non-admin still blocked.
+            with self.assertRaises(core.ApiError) as ctx:
+                core.voice_clone({"id": self.user,
+                                  "email": "other@example.com"},
+                                 "V", b"video", filename="clip.mov",
+                                 consent=True)
+            self.assertEqual(ctx.exception.status, 403)
+            # Oversize video: 413 before extraction.
+            with mock.patch.object(core, "CLONE_VIDEO_MAX_BYTES", 4):
+                with self.assertRaises(core.ApiError) as ctx:
+                    core.voice_clone(self.admin, "V", b"12345",
+                                     filename="clip.mov",
+                                     consent=True)
+            self.assertEqual(ctx.exception.status, 413)
+            self.assertIn("64 MB", ctx.exception.detail)
+        extract.assert_not_called()
+        fish.assert_not_called()
+
+    def test_clone_extract_argv_safe_timeout_and_cleanup(self):
+        import subprocess
+        seen = {}
+        def fake_run(argv, **kwargs):
+            seen["argv"] = argv
+            seen["kwargs"] = kwargs
+            raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
+        with mock.patch.object(core, "_ffmpeg_executable",
+                               return_value="/usr/bin/ffmpeg"), \
+                mock.patch.object(core._subprocess, "run",
+                                  side_effect=fake_run):
+            with self.assertRaises(core.ApiError) as ctx:
+                core._extract_clone_audio(b"video-bytes", "mov")
+        self.assertEqual(ctx.exception.status, 504)
+        argv = seen["argv"]
+        self.assertIsInstance(argv, list)  # no shell string
+        self.assertNotIn("shell", seen["kwargs"])
+        self.assertIn("-protocol_whitelist", argv)
+        self.assertEqual(argv[argv.index("-t") + 1], "30")
+        self.assertEqual(argv[argv.index("-ac") + 1], "1")
+        self.assertEqual(argv[argv.index("-ar") + 1], "24000")
+        src = argv[argv.index("-i") + 1]
+        self.assertTrue(src.endswith("input.mov"))
+        self.assertFalse(Path(src).exists())  # temp dir cleaned
+        self.assertGreater(seen["kwargs"]["timeout"], 0)
+        # No ffmpeg anywhere: honest 503, not a fake success.
+        with mock.patch.object(core, "_ffmpeg_executable",
+                               return_value=None):
+            with self.assertRaises(core.ApiError) as ctx:
+                core._extract_clone_audio(b"video", "mov")
+        self.assertEqual(ctx.exception.status, 503)
+        self.assertIn("m4a", ctx.exception.detail)
+
+    def test_clone_extracted_wav_still_accepted(self):
+        seen = {}
+        def fake_open(req, timeout=60):
+            seen["body"] = req.data
+            return _FakeFishResponse({
+                "_id": "wavclone1", "title": "My Voice",
+                "state": "training", "visibility": "private"})
+        with mock.patch.object(core, "open_request",
+                               side_effect=fake_open):
+            out = core.voice_clone(
+                self.admin, "My Voice", b"RIFF....WAVEfmt ",
                 filename="677df562.wav", content_type="audio/wav",
                 consent=True)
         self.assertEqual(out["reference_id"], "wavclone1")
+        self.assertFalse(out["extracted_from_video"])
         self.assertIn(b"voice-sample.wav", seen["body"])
         self.assertIn(b"audio/wav", seen["body"])
 
