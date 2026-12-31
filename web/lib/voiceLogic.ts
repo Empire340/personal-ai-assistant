@@ -75,3 +75,36 @@ export function extractSentences(
   }
   return { sentences, rest };
 }
+
+/** Deterministic app actions the chat executes itself, so voice
+ *  control works even if the model's wording is imperfect. */
+export type VoiceAction = "voice-on" | "voice-off" | "end-live";
+export function detectVoiceAction(text: string): VoiceAction | null {
+  const t = ` ${normalizeSpeech(text)} `;
+  if (/\b(end|stop|turn off|switch off|close) (the )?(live|listening)\b/.test(t)
+    || /\bstop listening\b/.test(t)) return "end-live";
+  if (/\b(turn|switch) (the )?voice off\b/.test(t)
+    || /\bvoice (replies? )?(off|disabled)\b/.test(t)
+    || /\bstop speaking\b/.test(t)
+    || /\btext only\b/.test(t)
+    || /\b(don t|do not|never) speak\b/.test(t)
+    || /\bmute (your )?(voice|replies)\b/.test(t)) return "voice-off";
+  if (/\b(turn|switch) (the )?voice on\b/.test(t)
+    || /\bvoice (replies? )?(on|enabled)\b/.test(t)
+    || /\b(respond|reply|answer|talk|speak)( back)? (to me )?(in|with|using) (your )?voice\b/.test(t)
+    || /\bspeak to me\b/.test(t)
+    || /\bcan you (respond|reply|answer|speak|talk)( back)?( to me)? in voice\b/.test(t)
+    || /\buse (your )?voice\b/.test(t)
+    || /\bi (can t|cannot) hear (you|anything)\b/.test(t)) return "voice-on";
+  return null;
+}
+/** True when the message is only the command (no extra question),
+ *  so the app answers with its own confirmation instead of the model. */
+export function isPureVoiceCommand(text: string): boolean {
+  return normalizeSpeech(text).split(" ").filter(Boolean).length <= 9
+    && detectVoiceAction(text) !== null;
+}
+/** Fish gets this long for the first sentence before browser speech
+ *  takes over, so a slow free-tier queue never means silence. */
+export const FISH_FIRST_SENTENCE_WAIT_MS = 3000;
+export const FISH_SENTENCE_WAIT_MS = 8000;

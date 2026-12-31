@@ -269,6 +269,10 @@ export type LiveVoice = {
   stopDictation: () => void;
   /** Auto-play a reply immediately (reuses the tap-unlocked element). */
   playReply: (url: string, spokenText?: string) => void;
+  /** Speak via the browser's built-in speechSynthesis (Fish fallback).
+   *  Resolves true only if it actually spoke; queued in order with
+   *  Fish audio so a reply never talks over itself or duplicates. */
+  speakBrowser: (text: string) => Promise<boolean>;
   /** Barge-in: stop TTS now, keep listening if live. */
   stopSpeaking: () => void;
   clearMicMessages: () => void;
@@ -279,6 +283,8 @@ export function useLiveVoice(options: {
   onSend: (text: string, mode: "live" | "dictation") => void;
   /** Dictation live text updates (before it is sent). */
   onDictation?: (text: string) => void;
+  /** Barge-in cut the spoken reply: cancel pending TTS generation. */
+  onInterrupt?: () => void;
 }): LiveVoice {
   const [live, setLive] = useState(false);
   const [listening, setListening] = useState(false);
@@ -296,6 +302,8 @@ export function useLiveVoice(options: {
   onSendRef.current = options.onSend;
   const onDictationRef = useRef(options.onDictation);
   onDictationRef.current = options.onDictation;
+  const onInterruptRef = useRef(options.onInterrupt);
+  onInterruptRef.current = options.onInterrupt;
 
   const modeRef = useRef<"live" | "dictation" | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -306,7 +314,8 @@ export function useLiveVoice(options: {
   const intentionalStopRef = useRef(false);
   const networkErrorsRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const playQueueRef = useRef<{ url: string; text: string }[]>([]);
+  const playQueueRef = useRef<{ url?: string; text: string;
+    browser?: boolean; resolve?: (ok: boolean) => void }[]>([]);
   const playingRef = useRef(false);
   const speakingRef = useRef(false);
   const spokenTextRef = useRef("");
@@ -423,7 +432,9 @@ export function useLiveVoice(options: {
 
   function stopSpeaking() {
     // Barge-in / End live: drop every queued sentence too.
+    playQueueRef.current.forEach(item => item.resolve?.(false));
     playQueueRef.current = [];
+    try { window.speechSynthesis?.cancel(); } catch { /* unsupported */ }
     playingRef.current = false;
     const player = audioRef.current;
     if (player && !player.paused) player.pause();
@@ -442,6 +453,17 @@ export function useLiveVoice(options: {
     player.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
     player.play().then(() => { player.pause(); player.muted = false; })
       .catch(() => { player.muted = false; });
+    // Unlock browser speech inside the same tap (iOS Safari requires
+    // the first utterance to come from a user gesture).
+    try {
+      const synth = window.speechSynthesis;
+      if (synth) {
+        synth.resume();
+        const primer = new SpeechSynthesisUtterance(" ");
+        primer.volume = 0;
+        synth.speak(primer);
+      }
+    } catch { /* fallback simply unavailable */ }
   }
 
   /** Sentence-by-sentence playback queue: live replies speak each
@@ -458,11 +480,31 @@ export function useLiveVoice(options: {
       return;
     }
     playingRef.current = true;
+    if (next.browser) {
+      const synth = typeof window !== "undefined"
+        ? window.speechSynthesis : undefined;
+      if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
+        next.resolve?.(false);
+        playNextQueued();
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(next.text);
+      utterance.lang = "en-US";
+      const voice = synth.getVoices().find(v => v.lang?.startsWith("en"));
+      if (voice) utterance.voice = voice;
+      spokenTextRef.current = normalizeSpeech(next.text);
+      utterance.onstart = () => setSpeakingBoth(true);
+      utterance.onend = () => { next.resolve?.(true); playNextQueued(); };
+      utterance.onerror = () => { next.resolve?.(false); playNextQueued(); };
+      try { synth.resume(); synth.speak(utterance); }
+      catch { next.resolve?.(false); playNextQueued(); }
+      return;
+    }
     if (!audioRef.current) audioRef.current = new Audio();
     const player = audioRef.current;
     ensurePlaybackAnalyser(player);
     player.muted = false;
-    player.src = next.url;
+    player.src = next.url || "";
     spokenTextRef.current = normalizeSpeech(next.text);
     player.onplay = () => { setSpeakingBoth(true); monitorPlayback(player); };
     player.onended = () => playNextQueued();
@@ -481,6 +523,19 @@ export function useLiveVoice(options: {
   function playReply(url: string, spokenText = "") {
     playQueueRef.current.push({ url, text: spokenText });
     if (!playingRef.current) playNextQueued();
+  }
+
+  function speakBrowser(text: string): Promise<boolean> {
+    const clean = text.trim();
+    if (!clean || typeof window === "undefined"
+      || !window.speechSynthesis
+      || typeof SpeechSynthesisUtterance === "undefined") {
+      return Promise.resolve(false);
+    }
+    return new Promise(resolve => {
+      playQueueRef.current.push({ text: clean, browser: true, resolve });
+      if (!playingRef.current) playNextQueued();
+    });
   }
 
   function flushPending() {
@@ -561,6 +616,7 @@ export function useLiveVoice(options: {
         setListening(true);
         if (speakingRef.current && now - speechStartedRef.current > 280) {
           stopSpeaking();
+          onInterruptRef.current?.();
           setMicNote("Interrupted — I'm listening.");
           restartRecorderSegment();
           return;
@@ -752,6 +808,7 @@ export function useLiveVoice(options: {
       // keep listening, and let the silence timer send their words.
       if (shouldBargeIn(spokenNow, spokenTextRef.current, speakingRef.current)) {
         stopSpeaking();
+        onInterruptRef.current?.();
         setMicNote("Interrupted — I'm listening.");
       }
       if (modeRef.current === "dictation") {
@@ -902,12 +959,13 @@ export function useLiveVoice(options: {
     try { playbackAnalyserRef.current?.disconnect(); } catch { /* noop */ }
     void playbackContextRef.current?.close().catch(() => undefined);
     audioRef.current?.pause();
+    try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
   }, []);
 
   return {
     live, listening, dictating, speaking, transcribing, audioLevel, heard, interim, unsupported,
     micError, micNote, startLive, stopLive, startDictation, stopDictation,
-    playReply, stopSpeaking,
+    playReply, speakBrowser, stopSpeaking,
     clearMicMessages: () => { setMicError(""); setMicNote(""); },
   };
 }
