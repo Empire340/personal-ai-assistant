@@ -107,6 +107,9 @@ export default function ReplyOverlay({ enabled, setEnabled }: { enabled: boolean
     const rect = el.getBoundingClientRect();
     dragRef.current = {kind,id:event.pointerId,startX:event.clientX,startY:event.clientY,originX:rect.left,originY:rect.top,moved:false,lastPos:null};
     event.currentTarget.setPointerCapture?.(event.pointerId);
+    const move = (e: PointerEvent) => moveDrag(e as unknown as ReactPointerEvent<HTMLElement>);
+    const up = (e: PointerEvent) => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); endDrag(e as unknown as ReactPointerEvent<HTMLElement>); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   }
   function moveDrag(event:ReactPointerEvent<HTMLElement>) {
     const drag = dragRef.current;
@@ -198,7 +201,7 @@ export default function ReplyOverlay({ enabled, setEnabled }: { enabled: boolean
   return <>
     {open ? <button className="reply-overlay-backdrop" aria-label="Close Smart Reply overlay" onClick={() => setOpen(false)} /> : null}
     <button ref={orbRef} className={`reply-overlay-orb${open ? " is-open" : ""}`} type="button" aria-expanded={open} aria-haspopup="dialog" aria-label={open ? "Close Smart Reply overlay" : "Open Smart Reply overlay"} title="Drag to move" style={{touchAction:"none",cursor:"grab",...(orbPos ? {left:orbPos.x,top:orbPos.y,right:"auto",bottom:"auto"} : {})}} onPointerDown={e=>beginDrag("orb",e)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onClick={() => { if (!suppressClickRef.current) setOpen(value => !value); }}>
-      <img src="/musk-ai-orb.webp" alt="" />
+      <img src="/musk-ai-orb.webp" alt="" draggable={false} />
     </button>
     {panel && (pip ? createPortal(panel, pip.document.body) : panel)}
   </>;
