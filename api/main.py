@@ -184,8 +184,8 @@ class VoiceRequest(BaseModel):
     # Voice adjustments (validated in core): volume_db, latency,
     # mp3_bitrate, sample_rate, normalize, language.
     adjustments: dict | None = None
-    # "live" = live chat: Fish selected voice races Cloudflare Aura,
-    # first valid audio wins. Omitted/"studio" = Fish exact voice only.
+    # "live" = live chat: Gemini TTS primary, Aura/Groq alongside,
+    # Fish staggered. Omitted/"studio" = Fish exact voice only.
     mode: str | None = None
 
 
