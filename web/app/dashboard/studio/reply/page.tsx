@@ -13,7 +13,7 @@ const tonePanel: React.CSSProperties = { marginTop: 8, padding: "14px", border: 
 const toneRow = (selected: boolean): React.CSSProperties => ({ width: "100%", minHeight: 58, display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: selected ? "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-bg3,#f6eefc))" : "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", boxShadow: "0 8px 22px var(--theme-shadow,rgba(90,30,20,.10))", color: "var(--theme-text,#2a1a16)", cursor: "pointer", textAlign: "left", fontFamily: "inherit", fontSize: 16, fontWeight: selected ? 800 : 650 });
 const selectedPill: React.CSSProperties = { marginLeft: "auto", flex: "0 0 auto", borderRadius: 999, padding: "7px 12px", background: "linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))", color: "var(--theme-on-accent,#fff)", fontSize: 12, fontWeight: 800 };
 
-export default function ReplyStudioPage() {
+export default function SmartReplyPage() {
   const [incoming, setIncoming] = useState(""); const [tone, setTone] = useState("Like me"); const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [copied, setCopied] = useState(false);
   async function generate() {
@@ -23,7 +23,7 @@ export default function ReplyStudioPage() {
     catch (e) { setError(e instanceof Error ? e.message : "Reply generation failed."); }
     finally { setBusy(false); }
   }
-  return <><div className="page-heading"><div><div className="eyebrow">STUDIO · REPLY</div><h1>Find the <em>right words.</em></h1><p>Paste a message and get a reply in a tone that fits.</p></div><a className="studio-back-link" style={backPill} href="/dashboard/studio">Studio</a></div>
+  return <><div className="page-heading"><div><div className="eyebrow">STUDIO · SMART REPLY</div><h1>Smart <em>Reply.</em></h1><p>Find the right words. Paste a message and get a reply in a tone that fits.</p></div><a className="studio-back-link" style={backPill} href="/dashboard/studio">Studio</a></div>
     <section className="studio-form-panel"><label className="studio-field-label" htmlFor="incoming-message">MESSAGE TO REPLY TO</label><textarea id="incoming-message" className="studio-textarea" value={incoming} onChange={e => setIncoming(e.target.value)} rows={7} placeholder="Paste the message here…"/>
       <span className="studio-field-label" id="reply-tone-label" style={{ color: "var(--theme-muted,#6f5a54)" }}>TONE</span>
       <div style={tonePanel}>
