@@ -1,3 +1,5 @@
+export const dynamic = 'force-static';
+
 import type { MetadataRoute } from "next";
 
 const icon = { src: "/musk-ai-icon.webp", sizes: "1120x1120", type: "image/webp" };
