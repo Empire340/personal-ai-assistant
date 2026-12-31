@@ -262,32 +262,25 @@ export default function AIPage() {
       <div className="muse-side-label">TABS</div>
       <nav className="muse-side-nav">
         <a className="active" href="/dashboard/ai">🤖 Main chat</a>
-        <span className="muse-soon">📰 Feed <small>Coming Soon</small></span>
-        <span className="muse-soon">💡 Ideas <small>Coming Soon</small></span>
-        <span className="muse-soon">☑ Goals <small>Coming Soon</small></span>
       </nav>
       <div className="muse-side-label">MORE</div>
       <nav className="muse-side-nav">
         <a href="/dashboard">🏠 Home</a><a href="/dashboard/studio">🎙 Studio</a><a href="/dashboard/studio/reply">💬 Reply Studio</a><a href="/dashboard/settings#memory">✦ Library / Memory</a>
-        <a href="/dashboard/settings">🔌 Connectors</a>
-        <a href="/dashboard">🤖 Personal AI Assistant</a>
-        <a href="/preview">⊞ Create a space</a>
         <a href="/dashboard/studio/voice">🎙 Voice Studio</a>
-        <a href="/dashboard/settings">⚙ Settings</a>
       </nav>
       <div className="muse-side-label">SIDE CHATS · HISTORY</div>
       {historyState?<p className="muse-side-note">{historyState}</p>:!sideChats.length?<p className="muse-side-note">No past chats yet.</p>:
       <div className="muse-side-chats">{sideChats.map((m,i)=><div key={m.id??i} className="muse-side-chat"><button type="button" onClick={()=>{setInput(m.content);setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}><span className={styles.historyTitle}>{m.content}</span><span className={styles.openPill}>Open</span></button>{m.id!=null&&<button type="button" aria-label="Delete history" onClick={()=>void deleteHistoryEntry(m.id)}>×</button>}</div>)}</div>}
       {history.length>0&&<button type="button" className="muse-clear" onClick={()=>void clearHistory()}>Delete all history</button>}
     </div>
-    <div className="muse-settings-bar"><a href="/dashboard/settings">⚙ Settings</a><a href="/dashboard/settings#voices">🎙 Voices</a><a href="/dashboard/settings#profile">👤 Profile</a><a href="/dashboard/settings#privacy">🔒 Privacy</a></div>
+    <div className="muse-settings-bar"><a href="/dashboard/settings">⚙ Settings</a><a href="/dashboard/settings#voices">🎙 Voices</a><a href="/dashboard/settings#profile">👤 Profile</a></div>
   </aside></>}
   {voiceOn && <div className="plain-voice-strip">
       {!live.live
         ? <button type="button" className="plain-text-button" onClick={() => { setVoiceNote(""); live.startLive(); }}>▶ Start live voice</button>
         : <button type="button" className="plain-text-button" onClick={() => live.stopLive()}>■ End live voice</button>}
       {speaking && <button type="button" className="plain-text-button" onClick={() => live.stopSpeaking()}>✋ Interrupt</button>}
-      <small>{speaking ? "Speaking — talk or tap Interrupt to cut in" : busy ? "Thinking…" : live.live ? "● Live — listening, pause to send" : live.dictating ? "● Dictating — tap the mic to send" : "Voice on — replies are spoken"}</small>
+      <small>{speaking ? "Speaking — talk or tap Interrupt to cut in" : live.transcribing ? "Transcribing…" : busy ? "Thinking…" : live.live ? "● Live — listening, pause to send" : live.dictating ? "● Dictating — tap the mic to send" : "Voice on — replies are spoken"}</small>
       {(live.heard || live.interim) && <span className="voice-live-transcript" aria-live="polite">{live.heard}{live.interim && <em>{live.heard ? " " : ""}{live.interim}</em>}</span>}
       <small>{voiceStatusNote(voiceId)} Voices: <a href="/dashboard/settings#voices">Settings → Voices</a></small>
       {(voiceNote || live.micError || live.micNote) && <small role="status">{voiceNote || live.micError || live.micNote}</small>}
@@ -304,7 +297,7 @@ export default function AIPage() {
   </div>
   {error && <div className="plain-error" role="alert">{error}</div>}
   <form ref={composerRef} className="chat-composer muse-composer plain-composer" onSubmit={e => send(e)}>
-    <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">🎙 Voice note<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/reply">💬 Reply Studio<span className={styles.openPill}>Open</span></a><span>📎 Attach <small>Coming Soon</small></span><span>🖼 Image <small>Coming Soon</small></span></div>}</div>
+    <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">🎙 Voice note<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/reply">💬 Reply Studio<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/image">🖼 Image Studio<span className={styles.openPill}>Open</span></a></div>}</div>
     <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={voiceOn ? (live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap the mic to stop and send" : "Talk with the mic, or type here…") : "Message Musk AI…"} rows={1}/>
     <button type="button" className={`chat-mic-button muse-mic ${listening ? "listening" : ""}`} onClick={toggleMic} aria-label={live.live ? (speaking ? "Interrupt the voice reply" : "Live voice is listening") : live.dictating ? "Stop dictation and send" : "Dictate a message"}>{listening ? "■" : "🎙"}</button>
     {busy ? <button type="button" className="send-button plain-send" onClick={stopRequest} aria-label="Stop generating">■</button> : <button className="send-button plain-send" disabled={!input.trim()} aria-label="Send message">↑</button>}
