@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from personal_ai import auth as pa_auth  # noqa: E402
 from personal_ai import image_gen  # noqa: E402
-from personal_ai.assistant import Assistant  # noqa: E402
+from personal_ai.assistant import Assistant, parallel_store_calls  # noqa: E402
 from personal_ai.config import Config  # noqa: E402
 from personal_ai.permissions import PermissionManager  # noqa: E402
 from personal_ai.supabase_permissions import SupabasePermissionManager  # noqa: E402
@@ -398,7 +398,22 @@ def verify_token(token: str) -> dict:
     return result
 
 
-def assistant_for(user_id: str, token: str | None = None) -> Assistant:
+_chat_timings: dict = {}
+_chat_timings_lock = threading.Lock()
+
+
+def _record_chat_timings(timings: dict) -> None:
+    with _chat_timings_lock:
+        _chat_timings.clear()
+        _chat_timings.update(timings)
+
+
+def last_chat_timings() -> dict:
+    with _chat_timings_lock:
+        return dict(_chat_timings)
+
+
+def _assistant_for_inner(user_id: str, token: str | None = None) -> Assistant:
     """Assistant bound to one verified user, private store + owner rules.
 
     PA_STORE_BACKEND=sqlite (default): private per-user SQLite file.
@@ -436,12 +451,25 @@ def assistant_for(user_id: str, token: str | None = None) -> Assistant:
     return assistant
 
 
+def assistant_for(user_id: str, token: str | None = None) -> Assistant:
+    _t = time.monotonic()
+    assistant = _assistant_for_inner(user_id, token)
+    assistant._assistant_for_ms = int((time.monotonic() - _t) * 1000)
+    return assistant
+
+
 def chat(user_id: str, message: str) -> dict:
     if not message.strip():
         raise ApiError(422, "Message is required.")
+    _started = time.monotonic()
     assistant = assistant_for(user_id)
     try:
         result = assistant.chat(message)
+        timings = dict(getattr(assistant, "last_chat_timings", {}) or {})
+        timings["assistant_for_ms"] = getattr(
+            assistant, "_assistant_for_ms", None)
+        timings["total_ms"] = int((time.monotonic() - _started) * 1000)
+        _record_chat_timings(timings)
     finally:
         assistant.store.close()
     return {
@@ -492,15 +520,21 @@ def _chat_stream_events(assistant, user_text: str):
     store = assistant.store
     raw_parts: list[str] = []
     saved = False
+    started = time.monotonic()
+    timings = {"assistant_for_ms": getattr(
+        assistant, "_assistant_for_ms", None)}
     try:
         # Flush headers/first byte immediately so the phone shows the
         # stream is alive while the model produces its first token.
         yield {"type": "ready", "text": ""}
-        store.add_message("user", user_text)
         forget = _FORGET_RE.match(user_text)
         remember = _REMEMBER_RE.match(user_text)
         correction = _CORRECTION_RE.match(user_text)
         shortcut = None
+        if forget or remember or correction:
+            _t = time.monotonic()
+            store.add_message("user", user_text)
+            timings["add_user_ms"] = int((time.monotonic() - _t) * 1000)
         if forget:
             forgotten = assistant.forget(forget.group(1))
             shortcut = (f"Forgotten {len(forgotten)} matching memor"
@@ -519,8 +553,16 @@ def _chat_stream_events(assistant, user_text: str):
                    "provider": assistant.provider.name, "recalled": []}
             return
 
-        recalled = store.recall(user_text)
-        history = store.recent_messages(limit=6)  # provider caps further
+        # Overlap user-save + recall + history (different tables);
+        # join all before the provider call for durability/isolation.
+        _t = time.monotonic()
+        got = parallel_store_calls(store, {
+            "add_user": lambda: store.add_message("user", user_text),
+            "recalled": lambda: store.recall(user_text),
+            "history": lambda: store.recent_messages(limit=5),
+        })
+        timings["store_parallel_ms"] = int((time.monotonic() - _t) * 1000)
+        recalled, history = got["recalled"], got["history"]
         memories = [m.text for m in recalled]
         provider = assistant.provider
         if hasattr(provider, "reply_stream"):
@@ -529,9 +571,13 @@ def _chat_stream_events(assistant, user_text: str):
             deltas = iter([provider.reply(user_text, memories,
                                           history).text])
         emitted = ""
+        _provider_started = time.monotonic()
         for delta in deltas:
             if not delta:
                 continue
+            if not raw_parts:
+                timings["provider_first_text_ms"] = int(
+                    (time.monotonic() - _provider_started) * 1000)
             raw_parts.append(delta)
             stripped = strip_emotion_tags(
                 _safe_stream_prefix("".join(raw_parts)))
@@ -542,8 +588,15 @@ def _chat_stream_events(assistant, user_text: str):
                 yield {"type": "delta",
                        "text": stripped[len(emitted):]}
                 emitted = stripped
+        timings["provider_ms"] = int(
+            (time.monotonic() - _provider_started) * 1000)
+        timings["provider"] = provider.name
         raw_reply = "".join(raw_parts)
+        _t = time.monotonic()
         store.add_message("assistant", raw_reply)
+        timings["save_assistant_ms"] = int((time.monotonic() - _t) * 1000)
+        timings["total_ms"] = int((time.monotonic() - started) * 1000)
+        _record_chat_timings(timings)
         saved = True
         yield {"type": "done", "reply": strip_emotion_tags(raw_reply),
                "provider": provider.name,
@@ -2099,6 +2152,70 @@ DEFAULT_ADMIN_EMAIL = "muskbillboard@gmail.com"
 ADMIN_CONFIG_SETTING_KEY = "admin_personality_intelligence_config"
 GLOBAL_MODEL_SETTING_KEY = "model_selection"
 
+
+# --- Short-TTL config caches -------------------------------------------
+# Global model + admin personality config were two Supabase round trips
+# before every chat. Cache successful reads briefly (PA_CONFIG_CACHE_S,
+# default 15s, 0 disables); admin save invalidates immediately, so a
+# model lock/unlock still applies on the very next chat. Global value
+# is identical for all users by design; admin config is keyed per
+# store identity, preserving per-user isolation.
+_config_cache_lock = threading.Lock()
+_global_model_cache: dict = {}
+_admin_config_cache: dict = {}
+
+
+def _config_cache_ttl() -> float:
+    try:
+        return max(0.0, float(os.environ.get("PA_CONFIG_CACHE_S", "15")))
+    except ValueError:
+        return 15.0
+
+
+def _store_cache_key(store, config=None) -> tuple:
+    """Global-model cache key: shared across users by design."""
+    url = getattr(store, "url", None)
+    if url:
+        return ("supabase", url)
+    db_path = getattr(store, "db_path", None)
+    if db_path is not None:
+        # Per-user SQLite files share one global_settings.db beside them.
+        return ("sqlite", str(Path(db_path).parent))
+    if config is not None and config.store_backend == "sqlite":
+        return ("sqlite", str(config.db_path.parent))
+    return ("store", id(store))
+
+
+def _admin_cache_key(store) -> tuple:
+    """Admin-config cache key: strictly per user/store identity."""
+    user_id = getattr(store, "user_id", None)
+    if user_id:
+        return ("user", str(user_id), getattr(store, "url", ""))
+    db_path = getattr(store, "db_path", None)
+    if db_path is not None:
+        return ("sqlite-user", str(db_path))
+    return ("store", id(store))
+
+
+def _invalidate_config_caches(store=None) -> None:
+    with _config_cache_lock:
+        _global_model_cache.clear()
+        if store is None:
+            _admin_config_cache.clear()
+        else:
+            _admin_config_cache.pop(_admin_cache_key(store), None)
+
+
+def _copy_admin_config(config: dict) -> dict:
+    return {section: dict(values) for section, values in config.items()}
+
+
+class _ConcurrentStore:
+    """Marker wrapper: remote store calls may overlap."""
+    concurrent_safe = True
+    def __init__(self, store):
+        self._store = store
+
 DEFAULT_ADMIN_CONFIG = {
     "personality": {"name": "T-Wise", "tone": "", "style": "",
                     "instructions": ""},
@@ -2187,7 +2304,7 @@ def admin_model_options() -> list[dict]:
     return options
 
 
-def _global_model_state(store, config: Config | None = None) -> dict:
+def _global_model_state_uncached(store, config: Config | None = None) -> dict:
     """Read the GLOBAL model selection for every user.
 
     Supabase: app_global_settings via the caller's own JWT (RLS:
@@ -2226,6 +2343,25 @@ def _global_model_state(store, config: Config | None = None) -> dict:
             "migration_required": False, "storage": storage, "error": None}
 
 
+
+def _global_model_state(store, config: Config | None = None) -> dict:
+    config = config or Config.from_env()
+    ttl = _config_cache_ttl()
+    key = _store_cache_key(store, config)
+    if ttl:
+        with _config_cache_lock:
+            hit = _global_model_cache.get(key)
+        if hit and hit[0] > time.monotonic():
+            return dict(hit[1])
+    state = _global_model_state_uncached(store, config)
+    if ttl:
+        # Errors/missing migration retry sooner than successes.
+        effective = ttl if not state.get("error") else min(ttl, 2.0)
+        with _config_cache_lock:
+            _global_model_cache[key] = (
+                time.monotonic() + effective, dict(state))
+    return state
+
 def _write_global_model(store, value: str,
                         config: Config | None = None) -> dict:
     """Write global selection (admin path only; RLS re-checks email)."""
@@ -2243,6 +2379,7 @@ def _write_global_model(store, value: str,
             finally:
                 global_store.close()
     except Exception as exc:
+        _invalidate_config_caches(store)
         state = _global_model_state(store, config)
         state["saved"] = False
         if not state.get("error"):
@@ -2256,6 +2393,7 @@ def _write_global_model(store, value: str,
                               "Global model could not be saved; using Automatic.")
             state["value"] = "automatic"
         return state
+    _invalidate_config_caches(store)
     state = _global_model_state(store, config)
     state["saved"] = state["value"] == value
     return state
@@ -2316,6 +2454,7 @@ def admin_status(user) -> dict:
             "global_model": assistant.config.model_selection,
             "global_model_locked": assistant.config.model_locked,
             "provider_attempts": last_provider_attempts(),
+            "chat_timings": last_chat_timings(),
         }
     finally:
         assistant.store.close()
@@ -2720,14 +2859,35 @@ def _validate_admin_config(data, base: dict, *, stored: bool = False) -> dict:
     return merged
 
 
-def _stored_admin_config(store) -> dict:
+def _stored_admin_config_with_presence(store):
+    ttl = _config_cache_ttl()
+    key = _admin_cache_key(store)
+    if ttl:
+        with _config_cache_lock:
+            hit = _admin_config_cache.get(key)
+        if hit and hit[0] > time.monotonic():
+            return _copy_admin_config(hit[1]), hit[2]
     raw = store.get_setting(ADMIN_CONFIG_SETTING_KEY)
     if not raw:
-        return {s: dict(v) for s, v in DEFAULT_ADMIN_CONFIG.items()}
-    try:
-        return _validate_admin_config(json.loads(raw), DEFAULT_ADMIN_CONFIG, stored=True)
-    except Exception:
-        return {s: dict(v) for s, v in DEFAULT_ADMIN_CONFIG.items()}
+        config, present = _copy_admin_config(DEFAULT_ADMIN_CONFIG), False
+    else:
+        present = True
+        try:
+            config = _validate_admin_config(
+                json.loads(raw), DEFAULT_ADMIN_CONFIG, stored=True)
+        except Exception:
+            config = _copy_admin_config(DEFAULT_ADMIN_CONFIG)
+    if ttl:
+        with _config_cache_lock:
+            if len(_admin_config_cache) > 256:
+                _admin_config_cache.clear()
+            _admin_config_cache[key] = (
+                time.monotonic() + ttl, _copy_admin_config(config), present)
+    return config, present
+
+
+def _stored_admin_config(store) -> dict:
+    return _stored_admin_config_with_presence(store)[0]
 
 
 def _config_instructions(config: dict) -> str:
@@ -2761,7 +2921,18 @@ def _apply_stored_config(store, config: Config) -> Config:
     providers are single-provider by construction). Personality /
     temperature / max_tokens remain the existing stored-config scope.
     """
-    global_state = _global_model_state(store, config)
+    if getattr(store, "concurrent_safe", False) or hasattr(
+            store, "get_global_setting"):
+        got = parallel_store_calls(
+            _ConcurrentStore(store), {
+                "global": lambda: _global_model_state(store, config),
+                "stored": lambda: _stored_admin_config_with_presence(store),
+            })
+        global_state = got["global"]
+        stored_config, stored_present = got["stored"]
+    else:
+        global_state = _global_model_state(store, config)
+        stored_config, stored_present = None, False
     selected = _ADMIN_MODELS_BY_VALUE[global_state["value"]]
     if selected["value"] == "automatic":
         provider, model, api_key_env = (
@@ -2778,11 +2949,13 @@ def _apply_stored_config(store, config: Config) -> Config:
     temperature = None
     max_tokens = None
     try:
-        if store.get_setting(ADMIN_CONFIG_SETTING_KEY):
-            stored = _stored_admin_config(store)
-            instructions = _config_instructions(stored)
-            temperature = stored["intelligence"]["temperature"]
-            max_tokens = stored["intelligence"]["max_tokens"]
+        if stored_config is None:
+            stored_config, stored_present = \
+                _stored_admin_config_with_presence(store)
+        if stored_present:
+            instructions = _config_instructions(stored_config)
+            temperature = stored_config["intelligence"]["temperature"]
+            max_tokens = stored_config["intelligence"]["max_tokens"]
     except Exception:
         pass
     return _dc_replace(
@@ -2858,6 +3031,7 @@ def admin_update_config(user, data: dict, *, partial: bool = False) -> dict:
         config["intelligence"]["model"] = state["value"]
         assistant.store.set_setting(ADMIN_CONFIG_SETTING_KEY,
                                     json.dumps(config))
+        _invalidate_config_caches(assistant.store)
         return _config_payload(assistant.store, state)
     finally:
         assistant.store.close()
