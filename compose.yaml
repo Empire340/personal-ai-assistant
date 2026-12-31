@@ -1,20 +1,51 @@
 services:
-  app:
-    image: ${APP_IMAGE:-personal-ai-assistant}:${APP_VERSION:-local}
+  web:
+    image: ${WEB_IMAGE:-personal-ai-web}:${WEB_VERSION:-local}
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_API_URL: /api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    expose:
+      - "3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    init: true
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    image: ${API_IMAGE:-personal-ai-api}:${API_VERSION:-local}
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: api/Dockerfile
     restart: unless-stopped
     env_file:
-      - .env
+      - api/.env
     environment:
-      PORT: ${PORT:-8501}
+      PORT: 8000
       PA_DB_PATH: /app/data/personal_ai.db
-      PA_STORE_BACKEND: ${PA_STORE_BACKEND:-sqlite}
+      PA_CORS_ORIGINS: ${PA_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     expose:
-      - "${PORT:-8501}"
+      - "8000"
     volumes:
-      - app_data:/app/data
+      - api_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     init: true
     security_opt:
       - no-new-privileges:true
@@ -23,10 +54,12 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
-      - app
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
     environment:
-      APP_DOMAIN: ${APP_DOMAIN}
-      PORT: ${PORT:-8501}
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
     ports:
       - "80:80/tcp"
       - "443:443/tcp"
@@ -35,11 +68,17 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     init: true
     security_opt:
       - no-new-privileges:true
 
 volumes:
-  app_data:
+  api_data:
   caddy_data:
   caddy_config:

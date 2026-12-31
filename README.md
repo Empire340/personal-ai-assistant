@@ -37,7 +37,8 @@ This per-account SQLite storage is an isolation step; it is not durable
 production storage on Streamlit Community Cloud. The app still needs an
 approved migration to an authenticated, RLS-protected Supabase data store.
 
-Oracle VM packaging and backup/update instructions are in [DEPLOYMENT.md](DEPLOYMENT.md).
+Docker Compose architecture, routing, backup/restore, and rollback instructions
+for the Next.js web and FastAPI API services are in [DEPLOYMENT.md](DEPLOYMENT.md).
 An opt-in Supabase Store implementation is available with
 `PA_STORE_BACKEND=supabase`; it is off by default and needs the additive SQL
 migration plus the two-user checks in [SUPABASE_STAGING_TEST_PLAN.md](SUPABASE_STAGING_TEST_PLAN.md)

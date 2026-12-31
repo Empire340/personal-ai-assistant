@@ -384,7 +384,11 @@ except (ProviderNotConfigured, SupabaseStoreError, ValueError) as exc:
 assistant: Assistant = st.session_state.assistant
 store = assistant.store
 if assistant.permissions is None:
-    assistant.permissions = PermissionManager(store)
+    from personal_ai.supabase_permissions import SupabasePermissionManager
+    from personal_ai.supabase_store import SupabaseStore as _SupabaseStore
+    assistant.permissions = (
+        SupabasePermissionManager(store)
+        if isinstance(store, _SupabaseStore) else PermissionManager(store))
 assistant.user_id = _auth_uid
 
 
