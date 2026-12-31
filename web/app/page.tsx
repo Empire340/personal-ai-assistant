@@ -211,11 +211,7 @@ export default function Landing() {
         <div className="home-auth-card">
           <h2 id="join-heading">Welcome.</h2>
           <p>Sign in, or join.</p>
-          <form action="/sign-in" method="get">
-            <label>Email<input type="email" name="email" autoComplete="email" placeholder="you@example.com" /></label>
-            <button className="button button-gold" type="submit">Continue ↗</button>
-          </form>
-          <p className="home-auth-switch">New? <a href="/sign-in">Create account</a></p>
+          <a className="button button-gold" href="/sign-in">Sign in or create account ↗</a>
         </div>
       </section>
 
