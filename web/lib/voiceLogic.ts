@@ -105,6 +105,24 @@ export function isPureVoiceCommand(text: string): boolean {
     && detectVoiceAction(text) !== null;
 }
 /** Fish gets this long for the first sentence before browser speech
- *  takes over, so a slow free-tier queue never means silence. */
+ *  takes over, so a slow free-tier queue never means silence when a
+ *  browser voice is actually available. Some browsers (notably cloud
+ *  browsers) expose speechSynthesis with no voices at all: aborting
+ *  Fish at 3s there guarantees silence, so Fish gets a much longer
+ *  chance to produce the only audio that can play. */
 export const FISH_FIRST_SENTENCE_WAIT_MS = 3000;
 export const FISH_SENTENCE_WAIT_MS = 8000;
+export const FISH_FIRST_SENTENCE_NO_BROWSER_WAIT_MS = 20_000;
+export const FISH_SENTENCE_NO_BROWSER_WAIT_MS = 12_000;
+
+export function fishWaitMs(
+  firstSentence: boolean, browserSpeechAvailable: boolean,
+): number {
+  if (browserSpeechAvailable) {
+    return firstSentence
+      ? FISH_FIRST_SENTENCE_WAIT_MS : FISH_SENTENCE_WAIT_MS;
+  }
+  return firstSentence
+    ? FISH_FIRST_SENTENCE_NO_BROWSER_WAIT_MS
+    : FISH_SENTENCE_NO_BROWSER_WAIT_MS;
+}

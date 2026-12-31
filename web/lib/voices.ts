@@ -289,6 +289,11 @@ export type LiveVoice = {
   /** Speak via the browser's built-in speechSynthesis (Fish fallback).
    *  Queued in order with Fish audio; resolves ok only on onend. */
   speakBrowser: (text: string) => Promise<PlaybackResult>;
+  /** True only when speechSynthesis exists AND reports at least one
+   *  voice (waiting briefly for voiceschanged). Cloud browsers can
+   *  expose the API with an empty voice list, in which case browser
+   *  speech cannot be the fallback and Fish must not be cut short. */
+  browserSpeechAvailable: () => Promise<boolean>;
   /** Barge-in: stop TTS now, keep listening if live. */
   stopSpeaking: () => void;
   clearMicMessages: () => void;
@@ -601,6 +606,22 @@ export function useLiveVoice(options: {
       const timer = window.setTimeout(finish, timeoutMs);
       synth.addEventListener?.("voiceschanged", finish);
     });
+  }
+
+  async function browserSpeechAvailable(): Promise<boolean> {
+    const synth = typeof window !== "undefined"
+      ? window.speechSynthesis : undefined;
+    if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
+      return false;
+    }
+    try {
+      // Voices load asynchronously; give voiceschanged a brief chance
+      // before declaring the fallback unavailable. This runs while
+      // Fish is already generating, so it adds no serial delay.
+      return (await waitForVoices(synth, 1200)).length > 0;
+    } catch {
+      return false;
+    }
   }
 
   async function speakBrowserOnce(
@@ -1316,7 +1337,8 @@ export function useLiveVoice(options: {
   return {
     live, listening, dictating, speaking, transcribing, audioLevel, heard, interim, unsupported,
     micError, micNote, startLive, stopLive, startDictation, stopDictation,
-    unlockAudio, playReply, speakBrowser, stopSpeaking,
+    unlockAudio, playReply, speakBrowser, browserSpeechAvailable,
+    stopSpeaking,
     clearMicMessages: () => { setMicError(""); setMicNote(""); },
   };
 }
