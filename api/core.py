@@ -2480,6 +2480,10 @@ _CLONE_EXT_BY_MIME = {"audio/wav": "wav", "audio/x-wav": "wav",
                       "audio/mpeg": "mp3", "audio/mp3": "mp3",
                       "audio/mp4": "m4a", "audio/x-m4a": "m4a",
                       "audio/opus": "opus", "audio/ogg": "opus"}
+# Video containers are converted to WAV in the browser before upload
+# (web/lib/cloneSample.ts). One reaching the server means extraction
+# did not happen, so say that plainly instead of a bare format error.
+_CLONE_VIDEO_EXTS = {"mov", "mp4", "m4v", "webm"}
 
 
 def _fish_json(req: urllib.request.Request, action: str,
@@ -2668,8 +2672,16 @@ def _clone_extension(filename: str, content_type: str) -> str:
     mime = (content_type or "").split(";")[0].strip().lower()
     if mime in _CLONE_EXT_BY_MIME:
         return _CLONE_EXT_BY_MIME[mime]
+    if ext in _CLONE_VIDEO_EXTS or mime.startswith("video/"):
+        raise ApiError(
+            422, "That is a video file, and its audio was not "
+                 "extracted before upload. Reopen Clone voice and "
+                 "choose the video again so the app can extract "
+                 "the audio, or upload wav, mp3, m4a or opus audio.")
     raise ApiError(422, "Voice sample must be a wav, mp3, m4a or "
-                        "opus audio file.")
+                        "opus audio file — or a mov, mp4, m4v or "
+                        "webm video, whose audio the app extracts "
+                        "before upload.")
 
 
 def voice_clone(user, name: str, audio: bytes, filename: str = "",
