@@ -30,11 +30,19 @@ class Config:
         model = os.environ.get("PA_MODEL") or os.environ.get("OPENAI_MODEL")
         if provider == "openrouter" and not model:
             model = "openrouter/free"
+        if provider == "gemini" and not model:
+            model = "gemini-3.8-flash"
+        if provider == "groq" and not model:
+            model = "openai/gpt-oss-20b"
         return cls(
             db_path=Path(db),
             provider=provider,
             model=model,
-            api_key_env="OPENROUTER_API_KEY" if provider == "openrouter" else "OPENAI_API_KEY",
+            api_key_env={
+                "openrouter": "OPENROUTER_API_KEY",
+                "gemini": "GEMINI_API_KEY",
+                "groq": "GROQ_API_KEY",
+            }.get(provider, "OPENAI_API_KEY"),
             store_backend=(os.environ.get("PA_STORE_BACKEND") or "sqlite").strip().lower(),
         )
 

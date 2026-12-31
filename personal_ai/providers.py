@@ -1,7 +1,10 @@
 """Provider abstraction. Mock is the default and works fully offline.
 
-OpenAI (PA_PROVIDER=openai) or OpenRouter (PA_PROVIDER=openrouter,
-default model openrouter/free) with a key in the environment. Uses only the standard library, so no SDK is required.
+Gemini Flash primary (PA_PROVIDER=gemini, GEMINI_API_KEY) with Groq
+(GROQ_API_KEY) then OpenRouter (OPENROUTER_API_KEY) automatic fallback
+when their keys are present; also OpenAI / OpenRouter / Groq alone.
+All use OpenAI-compatible chat-completions endpoints. Standard library
+only, no SDK required.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as _dc_replace
 from typing import Iterator
 
 from .config import Config
@@ -300,7 +303,7 @@ class OpenAIProvider:
             raise ProviderNotConfigured(
                 f"PA_PROVIDER={config.provider} but no model set. Set PA_MODEL first."
             )
-        if not config.api_key():
+        if not os.environ.get(self.key_env):
             raise ProviderNotConfigured(
                 f"PA_PROVIDER={config.provider} but no API key in {self.key_env}."
             )
@@ -373,6 +376,12 @@ class OpenAIProvider:
             max_tokens = _env_int("PA_MAX_TOKENS", 500) or None
         if max_tokens is not None:
             payload_dict["max_tokens"] = max_tokens
+        if self.name in ("gemini", "groq"):
+            # Low reasoning effort = faster first token for chat.
+            effort = os.environ.get(
+                f"PA_{self.name.upper()}_REASONING_EFFORT", "low")
+            if effort and effort != "default":
+                payload_dict["reasoning_effort"] = effort
         if self.name == "openrouter":
             # Fastest-first routing: lowest time-to-first-token provider,
             # minimal hidden reasoning. PA_FAST_MODELS (comma list) adds
@@ -394,7 +403,7 @@ class OpenAIProvider:
             data=json.dumps(payload_dict).encode(),
             headers={
                 "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.config.api_key()}",
+                "Authorization": f"Bearer {os.environ.get(self.key_env)}",
                 **({"Accept": "text/event-stream"} if stream else {}),
             },
             method="POST",
@@ -465,6 +474,9 @@ class OpenAIProvider:
                     raise
                 last_exc = exc
                 continue
+            if not collected:
+                last_exc = ValueError("empty stream")
+                continue
             _cache_put(key, "".join(collected))
             return
         code = getattr(last_exc, "code", None)
@@ -516,13 +528,112 @@ class OpenRouterProvider(OpenAIProvider):
     key_env = "OPENROUTER_API_KEY"
 
 
+class GeminiProvider(OpenAIProvider):
+    """Gemini via Google's OpenAI-compatible endpoint (streaming SSE)."""
+    name = "gemini"
+    endpoint = ("https://generativelanguage.googleapis.com"
+                "/v1beta/openai/chat/completions")
+    key_env = "GEMINI_API_KEY"
+    default_model = "gemini-3.8-flash"
+
+
+class GroqProvider(OpenAIProvider):
+    """Groq via its OpenAI-compatible endpoint (streaming SSE)."""
+    name = "groq"
+    endpoint = "https://api.groq.com/openai/v1/chat/completions"
+    key_env = "GROQ_API_KEY"
+    default_model = "openai/gpt-oss-20b"
+
+
+class ChainProvider:
+    """Ordered failover: Gemini Flash -> Groq -> OpenRouter.
+
+    A provider whose key is absent is skipped at build time. At call
+    time a failure (timeout/429/5xx/empty) before any streamed text
+    moves to the next provider; once text has flowed, errors surface
+    so a reply is never duplicated."""
+
+    def __init__(self, providers):
+        if not providers:
+            raise ProviderNotConfigured("No chat provider configured.")
+        self.providers = list(providers)
+        self.name = self.providers[0].name
+
+    def reply(self, user_text, memories, history):
+        last_exc = None
+        for provider in self.providers:
+            try:
+                return provider.reply(user_text, memories, history)
+            except Exception as exc:
+                last_exc = exc
+        raise ProviderNotConfigured(
+            "All chat providers failed "
+            f"({', '.join(p.name for p in self.providers)}): {last_exc}")
+
+    def reply_stream(self, user_text, memories, history):
+        last_exc = None
+        for provider in self.providers:
+            yielded = False
+            try:
+                for chunk in provider.reply_stream(
+                        user_text, memories, history):
+                    yielded = True
+                    yield chunk
+                if yielded:
+                    return
+                last_exc = ValueError(f"{provider.name} empty stream")
+            except Exception as exc:
+                if yielded:
+                    raise
+                last_exc = exc
+        raise ProviderNotConfigured(
+            "All chat providers failed "
+            f"({', '.join(p.name for p in self.providers)}): {last_exc}")
+
+
+def _chain(config: Config):
+    """Build Gemini -> Groq -> OpenRouter from whichever keys exist.
+
+    PA_MODEL / PA_GEMINI_MODEL pick the Gemini model (a stored admin
+    model that is not a Gemini ID is ignored for Gemini so an old
+    OpenRouter model name cannot break it); PA_GROQ_MODEL and
+    PA_OPENROUTER_MODEL override the fallbacks."""
+    gemini_model = (os.environ.get("PA_GEMINI_MODEL")
+                    or (config.model if (config.model or "")
+                        .startswith("gemini") else None)
+                    or GeminiProvider.default_model)
+    specs = [
+        (GeminiProvider, gemini_model),
+        (GroqProvider, os.environ.get("PA_GROQ_MODEL")
+         or GroqProvider.default_model),
+        (OpenRouterProvider, os.environ.get("PA_OPENROUTER_MODEL")
+         or "openrouter/free"),
+    ]
+    providers = []
+    for cls, model in specs:
+        if os.environ.get(cls.key_env):
+            providers.append(cls(_dc_replace(
+                config, provider=cls.name, model=model,
+                api_key_env=cls.key_env)))
+    if not providers:
+        raise ProviderNotConfigured(
+            "PA_PROVIDER=gemini but no API key in GEMINI_API_KEY, "
+            "GROQ_API_KEY or OPENROUTER_API_KEY.")
+    return providers[0] if len(providers) == 1 else ChainProvider(providers)
+
+
 def get_provider(config: Config):
     if config.provider == "mock":
         return MockProvider()
     if config.provider == "openai":
         return OpenAIProvider(config)
+    if config.provider == "gemini":
+        return _chain(config)
+    if config.provider == "groq":
+        return GroqProvider(config)
     if config.provider == "openrouter":
         return OpenRouterProvider(config)
     raise ProviderNotConfigured(
-        f"Unknown PA_PROVIDER: {config.provider!r} (use mock, openai or openrouter)"
+        f"Unknown PA_PROVIDER: {config.provider!r} "
+        "(use mock, gemini, groq, openai or openrouter)"
     )
