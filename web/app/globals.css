@@ -2169,3 +2169,32 @@ html{scroll-padding-bottom:calc(120px + env(safe-area-inset-bottom))}
   .reply-overlay-panel{left:12px;right:12px;width:auto;bottom:calc(84px + env(safe-area-inset-bottom));max-height:calc(100dvh - 100px)}
   .dash-content{padding-bottom:calc(104px + env(safe-area-inset-bottom))!important}
 }
+
+/* Homepage background blend fix (2026-12-30): intro/top-right/around-card
+   black patch. Body sat on near-black --ink, so any area the aurora/home
+   gradient did not cover (overscroll, tall viewports, card margins) read
+   as a stark black patch even in Premium Blended; Black theme was flat
+   #050505 with weak aurora. Now html/body/main always carry the chosen
+   theme's blended gradient, Premium has no black area, and Black is an
+   intentional warm-charcoal blend with red/rose/violet glow. */
+html{background:var(--theme-bg)}
+body{background:linear-gradient(165deg,var(--theme-bg),var(--theme-bg2) 55%,var(--theme-bg3))!important;color:var(--theme-text);min-height:100dvh}
+html[data-theme="black"]{--theme-bg:#16100e;--theme-bg2:#211512;--theme-bg3:#2b1a16;--theme-surface:#241a17;--theme-surface2:#2e201c;--theme-soft:#3d211c;--theme-border:#4a342c}
+.landing.home-neat{min-height:100dvh;background:
+ radial-gradient(1100px 620px at 12% -6%,var(--theme-soft),transparent 62%),
+ radial-gradient(900px 560px at 92% 4%,var(--theme-bg3),transparent 60%),
+ radial-gradient(1000px 700px at 50% 46%,var(--theme-surface2),transparent 64%),
+ radial-gradient(900px 620px at 88% 88%,var(--theme-soft),transparent 62%),
+ linear-gradient(180deg,var(--theme-bg) 0%,var(--theme-bg2) 42%,var(--theme-bg3) 78%,var(--theme-bg) 100%)!important;color:var(--theme-text)!important}
+html[data-theme="black"] .landing.home-neat{background:
+ radial-gradient(900px 560px at 92% 0%,rgba(255,59,48,.20),transparent 62%),
+ radial-gradient(820px 520px at 8% 12%,rgba(242,120,159,.14),transparent 62%),
+ radial-gradient(1000px 700px at 55% 52%,rgba(167,139,250,.12),transparent 64%),
+ radial-gradient(900px 620px at 88% 92%,rgba(255,122,102,.16),transparent 62%),
+ linear-gradient(165deg,#1d1411 0%,#16100e 45%,#241713 78%,#191110 100%)!important}
+html[data-theme="black"] .home-aurora-a{background:radial-gradient(circle,rgba(255,122,102,.34),transparent 68%)}
+html[data-theme="black"] .home-aurora-b{background:radial-gradient(circle,rgba(167,139,250,.30),transparent 68%)}
+html[data-theme="black"] .home-aurora-c{background:radial-gradient(circle,rgba(242,120,159,.26),transparent 68%)}
+.home-aurora{opacity:.8}
+html:not([data-theme="premium"]) .home-preview-section,html:not([data-theme="premium"]) .home-section{
+ background:linear-gradient(155deg,var(--theme-surface),var(--theme-surface2) 58%,var(--theme-soft))!important}

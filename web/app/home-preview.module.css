@@ -442,3 +442,18 @@
   .howGrid{grid-template-columns:1fr;gap:20px}
   .sideCopy{max-width:560px;margin:0 auto}
 }
+
+/* Intro follows the chosen theme in EVERY theme (Premium included):
+   blended aurora gradient, never a flat black screen. Black theme gets
+   warm red/rose/violet glow over charcoal. */
+.intro{background:
+  radial-gradient(560px 380px at 22% 18%,var(--theme-soft),transparent 65%),
+  radial-gradient(640px 420px at 82% 22%,var(--theme-bg3),transparent 65%),
+  radial-gradient(520px 380px at 55% 88%,var(--theme-surface2),transparent 65%),
+  linear-gradient(165deg,var(--theme-bg),var(--theme-bg2) 55%,var(--theme-bg3))}
+.introWord{color:var(--theme-text)}
+:global(html[data-theme="black"]) .intro{background:
+  radial-gradient(560px 380px at 22% 18%,rgba(255,122,102,.26),transparent 65%),
+  radial-gradient(640px 420px at 82% 22%,rgba(167,139,250,.22),transparent 65%),
+  radial-gradient(520px 380px at 55% 88%,rgba(242,120,159,.18),transparent 65%),
+  linear-gradient(165deg,#1d1411,#16100e 55%,#241713)}
