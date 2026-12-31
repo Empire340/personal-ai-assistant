@@ -1,0 +1,120 @@
+{
+  "target": "https://knthfbbiutmceehehxzh.supabase.co",
+  "staging_ref": "knthfbbiutmceehehxzh",
+  "marker": "rls-validate-c7dd09545efc",
+  "mode": "probe-no-key",
+  "anon_key_present": false,
+  "checks_run": 7,
+  "checks_passed": 7,
+  "checks_failed": 0,
+  "blocked": [],
+  "results": [
+    {
+      "check": "anon select memories exposes no rows",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "check": "anon select messages exposes no rows",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "check": "anon select app_settings exposes no rows",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "check": "anon select app_learning_events exposes no rows",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "check": "anon select restriction_configs exposes no rows",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "check": "anon select approval_requests exposes no rows",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "check": "anon select permission_audit_log exposes no rows",
+      "pass": true,
+      "detail": "status=401"
+    }
+  ],
+  "evidence": [
+    {
+      "check": "anon_select_memories",
+      "method": "GET",
+      "path": "/rest/v1/memories?select=*&limit=1",
+      "status": 401,
+      "body": {
+        "message": "No API key found in request",
+        "hint": "No `apikey` request header or url param was found."
+      }
+    },
+    {
+      "check": "anon_select_messages",
+      "method": "GET",
+      "path": "/rest/v1/messages?select=*&limit=1",
+      "status": 401,
+      "body": {
+        "message": "No API key found in request",
+        "hint": "No `apikey` request header or url param was found."
+      }
+    },
+    {
+      "check": "anon_select_app_settings",
+      "method": "GET",
+      "path": "/rest/v1/app_settings?select=*&limit=1",
+      "status": 401,
+      "body": {
+        "message": "No API key found in request",
+        "hint": "No `apikey` request header or url param was found."
+      }
+    },
+    {
+      "check": "anon_select_app_learning_events",
+      "method": "GET",
+      "path": "/rest/v1/app_learning_events?select=*&limit=1",
+      "status": 401,
+      "body": {
+        "message": "No API key found in request",
+        "hint": "No `apikey` request header or url param was found."
+      }
+    },
+    {
+      "check": "anon_select_restriction_configs",
+      "method": "GET",
+      "path": "/rest/v1/restriction_configs?select=*&limit=1",
+      "status": 401,
+      "body": {
+        "message": "No API key found in request",
+        "hint": "No `apikey` request header or url param was found."
+      }
+    },
+    {
+      "check": "anon_select_approval_requests",
+      "method": "GET",
+      "path": "/rest/v1/approval_requests?select=*&limit=1",
+      "status": 401,
+      "body": {
+        "message": "No API key found in request",
+        "hint": "No `apikey` request header or url param was found."
+      }
+    },
+    {
+      "check": "anon_select_permission_audit_log",
+      "method": "GET",
+      "path": "/rest/v1/permission_audit_log?select=*&limit=1",
+      "status": 401,
+      "body": {
+        "message": "No API key found in request",
+        "hint": "No `apikey` request header or url param was found."
+      }
+    }
+  ]
+}
