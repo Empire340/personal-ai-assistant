@@ -20,7 +20,13 @@ from pydantic import BaseModel  # noqa: E402
 
 import core  # noqa: E402
 
-app = FastAPI(title="Personal AI Assistant API", version="0.1.0")
+# API docs/schema are OFF by default: OpenAPI would publicly enumerate
+# admin routes and request schemas. Local dev only: PA_ENABLE_API_DOCS=1.
+_docs = os.environ.get("PA_ENABLE_API_DOCS") == "1"
+app = FastAPI(title="Personal AI Assistant API", version="0.1.0",
+              docs_url="/docs" if _docs else None,
+              redoc_url="/redoc" if _docs else None,
+              openapi_url="/openapi.json" if _docs else None)
 
 _origins = [o.strip() for o in os.environ.get(
     "PA_CORS_ORIGINS",

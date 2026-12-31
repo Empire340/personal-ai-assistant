@@ -12,6 +12,7 @@ COPY api/requirements.txt ./api/requirements.txt
 RUN python -m pip install --no-cache-dir -r api/requirements.txt
 COPY --chown=app:app personal_ai ./personal_ai
 COPY --chown=app:app api ./api
+COPY --chown=app:app scripts/sqlite_backup.py ./scripts/sqlite_backup.py
 # u2netp background cutout (4.7MB, Apache-2.0) baked in at build so
 # background-change works offline/free and the photo stays on-server.
 RUN mkdir -p /app/models /app/data && python -c "import hashlib,urllib.request; data=urllib.request.urlopen('https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx',timeout=120).read(); assert hashlib.sha256(data).hexdigest()=='309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8', 'u2netp checksum mismatch'; open('/app/models/u2netp.onnx','wb').write(data)" && chown -R app:app /app

@@ -34,6 +34,7 @@ from personal_ai import image_gen  # noqa: E402
 from personal_ai.assistant import Assistant  # noqa: E402
 from personal_ai.config import Config  # noqa: E402
 from personal_ai.permissions import PermissionManager  # noqa: E402
+from personal_ai.supabase_permissions import SupabasePermissionManager  # noqa: E402
 from personal_ai.providers import get_provider, open_request  # noqa: E402
 from personal_ai.store import Store  # noqa: E402
 from personal_ai.supabase_store import (  # noqa: E402
@@ -331,8 +332,8 @@ def assistant_for(user_id: str, token: str | None = None) -> Assistant:
     PA_STORE_BACKEND=supabase: cloud store — history/memories/settings
     in Supabase Postgres, every request carrying the verified user's
     own JWT so RLS (auth.uid() = user_id) is the boundary. Permanent
-    until the user deletes; no auto-delete anywhere. Permissions stay
-    per-user local SQLite (known boundary, resets on redeploy).
+    until the user deletes; no auto-delete anywhere. Permissions and
+    owner rules are durable in Supabase too (RLS own-row tables).
     """
     config = Config.from_env()
     if config.store_backend not in ("sqlite", "supabase"):
@@ -349,8 +350,7 @@ def assistant_for(user_id: str, token: str | None = None) -> Assistant:
         config = _apply_stored_config(store, config)
         assistant = Assistant(store, provider=get_provider(config),
                               config=config, user_id=user_id)
-        assistant.permissions = PermissionManager(
-            config.db_path_for_user(f"permissions:{user_id}"))
+        assistant.permissions = SupabasePermissionManager(store)
         return assistant
     store = Store(config.db_path_for_user(user_id))
     # Owner personality/intelligence config (Admin API) lives in this
