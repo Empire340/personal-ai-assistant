@@ -102,8 +102,9 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
       : { label: "Uploading voice sample", percent: 0, phase: "uploading", fileName: cloneFile.name });
     try {
       // Video (.mov/.mp4/.m4v/.webm): decode the audio track in this
-      // browser and upload a mono WAV — Fish rejects raw video with
-      // HTTP 422, which used to surface only after a 100% upload.
+      // browser and upload a mono WAV. If this browser can't decode
+      // it (iPhone Safari + .mov), the original video uploads and
+      // the server extracts the audio — Fish never sees raw video.
       const prepared = await prepareCloneSample(cloneFile, stage =>
         setCloneUpload({
           label: stage === "encoding" ? "Extracting audio… preparing WAV" : "Extracting audio…",
@@ -115,12 +116,21 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
           (prepared.durationSeconds
             ? ` (${prepared.durationSeconds.toFixed(0)}s)` : "") +
           " — uploading it now.");
+      } else if (prepared.serverExtraction) {
+        // iPhone Safari could not decode this video's audio track:
+        // upload the original video and let the server extract it.
+        setNotice(`This browser couldn't extract audio from ${cloneFile.name} — ` +
+          "uploading the video so the server can extract it.");
       }
-      setCloneUpload({ label: "Uploading voice sample", percent: 0, phase: "uploading", fileName: cloneFile.name });
+      setCloneUpload({ label: prepared.serverExtraction ? "Uploading video for server extraction" : "Uploading voice sample", percent: 0, phase: "uploading", fileName: cloneFile.name });
       const result = await cloneVoice(
         { name: cloneName, file: prepared.file, consent, transcript }, token,
         progress => setCloneUpload({
-          label: progress.phase === "processing" ? "Uploaded — creating your clone on Fish Audio" : "Uploading voice sample",
+          label: progress.phase === "processing"
+            ? prepared.serverExtraction
+              ? "Uploaded — extracting audio on the server, then creating your clone"
+              : "Uploaded — creating your clone on Fish Audio"
+            : prepared.serverExtraction ? "Uploading video for server extraction" : "Uploading voice sample",
           percent: progress.percent, phase: progress.phase, fileName: cloneFile.name,
         }));
       setCloneUpload({ label: "Voice sample uploaded", percent: 100, phase: "done", fileName: cloneFile.name });
@@ -261,8 +271,9 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
       {open === "clone" && <div id={`voice-clone-panel-${uid}`} style={dropdownBody}>
       <p className="voice-picker-note">
         Upload 10–30 seconds of one clear speaker — wav, mp3, m4a or opus audio
-        (15 MB max), or a mov, mp4, m4v or webm video and its audio is extracted
-        here before upload. Clean, quiet, single-speaker audio clones best. The clone is created private
+        (15 MB max), or a mov, mp4, m4v or webm video (64 MB max) and its audio is extracted
+        before cloning — here in your browser, or on the server if this browser
+        can&apos;t decode it. Clean, quiet, single-speaker audio clones best. The clone is created private
         in the owner&apos;s Fish workspace, so only the owner account can clone.
       </p>
       <div style={row}>
