@@ -14,6 +14,7 @@ import hashlib
 import http.client
 import json
 import os
+import queue
 import threading
 import time
 import urllib.error
@@ -248,6 +249,44 @@ def _cache_put(key: str, text: str) -> None:
         _reply_cache[key] = (time.time() + ttl, text)
 
 
+def _set_response_timeout(response, seconds: float) -> None:
+    """Best-effort socket timeout so keepalive/empty deltas cannot
+    reset the first-text deadline."""
+    candidates = [getattr(getattr(response, "_conn", None), "sock", None)]
+    raw = getattr(response, "_raw", None)
+    fp = getattr(raw, "fp", None) or getattr(response, "fp", None)
+    candidates += [getattr(fp, "raw", None), fp,
+                   getattr(getattr(fp, "raw", None), "_sock", None)]
+    for sock in candidates:
+        try:
+            if sock is not None and hasattr(sock, "settimeout"):
+                sock.settimeout(max(0.05, seconds))
+                return
+        except Exception:
+            continue
+
+
+# Safe provider diagnostics: provider/model/elapsed/outcome/error class/
+# HTTP status only. Never bodies, prompts, keys or exception messages.
+_attempts: list[dict] = []
+_attempts_lock = threading.Lock()
+
+def _record_attempt(provider, model, started, outcome, exc=None):
+    entry = {"provider": provider, "model": model,
+             "elapsed_ms": int((time.monotonic() - started) * 1000),
+             "outcome": outcome,
+             "error_class": type(exc).__name__ if exc else None,
+             "status": getattr(exc, "code", None) if exc else None}
+    with _attempts_lock:
+        _attempts.append(entry)
+        del _attempts[:-24]
+    return entry
+
+def last_provider_attempts() -> list[dict]:
+    with _attempts_lock:
+        return [dict(a) for a in _attempts]
+
+
 class ProviderNotConfigured(RuntimeError):
     pass
 
@@ -346,6 +385,8 @@ class OpenAIProvider:
     )
 
     def _candidates(self) -> list[str]:
+        if getattr(self, "_single_candidate", False):
+            return [self.config.model]
         if self.name != "openrouter":
             return [self.config.model]
         fast = [m.strip() for m in os.environ.get(
@@ -422,9 +463,10 @@ class OpenAIProvider:
                                  model=candidates[0])
         # Per-model deadline: a queued/slow free model fails over to
         # the next fast one instead of hanging a minute+.
-        timeout = _env_int("PA_MODEL_TIMEOUT_S", 20) or 20
+        timeout = _env_int("PA_MODEL_TIMEOUT_S", 10) or 10
         last_exc: Exception | None = None
         for i, model in enumerate(candidates):
+            started = time.monotonic()
             if i:
                 request = self._request(user_text, memories, history,
                                         stream=False,
@@ -436,9 +478,11 @@ class OpenAIProvider:
                 if not text:
                     raise ValueError("empty reply")
                 _cache_put(key, text)
+                _record_attempt(self.name, model, started, "success")
                 return ProviderReply(text=text, provider=self.name,
                                      model=model)
             except Exception as exc:  # timeout/429/5xx -> next model
+                _record_attempt(self.name, model, started, "error", exc)
                 last_exc = exc
         code = getattr(last_exc, "code", None)
         raise ProviderNotConfigured(
@@ -449,8 +493,8 @@ class OpenAIProvider:
                      history: list[dict]) -> Iterator[str]:
         """Yield reply text deltas as they arrive (stream=true SSE).
 
-        Each candidate model gets PA_STREAM_TIMEOUT_S (default 12s)
-        of silence; if it produces nothing, the next fast model is
+        Each candidate model gets PA_STREAM_TIMEOUT_S (default 6s)
+        to first text; if it produces nothing, the next fast model is
         tried. Once text has flowed, errors surface (no duplicate)."""
         candidates = self._candidates()
         request = self._request(user_text, memories, history,
@@ -460,9 +504,10 @@ class OpenAIProvider:
         if cached is not None:
             yield cached
             return
-        timeout = _env_int("PA_STREAM_TIMEOUT_S", 12) or 12
+        timeout = _env_int("PA_STREAM_TIMEOUT_S", 6) or 6
         last_exc: Exception | None = None
         for i in range(len(candidates)):
+            started = time.monotonic()
             if i:
                 request = self._request(user_text, memories, history,
                                         stream=True,
@@ -471,13 +516,18 @@ class OpenAIProvider:
             try:
                 yield from self._stream_once(request, timeout, collected)
             except Exception as exc:
+                _record_attempt(self.name, candidates[i], started,
+                                "error", exc)
                 if collected:
                     raise
                 last_exc = exc
                 continue
             if not collected:
                 last_exc = ValueError("empty stream")
+                _record_attempt(self.name, candidates[i], started,
+                                "error", last_exc)
                 continue
+            _record_attempt(self.name, candidates[i], started, "success")
             _cache_put(key, "".join(collected))
             return
         code = getattr(last_exc, "code", None)
@@ -486,12 +536,25 @@ class OpenAIProvider:
             + (f": HTTP {code}" if code else f": {last_exc}"))
 
     def _stream_once(self, request, timeout, collected):
+        deadline = time.monotonic() + timeout
         try:
             response = open_request(request, timeout=timeout)
         except urllib.error.HTTPError:
             raise
         with response:
-            for raw_line in response:
+            while True:
+                if not collected:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError(
+                            f"{self.name} no first text within {timeout}s")
+                    _set_response_timeout(response, remaining)
+                raw_line = response.readline()
+                if not raw_line:
+                    break
+                if not collected and time.monotonic() > deadline:
+                    raise TimeoutError(
+                        f"{self.name} no first text within {timeout}s")
                 line = raw_line.decode("utf-8", "replace").strip()
                 if not line or line.startswith(":"):
                     continue  # blank line / OpenRouter keep-alive comment
@@ -576,50 +639,117 @@ class GroqProvider(OpenAIProvider):
 
 
 class ChainProvider:
-    """Ordered failover: Gemini -> Cloudflare -> Groq -> OpenRouter.
-
-    A provider whose key is absent is skipped at build time. At call
-    time a failure (timeout/429/5xx/empty) before any streamed text
-    moves to the next provider; once text has flowed, errors surface
-    so a reply is never duplicated."""
+    """Automatic mode: race Gemini/Cloudflare/Groq/OpenRouter in
+    parallel; first successful text wins, losers are abandoned (their
+    threads finish/time out in background, results ignored, never
+    yielded). Locked particular models never use this class."""
 
     def __init__(self, providers):
         if not providers:
             raise ProviderNotConfigured("No chat provider configured.")
         self.providers = list(providers)
         self.name = self.providers[0].name
+        self.model = getattr(self.providers[0].config, "model", None)
+        self.last_provider = None
+        self.last_model = None
+
+    def _winner(self, provider, model=None):
+        self.name = provider.name
+        self.last_provider = provider.name
+        self.last_model = model or getattr(provider.config, "model", None)
+        self.model = self.last_model
 
     def reply(self, user_text, memories, history):
-        last_exc = None
-        for provider in self.providers:
+        results: queue.Queue = queue.Queue()
+        started = time.monotonic()
+        def run(provider):
             try:
-                return provider.reply(user_text, memories, history)
+                results.put((provider, provider.reply(
+                    user_text, memories, history), None))
             except Exception as exc:
-                last_exc = exc
+                results.put((provider, None, exc))
+        for provider in self.providers:
+            threading.Thread(target=run, args=(provider,),
+                             daemon=True).start()
+        failures = []
+        for _ in self.providers:
+            provider, reply, exc = results.get()
+            if exc is None and reply is not None and reply.text:
+                self._winner(provider, reply.model)
+                for other in self.providers:
+                    if other is not provider:
+                        _record_attempt(
+                            other.name,
+                            getattr(other.config, "model", None),
+                            started, "abandoned")
+                return reply
+            failures.append(exc or ValueError(f"{provider.name} empty"))
         raise ProviderNotConfigured(
             "All chat providers failed "
-            f"({', '.join(p.name for p in self.providers)}): {last_exc}")
+            f"({', '.join(p.name for p in self.providers)}): "
+            f"{failures[-1] if failures else 'no providers'}")
 
     def reply_stream(self, user_text, memories, history):
-        last_exc = None
-        for provider in self.providers:
-            yielded = False
+        # Per-provider queues; main thread waits only for first
+        # non-empty text, then yields solely from the winner queue.
+        queues = {id(p): queue.Queue() for p in self.providers}
+        started = time.monotonic()
+        def run(provider):
+            q = queues[id(provider)]
             try:
                 for chunk in provider.reply_stream(
                         user_text, memories, history):
-                    yielded = True
-                    yield chunk
-                if yielded:
-                    return
-                last_exc = ValueError(f"{provider.name} empty stream")
+                    if chunk:
+                        q.put(("chunk", chunk))
+                q.put(("done", None))
             except Exception as exc:
-                if yielded:
-                    raise
-                last_exc = exc
-        raise ProviderNotConfigured(
-            "All chat providers failed "
-            f"({', '.join(p.name for p in self.providers)}): {last_exc}")
-
+                q.put(("error", exc))
+        for provider in self.providers:
+            threading.Thread(target=run, args=(provider,),
+                             daemon=True).start()
+        pending = {id(p): p for p in self.providers}
+        first: queue.Queue = queue.Queue()
+        # Bridge first-event detection without busy polling: one
+        # waiter thread per provider forwards its first event.
+        def wait_first(provider):
+            event = queues[id(provider)].get()
+            first.put((provider, event))
+        for provider in self.providers:
+            threading.Thread(target=wait_first, args=(provider,),
+                             daemon=True).start()
+        failures = []
+        winner = None
+        first_chunk = None
+        while pending and winner is None:
+            provider, (kind, value) = first.get()
+            pending.pop(id(provider), None)
+            if kind == "chunk" and value:
+                winner, first_chunk = provider, value
+            else:
+                failures.append(
+                    value if kind == "error"
+                    else ValueError(f"{provider.name} empty stream"))
+        if winner is None:
+            raise ProviderNotConfigured(
+                "All chat providers failed "
+                f"({', '.join(p.name for p in self.providers)}): "
+                f"{failures[-1] if failures else 'no providers'}")
+        self._winner(winner)
+        for other in self.providers:
+            if other is not winner:
+                _record_attempt(other.name,
+                                getattr(other.config, "model", None),
+                                started, "abandoned")
+        yield first_chunk
+        q = queues[id(winner)]
+        while True:
+            kind, value = q.get()
+            if kind == "chunk":
+                yield value
+            elif kind == "done":
+                return
+            else:
+                raise value
 
 def _chain(config: Config):
     """Build Gemini -> Cloudflare -> Groq -> OpenRouter from
@@ -648,9 +778,22 @@ def _chain(config: Config):
                       if hasattr(cls, "configured")
                       else bool(os.environ.get(cls.key_env)))
         if configured:
-            providers.append(cls(_dc_replace(
-                config, provider=cls.name, model=model,
-                api_key_env=cls.key_env)))
+            if cls is OpenRouterProvider:
+                # Race each fast candidate separately; sequential
+                # candidate timeouts were the 48s tail.
+                probe = cls(_dc_replace(
+                    config, provider=cls.name, model=model,
+                    api_key_env=cls.key_env))
+                for candidate in probe._candidates():
+                    item = cls(_dc_replace(
+                        config, provider=cls.name, model=candidate,
+                        api_key_env=cls.key_env))
+                    item._single_candidate = True
+                    providers.append(item)
+            else:
+                providers.append(cls(_dc_replace(
+                    config, provider=cls.name, model=model,
+                    api_key_env=cls.key_env)))
     if not providers:
         raise ProviderNotConfigured(
             "PA_PROVIDER=gemini but no provider configured "
