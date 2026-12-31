@@ -42,8 +42,11 @@ for the Next.js web and FastAPI API services are in [DEPLOYMENT.md](DEPLOYMENT.m
 An opt-in Supabase Store implementation is available with
 `PA_STORE_BACKEND=supabase`; it is off by default and needs the additive SQL
 migration plus the two-user checks in [SUPABASE_STAGING_TEST_PLAN.md](SUPABASE_STAGING_TEST_PLAN.md)
-before it is used outside an isolated staging project. Its Permissions manager
-continues to use a separate local per-user SQLite file.
+before it is used outside an isolated staging project. In this mode, browser
+Permissions and owner rules use Supabase tables behind RLS, including for
+the verified admin (a Supabase Auth user with the admin email). The separate
+Streamlit admin-password identity has no Supabase JWT, so in Supabase mode it
+fails explicitly instead of silently falling back to SQLite.
 
 The default provider is **mock**. It works offline, and its replies are clearly
 labeled in the Connection panel as demo replies. It is not the owner's AI.
