@@ -8,15 +8,14 @@ import ShareRouter from "@/components/ShareRouter";
 import { api, savedToken } from "@/lib/api";
 import styles from "./DashboardShell.module.css";
 
-// Simplified menu (Musk): only four categories. Voice Chat lives inside
-// AI (dropdown: voice on/off + pick a voice, History beside it) and
-// Voice/Reply tools live inside Studio (same voice dropdown). No separate
-// Voice Chat / Conversations / Voice Studio menu items.
-const mainNav = [
-  ["/dashboard", "🏠", "Home"],
-  ["/dashboard/ai", "🤖", "AI"],
-  ["/dashboard/studio", "🎙", "Studio"],
-  ["/dashboard/settings", "⚙", "Settings"],
+// Simplified menu (Musk): Home, AI with the History dropdown directly
+// under it, and Studio as one premium dropdown holding its tools.
+// Settings lives only in the navigation settings bar below; Memory is
+// inside that Settings dropdown. No duplicate entries anywhere.
+const studioLinks: [string, string, string][] = [
+  ["/dashboard/studio/voice", "🎙", "Voice Studio"],
+  ["/dashboard/studio/reply", "💬", "Smart Reply"],
+  ["/dashboard/studio/image", "▧", "Image Studio"],
 ];
 const mobileNav: [string, string, string, string?][] = [
   ["/dashboard", "🏠", "Home"],
@@ -35,6 +34,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState("");
   const [admin, setAdmin] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [menuSearch, setMenuSearch] = useState("");
   const [historyItems, setHistoryItems] = useState<{id?:number;role:string;content:string}[]>([]);
@@ -43,7 +43,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
 
-  useEffect(() => { setHistoryOpen(false); setSettingsOpen(path.startsWith("/dashboard/settings")); }, [path]);
+  useEffect(() => { setHistoryOpen(false); setStudioOpen(path.startsWith("/dashboard/studio")); setSettingsOpen(path.startsWith("/dashboard/settings")); }, [path]);
 
   useEffect(() => {
     const token = savedToken();
@@ -104,8 +104,8 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   }
   function openHistoryItem(content: string) { localStorage.setItem("pa_prompt", content); router.push("/dashboard/ai"); }
 
-  // Studio stays highlighted for its sub-pages, except Voice Studio which
-  // has its own entry; Home only matches exactly so it isn't always active.
+  // Studio stays highlighted for its sub-pages; Home only matches
+  // exactly so it isn't always active.
   const studioActive = path.startsWith("/dashboard/studio");
   const aiActive = path.startsWith("/dashboard/ai") || path.startsWith("/dashboard/voice-chat") || path.startsWith("/dashboard/conversations");
   function isActive(href: string) {
@@ -117,6 +117,11 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   }
   const current = (href: string) => (isActive(href) ? ("page" as const) : undefined);
   const activeClass = (href: string) => (isActive(href) ? "active" : "");
+  const query = menuSearch.trim().toLowerCase();
+  const matches = (label: string) => !query || label.toLowerCase().includes(query);
+  const aiLabel = aiActive ? "Main chat" : "AI";
+  const visibleStudioLinks = studioLinks.filter(([, , label]) => matches(label));
+  const studioVisible = matches("Studio") || visibleStudioLinks.length > 0;
 
   if (!ready)
     return (
@@ -135,10 +140,11 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         <div className="muse-menu-tools"><input value={menuSearch} onChange={e=>setMenuSearch(e.target.value)} placeholder="Search" aria-label="Search menu"/><a href="/dashboard/ai" aria-label="New chat" title="New chat">✎</a></div>
         <nav aria-label="Primary" className="muse-menu-list">
           <div className="muse-menu-label">TABS</div>
-          {(aiActive?[["/dashboard/ai","🤖","Main chat"],["/dashboard","🏠","Home"]]:[["/dashboard","🏠","Home"]]).filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([href,icon,label])=><a key={href} href={href} className={activeClass(href)} aria-current={current(href)}><span>{icon}</span><span className="nav-label">{label}</span></a>)}
-          <div className="history-dropdown"><button type="button" className="history-dropdown-button" aria-expanded={historyOpen} onClick={()=>void toggleHistory()}><span>◷</span> History <span className={styles.togglePill}>{historyOpen?"Close":"Open"}</span></button>{historyOpen&&<div className="history-dropdown-list">{historyNote?<p>{historyNote}</p>:historyItems.length?historyItems.filter(m=>m.content.toLowerCase().includes(menuSearch.toLowerCase())).map((m,i)=><button key={m.id??i} type="button" onClick={()=>openHistoryItem(m.content)}><span className={styles.historyTitle}>{m.content}</span><span className={styles.openPill}>Open</span></button>):<p>No past chats yet.</p>}</div>}</div>
-          <div className="muse-menu-label">MORE</div>
-          {[["/dashboard/studio","🎙","Studio"],["/dashboard/studio/voice","🎙","Voice Studio"],["/dashboard/studio/reply","💬","Reply Studio"],["/dashboard/studio/image","▧","Image Studio"],["/dashboard/settings#memory","✦","Library / Memory"]].filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([href,icon,label])=><a key={label} href={href}><span>{icon}</span><span className="nav-label">{label}</span></a>)}
+          {matches("Home")&&<a href="/dashboard" className={activeClass("/dashboard")} aria-current={current("/dashboard")}><span>🏠</span><span className="nav-label">Home</span></a>}
+          {(matches(aiLabel)||matches("History"))&&<a href="/dashboard/ai" className={activeClass("/dashboard/ai")} aria-current={current("/dashboard/ai")}><span>🤖</span><span className="nav-label">{aiLabel}</span></a>}
+          {(matches("History")||matches(aiLabel))&&<div className="history-dropdown"><button type="button" className="history-dropdown-button" aria-expanded={historyOpen} aria-controls="shell-history-panel" onClick={()=>void toggleHistory()}><span>◷</span> History <span className={styles.togglePill}>{historyOpen?"Close":"Open"}</span></button>{historyOpen&&<div className="history-dropdown-list" id="shell-history-panel">{historyNote?<p>{historyNote}</p>:historyItems.length?historyItems.filter(m=>m.content.toLowerCase().includes(menuSearch.toLowerCase())).map((m,i)=><button key={m.id??i} type="button" onClick={()=>openHistoryItem(m.content)}><span className={styles.historyTitle}>{m.content}</span><span className={styles.openPill}>Open</span></button>):<p>No past chats yet.</p>}</div>}</div>}
+          {studioVisible&&<><div className="muse-menu-label">MORE</div>
+          <div className="studio-dropdown"><button type="button" className={`studio-dropdown-button${studioActive?" active":""}`} aria-expanded={studioOpen} aria-controls="shell-studio-panel" onClick={()=>setStudioOpen(!studioOpen)}><span>🎙</span> Studio <span className={styles.togglePill}>{studioOpen?"Close":"Open"}</span></button>{studioOpen&&<div className="studio-dropdown-list" id="shell-studio-panel">{visibleStudioLinks.map(([href,icon,label])=><a key={label} href={href} className={activeClass(href)} aria-current={current(href)}><span>{icon}</span><span className={styles.historyTitle}>{label}</span><span className={styles.openPill}>Open</span></a>)}</div>}</div></>}
         </nav>
         <div className="settings-bar"><button type="button" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(!settingsOpen)}><span>⚙</span> Settings <span className={styles.togglePill}>{settingsOpen?"Close":"Open"}</span></button>{settingsOpen&&<div className="settings-bar-list">{[["profile","👤","Personal Profile"],["memory","✦","Memory"],["overlay","▣","Overlay / PiP"],["voices","🎙","Voices"],["appearance","◐","Appearance"],].filter(([, ,l])=>l.toLowerCase().includes(menuSearch.toLowerCase())).map(([id,icon,text])=><a key={id} href={`/dashboard/settings#${id}`}><span>{icon}</span><span className={styles.historyTitle}>{text}</span></a>)}{admin&&<a href="/dashboard/admin"><span>⌘</span><span className={styles.historyTitle}>Admin / Owner Control</span></a>}</div>}</div>
         <div className="sidebar-bottom">

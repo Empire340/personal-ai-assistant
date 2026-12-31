@@ -121,3 +121,38 @@
 .root :global(.history-dropdown-list button),.root :global(.settings-bar-list a){
   min-width:0;overflow:hidden}
 .root :global(.settings-bar-list a){font-size:14.5px!important}
+
+/* Studio dropdown (2026-12-31): one premium entry in MORE, bold
+   Open/Close pill, no little arrows, theme-aware like History. */
+.root :global(.studio-dropdown){margin:2px 0 6px}
+.root :global(.studio-dropdown-button){
+  display:flex;align-items:center;gap:10px;width:100%;min-height:50px;
+  padding:10px 12px;border-radius:14px;border:0!important;
+  background:transparent!important;color:var(--theme-text,#2a1a16)!important;
+  font-size:16.5px!important;font-weight:800!important;letter-spacing:.01em;
+  box-shadow:none!important;outline:none;cursor:pointer;text-align:left;
+  transition:background .16s ease,color .16s ease}
+.root :global(.studio-dropdown-button:hover),.root :global(.studio-dropdown-button:focus-visible){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),var(--theme-surface2,#fbf3f0))!important}
+.root :global(.studio-dropdown-button.active){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-accent,#e10600)!important}
+.root :global(.studio-dropdown-list){
+  display:grid;gap:2px;margin:6px 0 8px;padding:8px;min-width:0;
+  border:1px solid var(--theme-border,#f0ddd6)!important;border-radius:18px;
+  background:linear-gradient(160deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))!important;
+  color:var(--theme-text,#2a1a16)!important;
+  box-shadow:0 14px 34px var(--theme-shadow,rgba(90,30,20,.14))!important}
+.root :global(.studio-dropdown-list a){
+  display:flex;align-items:center;gap:10px;width:100%;min-height:48px;min-width:0;
+  padding:10px 12px;border:0!important;border-radius:12px;background:transparent!important;
+  color:var(--theme-text,#2a1a16)!important;font-size:15px!important;font-weight:800!important;
+  text-align:left;text-decoration:none;box-shadow:none!important;outline:none;overflow:hidden}
+.root :global(.studio-dropdown-list a:hover),.root :global(.studio-dropdown-list a:focus-visible){
+  background:linear-gradient(120deg,var(--theme-soft,#fff1ea),transparent)!important}
+.root :global(.studio-dropdown-list a.active){color:var(--theme-accent,#e10600)!important}
+.root :global(.studio-dropdown-list) .openPill{
+  min-height:0!important;padding:6px 11px!important;color:var(--theme-accent,#e10600)!important;
+  background:var(--theme-surface,#fffdfb)!important;font-size:11px!important}
+@media(prefers-reduced-motion:reduce){
+  .root :global(.studio-dropdown-button){transition:none}}
