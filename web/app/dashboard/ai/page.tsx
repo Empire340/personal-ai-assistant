@@ -4,11 +4,12 @@ import { CSSProperties, FormEvent, useEffect, useRef, useState } from "react";
 import { api, isAbortError, savedToken, streamChat } from "@/lib/api";
 import { takeSharedText } from "@/lib/shareRouting";
 import styles from "./page.module.css";
-import { VOICE_OPTIONS, customVoiceId, loadCustomVoices, loadSelectedVoice, referenceIdFor, saveSelectedVoice, useLiveVoice, voiceStatusNote } from "@/lib/voices";
+import { loadCustomVoices, loadSelectedVoice, referenceIdFor, saveSelectedVoice, useLiveVoice } from "@/lib/voices";
+import { extractSentences } from "@/lib/voiceLogic";
 
-type ChatMessage = { id: number; role: "user" | "assistant"; content: string; audioUrl?: string; audioNote?: string; pending?: boolean; failed?: boolean; retryText?: string };
+type ChatMessage = { id: number; role: "user" | "assistant"; content: string; audioNote?: string; pending?: boolean; failed?: boolean; retryText?: string; spokenReply?: boolean };
 type HistoryMessage = { id?: number; role: string; content: string; created_at?: string };
-type VoiceResponse = { reply?: string | null; audio_base64?: string | null; format?: string | null; formats?: { mp3?: string; ogg?: string; m4a?: string } | null; audio_error?: string | null };
+type VoiceResponse = { audio_base64?: string | null; format?: string | null; formats?: { mp3?: string; ogg?: string; m4a?: string } | null; audio_error?: string | null };
 const ideas = ["Help me think through a big decision", "Write this in my voice", "What should I focus on today?"];
 
 function PaperPlaneIcon() {
@@ -45,10 +46,7 @@ function makeAudioUrl(value: string, format?: string | null) {
 
 export default function AIPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]); const [input, setInput] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const [voiceOn, setVoiceOn] = useState(false); const [voiceId, setVoiceId] = useState("aria");
-  const [voiceNote, setVoiceNote] = useState("");
-  const [voiceMenuOpen, setVoiceMenuOpen] = useState(false);
-  const [customVoices, setCustomVoices] = useState<{ referenceId: string; name: string }[]>([]);
+  const [voiceId, setVoiceId] = useState("aria");
   const [history, setHistory] = useState<HistoryMessage[]>([]);
   const [historyState, setHistoryState] = useState(""); const [historyOpen, setHistoryOpen] = useState(false); const [studioOpen, setStudioOpen] = useState(false); const [sidebarOpen,setSidebarOpen]=useState(false); const [sideSearch,setSideSearch]=useState(""); const [plusOpen,setPlusOpen]=useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -59,25 +57,25 @@ export default function AIPage() {
   useEffect(() => { const shared = takeSharedText("chat"); if (shared) { setInput(shared); requestAnimationFrame(() => inputRef.current?.focus()); } }, []);
   const bottom = useRef<HTMLDivElement>(null);
   const urls = useRef<string[]>([]);
-  const busyRef = useRef(false); const queuedRef = useRef("");
+  const busyRef = useRef(false); const queuedRef = useRef<{ text: string; spoken: boolean } | null>(null); const liveRef = useRef(false);
   // Live voice: continuous listening, pause-to-send, auto-play reply,
   // talk-over/tap barge-in. Dictation updates the composer as you talk.
   const live = useLiveVoice({
-    onSend: text => { void send(undefined, text); },
+    // Live utterances always get a spoken reply automatically;
+    // dictation only sends text. No Voice on/off switch exists.
+    onSend: (text, mode) => { void send(undefined, text, mode === "live"); },
     onDictation: text => setInput(text),
   });
+  useEffect(() => { liveRef.current = live.live; }, [live.live]);
   const speaking = live.speaking;
   const nextId = useRef(1); const request = useRef<AbortController | null>(null);
   const frame = useRef<number | null>(null);
   useEffect(() => {
     const prompt = localStorage.getItem("pa_prompt"); if (prompt) { setInput(prompt); localStorage.removeItem("pa_prompt"); }
-    const voiceParam = new URLSearchParams(window.location.search).get("voice");
-    if (voiceParam === "1") localStorage.setItem("pa_chat_voice_enabled", "1");
-    setVoiceOn(localStorage.getItem("pa_chat_voice_enabled") === "1");
+    localStorage.removeItem("pa_chat_voice_enabled");
     setVoiceId(loadSelectedVoice());
-    setCustomVoices(loadCustomVoices());
     if (new URLSearchParams(window.location.search).get("history") === "1") void openHistory();
-    const voiceSync = () => { setVoiceOn(localStorage.getItem("pa_chat_voice_enabled") === "1"); setVoiceId(loadSelectedVoice()); setCustomVoices(loadCustomVoices()); };
+    const voiceSync = () => { setVoiceId(loadSelectedVoice()); };
     const focusComposer = () => requestAnimationFrame(() => inputRef.current?.focus());
     window.addEventListener("pa-voice-change", voiceSync);
     window.addEventListener("pa-focus-composer", focusComposer);
@@ -152,22 +150,9 @@ export default function AIPage() {
   function patchMessage(id: number, patch: Partial<ChatMessage>) {
     setMessages(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
   }
-  function stopRequest() { request.current?.abort(); }
+  const speechGenRef = useRef(0);
+  function stopRequest() { speechGenRef.current++; live.stopSpeaking(); request.current?.abort(); }
 
-  function toggleVoice() {
-    const next = !voiceOn; setVoiceOn(next); setVoiceNote("");
-    localStorage.setItem("pa_chat_voice_enabled", next ? "1" : "0");
-    window.dispatchEvent(new Event("pa-voice-change"));
-    if (!next) { live.stopLive(); }
-  }
-  function chooseVoice(id: string) { setVoiceId(id); saveSelectedVoice(id); window.dispatchEvent(new Event("pa-voice-change")); }
-  // Musk flow: pick a voice -> dropdown closes -> keyboard opens.
-  function pickVoiceFromDropdown(id: string) {
-    chooseVoice(id); setVoiceMenuOpen(false);
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }
-  const voiceName = VOICE_OPTIONS.find(v => v.id === voiceId)?.name
-    || customVoices.find(v => customVoiceId(v.referenceId) === voiceId)?.name || "Voice";
   async function loadHistory(){const token=savedToken(); if(!token){setHistoryState("Sign in again.");return;} try{const r=await api<{messages:HistoryMessage[]}>("/conversations?limit=1000",{},token); setHistory(r.messages||[]); setHistoryState("");}catch(e){setHistoryState(e instanceof Error?e.message:"Could not load history.");}}
   async function openHistory() {
     setSidebarOpen(true); setHistoryOpen(true); setHistoryState("Loading your history…");
@@ -190,12 +175,10 @@ export default function AIPage() {
     catch (e) { setHistoryState(e instanceof Error ? e.message : "Delete failed."); }
   }
 
-  function playAudio(url: string, spokenText = "") { live.playReply(url, spokenText); }
-  function stopAudio() { live.stopSpeaking(); }
 
-  async function send(event?: FormEvent, text = input) {
+  async function send(event?: FormEvent, text = input, spoken = liveRef.current) {
     event?.preventDefault(); const message = text.trim(); if (!message) return;
-    if (busyRef.current) { queuedRef.current = message; return; } // talked over thinking: send next
+    if (busyRef.current) { queuedRef.current = { text: message, spoken }; return; } // talked over thinking: send next
     const token = savedToken(); if (!token) { setError("You’re not signed in. Sign in again to chat."); return; }
     // Optimistic: the question and an empty reply bubble appear instantly;
     // streamed deltas fill the bubble in place.
@@ -203,32 +186,73 @@ export default function AIPage() {
     setInput(""); setError("");
     setMessages(prev => [...prev,
       { id: userId, role: "user", content: message },
-      { id: replyId, role: "assistant", content: "", pending: true, retryText: message }]);
+      { id: replyId, role: "assistant", content: "", pending: true, retryText: message, spokenReply: spoken }]);
     busyRef.current = true; setBusy(true);
     const controller = new AbortController(); request.current = controller;
     let raw = "";
     const flush = () => { frame.current = null; patchMessage(replyId, { content: cleanReply(raw) }); };
+    // Text ALWAYS streams first and completes on its own. In live
+    // mode each finished sentence is sent to TTS in the background
+    // and queued for speech — Fish latency can never hold the text
+    // reply, the Thinking state, or the next message hostage again
+    // (that blocking /voice-chat await was the >60s regression).
+    const speechGen = ++speechGenRef.current;
+    let spokenSeen = 0;
+    let speechTail = "";
+    let ttsChain: Promise<void> = Promise.resolve();
+    const queueSentence = (sentence: string) => {
+      const text = sentence.trim();
+      if (!text) return;
+      ttsChain = ttsChain.then(async () => {
+        if (speechGen !== speechGenRef.current || !liveRef.current) return;
+        try {
+          const referenceId = referenceIdFor(voiceId);
+          const result = await api<VoiceResponse>("/voice", {
+            method: "POST",
+            body: JSON.stringify({ text, preview: true,
+              ...(referenceId ? { reference_id: referenceId } : {}) }),
+            timeoutMs: 120_000,
+          }, token);
+          const encoded = result.audio_base64?.trim()
+            || result.formats?.mp3 || "";
+          if (!encoded) throw new Error(result.audio_error
+            || "Voice audio was not returned.");
+          if (speechGen !== speechGenRef.current || !liveRef.current) return;
+          const url = makeAudioUrl(encoded, result.format || "mp3");
+          urls.current.push(url);
+          live.playReply(url, text);
+        } catch (e) {
+          if (speechGen === speechGenRef.current) {
+            patchMessage(replyId, { audioNote:
+              "Voice could not speak this reply; the text above is complete." });
+          }
+        }
+      });
+    };
+    const feedSpeech = (accumulated: string, final = false) => {
+      if (!spoken) return;
+      const clean = cleanReply(accumulated);
+      const fresh = clean.slice(spokenSeen);
+      spokenSeen = Math.max(spokenSeen, clean.length);
+      const { sentences, rest } = extractSentences(speechTail + fresh, final);
+      speechTail = rest;
+      sentences.forEach(queueSentence);
+    };
     try {
-      if (voiceOn) {
-        const referenceId = referenceIdFor(voiceId);
-        const result = await api<VoiceResponse>("/voice-chat", { method: "POST", body: JSON.stringify({ text: message, ...(referenceId ? { reference_id: referenceId } : {}) }), signal: controller.signal, timeoutMs: 150_000 }, token);
-        const reply = cleanReply(typeof result.reply === "string" && result.reply.trim() ? result.reply : "Your AI returned an empty text reply.");
-        const encoded = result.audio_base64?.trim() || result.formats?.mp3 || result.formats?.ogg || result.formats?.m4a || "";
-        const format = result.format || (result.formats?.mp3 ? "mp3" : result.formats?.ogg ? "ogg" : result.formats?.m4a ? "m4a" : "mp3");
-        let audioUrl: string | undefined; let audioNote: string | undefined;
-        if (encoded) { try { audioUrl = makeAudioUrl(encoded, format); urls.current.push(audioUrl); } catch { audioNote = "Voice audio could not be decoded here. The text reply is still available."; } }
-        else audioNote = result.audio_error || "Voice audio was not returned for this reply; text reply only.";
-        patchMessage(replyId, { content: reply, audioUrl, audioNote, pending: false });
-        if (audioUrl) playAudio(audioUrl, reply); // auto-play immediately
-      } else {
-        const result = await streamChat(message, token, {
-          signal: controller.signal,
-          // Batch token updates to one render per animation frame.
-          onDelta: (_delta, accumulated) => { raw = accumulated; if (!frame.current) frame.current = requestAnimationFrame(flush); },
-        });
-        if (frame.current) { cancelAnimationFrame(frame.current); frame.current = null; }
-        patchMessage(replyId, { content: cleanReply(result.reply || raw) || "Your AI returned an empty reply.", pending: false });
-      }
+      const result = await streamChat(message, token, {
+        signal: controller.signal,
+        onDelta: (_delta, accumulated) => {
+          raw = accumulated;
+          feedSpeech(accumulated);
+          if (!frame.current) frame.current = requestAnimationFrame(flush);
+        },
+      });
+      if (frame.current) { cancelAnimationFrame(frame.current); frame.current = null; }
+      const reply = cleanReply(result.reply || raw)
+        || "Your AI returned an empty reply.";
+      feedSpeech(result.reply || raw, true);
+      // Done the moment text is done — TTS continues async.
+      patchMessage(replyId, { content: reply, pending: false });
     }
     catch (e) {
       if (frame.current) { cancelAnimationFrame(frame.current); frame.current = null; }
@@ -244,29 +268,31 @@ export default function AIPage() {
     finally {
       if (request.current === controller) request.current = null;
       busyRef.current = false; setBusy(false);
-      const queued = queuedRef.current; queuedRef.current = "";
-      if (queued) void send(undefined, queued);
+      const queued = queuedRef.current; queuedRef.current = null;
+      if (queued) void send(undefined, queued.text, queued.spoken);
     }
   }
 
   function retry(message: ChatMessage) {
     if (busy || !message.retryText) return;
     setMessages(prev => prev.filter(item => item.id !== message.id && item.id !== message.id - 1));
-    void send(undefined, message.retryText);
+    void send(undefined, message.retryText, Boolean(message.spokenReply && liveRef.current));
   }
 
-  function startLiveFromDock() {
-    setVoiceNote(""); setError("");
-    if (!voiceOn) {
-      setVoiceOn(true);
-      localStorage.setItem("pa_chat_voice_enabled", "1");
-      window.dispatchEvent(new Event("pa-voice-change"));
-    }
+  function startLiveFromComposer() {
+    // Clicking Live is the switch: voice replies turn on themselves.
+    setError("");
+    liveRef.current = true;
     live.startLive();
+  }
+  function endLiveFromComposer() {
+    liveRef.current = false;
+    speechGenRef.current++;
+    live.stopLive();
   }
   function toggleDictation() {
     if (live.dictating) { live.stopDictation(); return; }
-    setVoiceNote(""); setError("");
+    setError("");
     live.startDictation();
   }
 
@@ -276,7 +302,7 @@ export default function AIPage() {
     : busy && live.live ? "Thinking…"
     : live.live ? "Live — listening, pause to send"
     : live.dictating ? "Dictating — tap Stop & send when finished"
-    : voiceOn ? "Voice replies on" : "Voice replies off";
+    : "";
   const sideChats=[...history].reverse().filter(m=>m.role==="user"&&m.content.toLowerCase().includes(sideSearch.toLowerCase()));
   // Plain full-screen chat, like Muse: no cards anywhere. Messages flow
   // on the page itself, composer pinned at the bottom, history in sidebar.
@@ -328,35 +354,27 @@ export default function AIPage() {
           {m.pending && !m.content
             ? <p className="typing" aria-label="Your AI is thinking"><i/><i/><i/></p>
             : m.content ? <p>{m.content}{m.pending ? " ▍" : ""}</p> : null}
-          {m.role === "assistant" && (m.audioUrl || m.audioNote || m.failed) && <div className="voice-turn-controls">{m.audioUrl && <><button type="button" onClick={() => playAudio(m.audioUrl!, m.content)}>▶ Replay voice</button>{speaking && <button type="button" onClick={stopAudio}>■ Stop audio</button>}</>}{m.failed && !busy && <button type="button" onClick={() => retry(m)}>↻ Retry</button>}{m.audioNote && <small className="voice-audio-note">{m.audioNote}</small>}</div>}
+          {m.role === "assistant" && (m.audioNote || m.failed) && <div className="voice-turn-controls">{m.failed && !busy && <button type="button" onClick={() => retry(m)}>↻ Retry</button>}{m.audioNote && <small className="voice-audio-note">{m.audioNote}</small>}</div>}
         </div>)}<div ref={bottom}/></div>}
   </div>
   {error && <div className="plain-error" role="alert">{error}</div>}
-  <section className={`premium-voice-dock${voiceActive ? " active" : ""}`} aria-label="Voice controls">
-    <VoiceOrb level={live.audioLevel} active={voiceActive} speaking={speaking}/>
-    <div className="premium-voice-copy">
-      <b>{voiceStatus}</b>
-      {(live.heard || live.interim)
-        ? <span className="voice-live-transcript" aria-live="polite">{live.heard}{live.interim && <em>{live.heard ? " " : ""}{live.interim}</em>}</span>
-        : <small>{voiceStatusNote(voiceId)} <a href="/dashboard/settings#voices">Voices</a></small>}
-      {(voiceNote || live.micError || live.micNote) && <small role="status">{voiceNote || live.micError || live.micNote}</small>}
-    </div>
-    <div className="premium-voice-actions">
-      <button type="button" className={`premium-voice-switch${voiceOn ? " on" : ""}`} role="switch" aria-checked={voiceOn} aria-label="Spoken voice replies" onClick={toggleVoice}>
-        <span className="premium-voice-switch-track"><span className="premium-voice-switch-thumb"><img src="/musk-ai-orb.webp" alt=""/></span></span>
-        <span>Voice {voiceOn ? "On" : "Off"}</span>
-      </button>
-      {!live.dictating && (live.live
-        ? <button type="button" className="premium-voice-action live-on" aria-pressed={true} aria-label="End live voice" onClick={() => live.stopLive()}><WaveIcon/>End live</button>
-        : <button type="button" className="premium-voice-action" aria-pressed={false} aria-label="Start live voice" onClick={startLiveFromDock}><WaveIcon/>Live</button>)}
-      {!live.live && <button type="button" className={`premium-voice-action${live.dictating ? " live-on" : ""}`} aria-pressed={live.dictating} aria-label={live.dictating ? "Stop dictation and send" : "Dictate a message"} onClick={toggleDictation}><MicIcon/>{live.dictating ? "Stop & send" : "Dictate"}</button>}
-      {speaking && <button type="button" className="premium-voice-action interrupt" aria-label="Interrupt the voice reply" onClick={() => live.stopSpeaking()}>Interrupt</button>}
-    </div>
-  </section>
-  <form ref={composerRef} className="chat-composer muse-composer plain-composer" onSubmit={e => send(e)}>
+  <form ref={composerRef} className="chat-composer muse-composer plain-composer composer-with-voice" onSubmit={e => send(e)}>
+    {(voiceActive || live.micError || live.micNote) && <div className="composer-voice-status" role="status" aria-live="polite">
+      {voiceActive && <VoiceOrb level={live.audioLevel} active={voiceActive} speaking={speaking}/>}
+      <span><b>{voiceStatus}</b>{(live.heard || live.interim) && <span className="voice-live-transcript"> {live.heard}{live.interim && <em>{live.heard ? " " : ""}{live.interim}</em>}</span>}{(live.micError || live.micNote) && <small> {live.micError || live.micNote}</small>}</span>
+    </div>}
+    <div className="composer-main">
     <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">🎙 Voice note<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/reply">💬 Smart Reply<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/image">🖼 Image Studio<span className={styles.openPill}>Open</span></a></div>}</div>
-    <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={voiceOn ? (live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap Stop & send when finished" : "Talk with Live or Dictate, or type here…") : "Message Musk AI…"} rows={1}/>
+    <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap Stop & send when finished" : "Message Musk AI…"} rows={1}/>
+    <div className="composer-voice-actions" aria-label="Voice controls">
+      {!live.dictating && (live.live
+        ? <button type="button" className="premium-voice-action live-on" aria-pressed={true} aria-label="End live voice" onClick={endLiveFromComposer}><WaveIcon/>End live</button>
+        : <button type="button" className="premium-voice-action" aria-pressed={false} aria-label="Start live voice" onClick={startLiveFromComposer}><WaveIcon/>Live</button>)}
+      {!live.live && <button type="button" className={`premium-voice-action${live.dictating ? " live-on" : ""}`} aria-pressed={live.dictating} aria-label={live.dictating ? "Stop dictation and send" : "Dictate a message"} onClick={toggleDictation}><MicIcon/>{live.dictating ? "Stop & send" : "Dictate"}</button>}
+      {speaking && <button type="button" className="premium-voice-action interrupt" aria-label="Interrupt the voice reply" onClick={() => { speechGenRef.current++; live.stopSpeaking(); }}>Interrupt</button>}
+    </div>
     {busy ? <button type="button" className="send-button plain-send premium-send" onClick={stopRequest} aria-label="Stop generating"><svg className="premium-send-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg></button> : <button className="send-button plain-send premium-send" disabled={!input.trim()} aria-label="Send message"><PaperPlaneIcon/></button>}
+    </div>
   </form>
   </div>;
 }
