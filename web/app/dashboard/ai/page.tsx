@@ -9,7 +9,7 @@ import { detectVoiceAction, extractSentences, fishWaitMs, isPureVoiceCommand } f
 
 type ChatMessage = { id: number; role: "user" | "assistant"; content: string; audioNote?: string; pending?: boolean; failed?: boolean; retryText?: string; spokenReply?: boolean };
 type HistoryMessage = { id?: number; role: string; content: string; created_at?: string };
-type VoiceResponse = { audio_base64?: string | null; format?: string | null; formats?: { mp3?: string; ogg?: string; m4a?: string } | null; audio_error?: string | null };
+type VoiceResponse = { audio_base64?: string | null; format?: string | null; provider?: string | null; tts_provider?: string | null; formats?: { mp3?: string; ogg?: string; m4a?: string } | null; audio_error?: string | null };
 type FishOutcome = { url: string; blob?: Blob; error: string };
 const ideas = ["Help me think through a big decision", "Write this in my voice", "What should I focus on today?"];
 
@@ -227,7 +227,7 @@ export default function AIPage() {
         const waitMs = fishWaitMs(firstSentence, available);
         const remainingMs = Math.max(0, startedAt + waitMs - Date.now());
         timer = window.setTimeout(() => resolve({ url: "",
-          error: `Fish took longer than ${waitMs / 1000}s` }), remainingMs);
+          error: `Live voice took longer than ${waitMs / 1000}s` }), remainingMs);
       }));
     try {
       return await Promise.race([fish, timeout]);
@@ -277,14 +277,14 @@ export default function AIPage() {
         const referenceId = referenceIdFor(voiceId);
         const result = await api<VoiceResponse>("/voice", {
           method: "POST",
-          body: JSON.stringify({ text, preview: true,
+          body: JSON.stringify({ text, preview: true, mode: "live",
             ...(referenceId ? { reference_id: referenceId } : {}) }),
-          timeoutMs: 30_000, signal: controller.signal,
+          timeoutMs: 15_000, signal: controller.signal,
         }, token);
         const encoded = result.audio_base64?.trim()
           || result.formats?.mp3 || "";
         if (!encoded) throw new Error(result.audio_error
-          || "Fish returned no audio.");
+          || "Live voice returned no audio.");
         return { ...makeAudioBlob(encoded, result.format || "mp3"), error: "" };
       })().catch(error => ({ url: "", error: safeVoiceReason(error) }));
       const outcome = await awaitFishOutcome(fish, true);
@@ -305,7 +305,7 @@ export default function AIPage() {
       if (!spoken.ok && spoken.reason !== "interrupted"
         && speechGen === speechGenRef.current) {
         patchMessage(replyId, { audioNote:
-          `Voice is on, but couldn't play audio — Fish: ${outcome.error}; browser speech: ${spoken.reason}. Tap Live or Send, then ask again.` });
+          `Voice is on, but couldn't play audio — live voice: ${outcome.error}; browser speech: ${spoken.reason}. Tap Live or Send, then ask again.` });
       }
     } finally {
       endVoiceGeneration(controller);
@@ -394,7 +394,7 @@ export default function AIPage() {
             if (!spokenResult.ok && spokenResult.reason !== "interrupted"
               && speechGen === speechGenRef.current) {
               patchMessage(replyId, { audioNote:
-                `Couldn't play audio — ${fishReason ? `Fish: ${fishReason}; ` : ""}browser speech: ${spokenResult.reason}. The text above is complete; tap Live or Send, then ask again.` });
+                `Couldn't play audio — ${fishReason ? `live voice: ${fishReason}; ` : ""}browser speech: ${spokenResult.reason}. The text above is complete; tap Live or Send, then ask again.` });
             }
           };
           // Once browser speech takes over a reply it finishes it:
@@ -407,15 +407,15 @@ export default function AIPage() {
             const referenceId = referenceIdFor(voiceId);
             const result = await api<VoiceResponse>("/voice", {
               method: "POST",
-              body: JSON.stringify({ text, preview: true,
+              body: JSON.stringify({ text, preview: true, mode: "live",
                 ...(referenceId ? { reference_id: referenceId } : {}) }),
-              timeoutMs: 30_000,
+              timeoutMs: 15_000,
               signal: controller.signal,
             }, token);
             const encoded = result.audio_base64?.trim()
               || result.formats?.mp3 || "";
             if (!encoded) throw new Error(result.audio_error
-              || "Fish returned no audio.");
+              || "Live voice returned no audio.");
             return { ...makeAudioBlob(encoded, result.format || "mp3"), error: "" };
           })().catch(error => ({ url: "", error: safeVoiceReason(error) }));
           // 3s/8s only when browser speech can really take over;
