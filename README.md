@@ -92,10 +92,12 @@ python3 -m unittest discover -s tests -v
 | Variable | Default | Meaning |
 |---|---|---|
 | `PA_DB_PATH` | `data/personal_ai.db` | SQLite database location |
-| `PA_PROVIDER` | `mock` | `mock`, `openai`, or `openrouter` |
-| `PA_MODEL` | — | Model name; OpenRouter defaults to `openrouter/free` |
+| `PA_PROVIDER` | `mock` | `mock`, `gemini` (Gemini Flash primary, Groq then OpenRouter fallback), `groq`, `openai`, or `openrouter` |
+| `PA_MODEL` | — | Model name; Gemini defaults to `gemini-3.8-flash`, Groq to `openai/gpt-oss-20b`, OpenRouter to `openrouter/free` |
 | `OPENAI_API_KEY` | — | OpenAI key, read from the environment |
-| `OPENROUTER_API_KEY` | — | OpenRouter key, read from the environment |
+| `GEMINI_API_KEY` | — | Gemini key (primary chat provider) |
+| `GROQ_API_KEY` | — | Groq key (fast fallback) |
+| `OPENROUTER_API_KEY` | — | OpenRouter key (last fallback) |
 | `SUPABASE_URL` | — | Supabase project URL for browser authentication |
 | `SUPABASE_ANON_KEY` | — | Public Supabase key for browser authentication |
 | `PA_STORE_BACKEND` | `sqlite` | `sqlite` (default) or staging-only `supabase` |
