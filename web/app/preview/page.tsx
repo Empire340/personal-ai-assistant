@@ -26,7 +26,7 @@ const features = [
   },
   {
     index: "03",
-    tag: "REPLY OVERLAY",
+    tag: "SMART REPLY",
     title: "Copy. Paste. Reply like you.",
     body: "Drop in any message and get a fluent, human, paste-ready reply in your tone. No tags, no robot voice — just the words you would have sent.",
     points: ["Paste-ready replies", "Your tone, kept", "Floating overlay"],
@@ -144,7 +144,7 @@ export default function PreviewLanding() {
       <section className={styles.strip} aria-label="What it does">
         <span>VOICE CHAT</span><i aria-hidden="true">●</i>
         <span>VOICE STUDIO</span><i aria-hidden="true">●</i>
-        <span>REPLY OVERLAY</span><i aria-hidden="true">●</i>
+        <span>SMART REPLY</span><i aria-hidden="true">●</i>
         <span>MEMORY</span><i aria-hidden="true">●</i>
         <span>HISTORY</span>
       </section>
