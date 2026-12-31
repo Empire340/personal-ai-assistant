@@ -104,25 +104,27 @@ export function isPureVoiceCommand(text: string): boolean {
   return normalizeSpeech(text).split(" ").filter(Boolean).length <= 9
     && detectVoiceAction(text) !== null;
 }
-/** Fish gets this long for the first sentence before browser speech
- *  takes over, so a slow free-tier queue never means silence when a
- *  browser voice is actually available. Some browsers (notably cloud
- *  browsers) expose speechSynthesis with no voices at all: aborting
- *  Fish at 3s there guarantees silence, so Fish gets a much longer
- *  chance to produce the only audio that can play. */
-export const FISH_FIRST_SENTENCE_WAIT_MS = 3000;
-export const FISH_SENTENCE_WAIT_MS = 8000;
-export const FISH_FIRST_SENTENCE_NO_BROWSER_WAIT_MS = 20_000;
-export const FISH_SENTENCE_NO_BROWSER_WAIT_MS = 12_000;
+/** Live TTS (server races Fish selected voice vs Cloudflare Aura,
+ *  first valid audio wins) gets this long before browser speech
+ *  takes over. The server race normally answers in ~1-2s via Aura
+ *  even when Fish queues >20s, so the old 20s no-browser wait is
+ *  gone: 12s caps silence when the browser has no voices either. */
+export const LIVE_TTS_FIRST_SENTENCE_WAIT_MS = 6000;
+export const LIVE_TTS_SENTENCE_WAIT_MS = 8000;
+export const LIVE_TTS_NO_BROWSER_WAIT_MS = 12_000;
+// Back-compat aliases (older imports/tests).
+export const FISH_FIRST_SENTENCE_WAIT_MS = LIVE_TTS_FIRST_SENTENCE_WAIT_MS;
+export const FISH_SENTENCE_WAIT_MS = LIVE_TTS_SENTENCE_WAIT_MS;
+export const FISH_FIRST_SENTENCE_NO_BROWSER_WAIT_MS = LIVE_TTS_NO_BROWSER_WAIT_MS;
+export const FISH_SENTENCE_NO_BROWSER_WAIT_MS = LIVE_TTS_NO_BROWSER_WAIT_MS;
 
-export function fishWaitMs(
+export function liveTtsWaitMs(
   firstSentence: boolean, browserSpeechAvailable: boolean,
 ): number {
   if (browserSpeechAvailable) {
     return firstSentence
-      ? FISH_FIRST_SENTENCE_WAIT_MS : FISH_SENTENCE_WAIT_MS;
+      ? LIVE_TTS_FIRST_SENTENCE_WAIT_MS : LIVE_TTS_SENTENCE_WAIT_MS;
   }
-  return firstSentence
-    ? FISH_FIRST_SENTENCE_NO_BROWSER_WAIT_MS
-    : FISH_SENTENCE_NO_BROWSER_WAIT_MS;
+  return LIVE_TTS_NO_BROWSER_WAIT_MS;
 }
+export const fishWaitMs = liveTtsWaitMs;
