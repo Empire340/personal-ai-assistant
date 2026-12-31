@@ -22,6 +22,11 @@ class Config:
     system_instructions: str = ""
     temperature: float | None = None
     max_tokens: int | None = None
+    # Global admin model selection: "automatic" = failover chain for
+    # every user; any provider:model value locks every user to that
+    # exact model with no fallback.
+    model_selection: str = "automatic"
+    model_locked: bool = False
 
     @classmethod
     def from_env(cls) -> "Config":

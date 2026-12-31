@@ -666,6 +666,10 @@ def get_provider(config: Config):
     if config.provider == "openai":
         return OpenAIProvider(config)
     if config.provider == "gemini":
+        # Automatic is the only chain mode. A particular Gemini model
+        # selected by admin is locked: that exact model, no fallback.
+        if getattr(config, "model_locked", False):
+            return GeminiProvider(config)
         return _chain(config)
     if config.provider == "cloudflare":
         return CloudflareProvider(config)

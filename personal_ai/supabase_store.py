@@ -153,6 +153,21 @@ class SupabaseStore:
             select="key,value", order="key.asc"))
         return {r["key"]: r["value"] for r in rows}
 
+    # -- global settings (admin-written, authenticated-readable) -------
+    def get_global_setting(self, key: str, default: str | None = None) -> str | None:
+        rows = self._request("GET", "app_global_settings", query={
+            "select": "value", "key": f"eq.{key}", "limit": "1"})
+        return rows[0]["value"] if rows else default
+
+    def set_global_setting(self, key: str, value: str) -> None:
+        # RLS allows this only for the verified admin email claim;
+        # updated_by must be the caller's own auth.uid().
+        self._request("POST", "app_global_settings",
+                      query={"on_conflict": "key"},
+                      body={"key": key, "value": value,
+                            "updated_by": self.user_id},
+                      prefer="resolution=merge-duplicates,return=minimal")
+
     def get_bool(self, key: str, default: bool = True) -> bool:
         raw = self.get_setting(key)
         return default if raw is None else raw.strip().lower() in ("1", "true", "yes", "on")
