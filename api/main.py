@@ -468,3 +468,64 @@ def admin_put_config(body: AdminConfigRequest,
 def admin_patch_config(body: AdminConfigRequest,
                        user: dict = Depends(current_user)):
     return core.admin_update_config(user, body.as_dict(), partial=True)
+
+# --- Own-user settings/permissions (non-admin, verified uid only) ---
+class SettingsRequest(BaseModel):
+    settings: dict
+
+@app.get("/settings")
+def get_settings(user: dict = Depends(current_user)):
+    return core.user_get_settings(user)
+
+@app.put("/settings")
+def put_settings(body: SettingsRequest, user: dict = Depends(current_user)):
+    return core.user_update_settings(user, body.settings)
+
+@app.get("/permissions/rules")
+def perm_rules(user: dict = Depends(current_user)):
+    return core.user_list_rules(user)
+
+@app.post("/permissions/rules", status_code=201)
+def perm_create_rule(body: RuleRequest, user: dict = Depends(current_user)):
+    return core.user_create_rule(user, body.model_dump())
+
+@app.put("/permissions/rules/settings")
+def perm_rule_settings(body: RuleSettingsRequest, user: dict = Depends(current_user)):
+    return core.user_update_rule_settings(user, body.model_dump(exclude_unset=True))
+
+@app.get("/permissions/rules/history")
+def perm_rules_history(user: dict = Depends(current_user)):
+    return core.user_rules_history(user)
+
+@app.post("/permissions/rules/rollback")
+def perm_rules_rollback(body: RollbackRequest, user: dict = Depends(current_user)):
+    return core.user_rules_rollback(user, body.version)
+
+@app.patch("/permissions/rules/{rule_id}")
+def perm_update_rule(rule_id: str, body: RuleUpdateRequest, user: dict = Depends(current_user)):
+    return core.user_update_rule(user, rule_id, body.model_dump(exclude_unset=True))
+
+@app.post("/permissions/rules/{rule_id}/enable")
+def perm_enable_rule(rule_id: str, user: dict = Depends(current_user)):
+    return core.user_set_rule_enabled(user, rule_id, True)
+
+@app.post("/permissions/rules/{rule_id}/disable")
+def perm_disable_rule(rule_id: str, user: dict = Depends(current_user)):
+    return core.user_set_rule_enabled(user, rule_id, False)
+
+@app.delete("/permissions/rules/{rule_id}")
+def perm_delete_rule(rule_id: str, user: dict = Depends(current_user)):
+    return core.user_delete_rule(user, rule_id)
+
+@app.get("/permissions/approvals")
+def perm_approvals(status: str | None = None, user: dict = Depends(current_user)):
+    return core.user_list_approvals(user, status)
+
+@app.post("/permissions/approvals/{approval_id}/approve")
+def perm_approve(approval_id: str, body: ApprovalDecisionRequest | None = None, user: dict = Depends(current_user)):
+    return core.user_decide_approval(user, approval_id, True, body.reason if body else "")
+
+@app.post("/permissions/approvals/{approval_id}/deny")
+def perm_deny(approval_id: str, body: ApprovalDecisionRequest | None = None, user: dict = Depends(current_user)):
+    return core.user_decide_approval(user, approval_id, False, body.reason if body else "")
+

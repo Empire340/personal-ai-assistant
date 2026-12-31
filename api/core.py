@@ -2049,8 +2049,7 @@ def _rules_payload(config: dict, **extra) -> dict:
             "settings": config["settings"], **extra}
 
 
-def admin_list_rules(user) -> dict:
-    uid = require_admin(user)
+def _own_list_rules(uid) -> dict:
     assistant = assistant_for(uid)
     try:
         return _rules_payload(assistant.permissions.get_config(uid))
@@ -2058,8 +2057,7 @@ def admin_list_rules(user) -> dict:
         assistant.store.close()
 
 
-def admin_create_rule(user, rule: dict) -> dict:
-    uid = require_admin(user)
+def _own_create_rule(uid, rule: dict) -> dict:
     if not isinstance(rule, dict):
         raise ApiError(422, "Rule must be an object.")
     allowed = {"action_pattern", "effect", "enabled", "description",
@@ -2081,9 +2079,8 @@ def admin_create_rule(user, rule: dict) -> dict:
         assistant.store.close()
 
 
-def admin_update_rule(user, rule_id: str, changes: dict) -> dict:
+def _own_update_rule(uid, rule_id: str, changes: dict) -> dict:
     """Edit a rule, including enable/disable via {"enabled": bool}."""
-    uid = require_admin(user)
     if not isinstance(changes, dict) or not changes:
         raise ApiError(422, "Provide at least one field to update.")
     if "id" in changes or "user_id" in changes:
@@ -2098,12 +2095,11 @@ def admin_update_rule(user, rule_id: str, changes: dict) -> dict:
         assistant.store.close()
 
 
-def admin_set_rule_enabled(user, rule_id: str, enabled: bool) -> dict:
-    return admin_update_rule(user, rule_id, {"enabled": bool(enabled)})
+def _own_set_rule_enabled(uid, rule_id: str, enabled: bool) -> dict:
+    return _own_update_rule(uid, rule_id, {"enabled": bool(enabled)})
 
 
-def admin_delete_rule(user, rule_id: str) -> dict:
-    uid = require_admin(user)
+def _own_delete_rule(uid, rule_id: str) -> dict:
     assistant = assistant_for(uid)
     try:
         config = _perm_call(
@@ -2113,10 +2109,9 @@ def admin_delete_rule(user, rule_id: str) -> dict:
         assistant.store.close()
 
 
-def admin_update_rule_settings(user, settings: dict) -> dict:
+def _own_update_rule_settings(uid, settings: dict) -> dict:
     """Owner settings: approval_ttl_seconds (int|null),
     require_approval_for_sensitive (bool)."""
-    uid = require_admin(user)
     if not isinstance(settings, dict) or not settings:
         raise ApiError(422, "Provide at least one setting to update.")
     assistant = assistant_for(uid)
@@ -2128,8 +2123,7 @@ def admin_update_rule_settings(user, settings: dict) -> dict:
         assistant.store.close()
 
 
-def admin_rules_history(user) -> dict:
-    uid = require_admin(user)
+def _own_rules_history(uid) -> dict:
     assistant = assistant_for(uid)
     try:
         return {"history": assistant.permissions.history(uid)}
@@ -2137,8 +2131,7 @@ def admin_rules_history(user) -> dict:
         assistant.store.close()
 
 
-def admin_rules_rollback(user, version: int) -> dict:
-    uid = require_admin(user)
+def _own_rules_rollback(uid, version: int) -> dict:
     assistant = assistant_for(uid)
     try:
         config = _perm_call(
@@ -2148,8 +2141,7 @@ def admin_rules_rollback(user, version: int) -> dict:
         assistant.store.close()
 
 
-def admin_list_approvals(user, status: str | None = None) -> dict:
-    uid = require_admin(user)
+def _own_list_approvals(uid, status: str | None = None) -> dict:
     assistant = assistant_for(uid)
     try:
         approvals = _perm_call(lambda: assistant.permissions.list_approvals(
@@ -2159,9 +2151,8 @@ def admin_list_approvals(user, status: str | None = None) -> dict:
         assistant.store.close()
 
 
-def admin_decide_approval(user, approval_id: str, approve: bool,
+def _own_decide_approval(uid, approval_id: str, approve: bool,
                           reason: str = "") -> dict:
-    uid = require_admin(user)
     assistant = assistant_for(uid)
     try:
         approval = _perm_call(lambda: assistant.permissions.decide_approval(
@@ -2169,6 +2160,108 @@ def admin_decide_approval(user, approval_id: str, approve: bool,
         return {"approval": _asdict(approval)}
     finally:
         assistant.store.close()
+
+
+# Non-admin own-user endpoints: identity is the verified token's uid only;
+# store/permissions are bound to that uid (RLS in supabase mode), so a
+# user can only ever read/write their own settings/rules/approvals.
+def _verified_uid(user) -> str:
+    uid = str((user or {}).get("id", "")).strip()
+    if not uid:
+        raise ApiError(401, "Sign in required.")
+    return uid
+
+def admin_list_rules(user, *a, **k):
+    return _own_list_rules(require_admin(user), *a, **k)
+
+def user_list_rules(user, *a, **k):
+    return _own_list_rules(_verified_uid(user), *a, **k)
+
+def admin_create_rule(user, *a, **k):
+    return _own_create_rule(require_admin(user), *a, **k)
+
+def user_create_rule(user, *a, **k):
+    return _own_create_rule(_verified_uid(user), *a, **k)
+
+def admin_update_rule(user, *a, **k):
+    return _own_update_rule(require_admin(user), *a, **k)
+
+def user_update_rule(user, *a, **k):
+    return _own_update_rule(_verified_uid(user), *a, **k)
+
+def admin_set_rule_enabled(user, *a, **k):
+    return _own_set_rule_enabled(require_admin(user), *a, **k)
+
+def user_set_rule_enabled(user, *a, **k):
+    return _own_set_rule_enabled(_verified_uid(user), *a, **k)
+
+def admin_delete_rule(user, *a, **k):
+    return _own_delete_rule(require_admin(user), *a, **k)
+
+def user_delete_rule(user, *a, **k):
+    return _own_delete_rule(_verified_uid(user), *a, **k)
+
+def admin_update_rule_settings(user, *a, **k):
+    return _own_update_rule_settings(require_admin(user), *a, **k)
+
+def user_update_rule_settings(user, *a, **k):
+    return _own_update_rule_settings(_verified_uid(user), *a, **k)
+
+def admin_rules_history(user, *a, **k):
+    return _own_rules_history(require_admin(user), *a, **k)
+
+def user_rules_history(user, *a, **k):
+    return _own_rules_history(_verified_uid(user), *a, **k)
+
+def admin_rules_rollback(user, *a, **k):
+    return _own_rules_rollback(require_admin(user), *a, **k)
+
+def user_rules_rollback(user, *a, **k):
+    return _own_rules_rollback(_verified_uid(user), *a, **k)
+
+def admin_list_approvals(user, *a, **k):
+    return _own_list_approvals(require_admin(user), *a, **k)
+
+def user_list_approvals(user, *a, **k):
+    return _own_list_approvals(_verified_uid(user), *a, **k)
+
+def admin_decide_approval(user, *a, **k):
+    return _own_decide_approval(require_admin(user), *a, **k)
+
+def user_decide_approval(user, *a, **k):
+    return _own_decide_approval(_verified_uid(user), *a, **k)
+
+
+_SETTING_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,79}$")
+
+def user_get_settings(user) -> dict:
+    uid = _verified_uid(user)
+    assistant = assistant_for(uid)
+    try:
+        items = assistant.store.list_settings()
+    finally:
+        assistant.store.close()
+    items.pop(ADMIN_CONFIG_SETTING_KEY, None)
+    return {"settings": items}
+
+def user_update_settings(user, settings: dict) -> dict:
+    uid = _verified_uid(user)
+    if not isinstance(settings, dict) or not settings:
+        raise ApiError(422, "Provide at least one setting to update.")
+    for key, value in settings.items():
+        if not _SETTING_KEY_RE.match(str(key)) or key == ADMIN_CONFIG_SETTING_KEY:
+            raise ApiError(422, f"Invalid setting key: {key}")
+        if not isinstance(value, (str, int, float, bool)) or len(str(value)) > 4000:
+            raise ApiError(422, f"Invalid setting value for {key}.")
+    assistant = assistant_for(uid)
+    try:
+        for key, value in settings.items():
+            assistant.store.set_setting(key, str(value).lower() if isinstance(value, bool) else str(value))
+        items = assistant.store.list_settings()
+    finally:
+        assistant.store.close()
+    items.pop(ADMIN_CONFIG_SETTING_KEY, None)
+    return {"settings": items}
 
 
 # --- Personality / intelligence config ------------------------------------
