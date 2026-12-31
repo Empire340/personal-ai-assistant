@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { CSSProperties, FormEvent, useEffect, useRef, useState } from "react";
 import { api, isAbortError, savedToken, streamChat } from "@/lib/api";
 import { takeSharedText } from "@/lib/shareRouting";
 import styles from "./page.module.css";
@@ -10,6 +10,26 @@ type ChatMessage = { id: number; role: "user" | "assistant"; content: string; au
 type HistoryMessage = { id?: number; role: string; content: string; created_at?: string };
 type VoiceResponse = { reply?: string | null; audio_base64?: string | null; format?: string | null; formats?: { mp3?: string; ogg?: string; m4a?: string } | null; audio_error?: string | null };
 const ideas = ["Help me think through a big decision", "Write this in my voice", "What should I focus on today?"];
+
+function PaperPlaneIcon() {
+  return <svg className="premium-send-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="M21.5 2.5 10.8 13.2" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"/><path d="M21.5 2.5 14.7 21.5l-3.9-8.3-8.3-3.9 19-6.8Z" stroke="currentColor" strokeWidth="2.1" strokeLinejoin="round"/></svg>;
+}
+function WaveIcon() {
+  return <svg className="premium-voice-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/></svg>;
+}
+function MicIcon() {
+  return <svg className="premium-voice-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" strokeWidth="2"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>;
+}
+/** Musk AI red orb: scale/glow/waves follow the real audio level
+ *  (mic in, playback out); CSS fallback pulse covers analysers that
+ *  are unavailable (e.g. SpeechRecognition-only browsers). */
+function VoiceOrb({ level, active, speaking }: { level: number; active: boolean; speaking: boolean }) {
+  const style = { "--voice-level": Math.max(0, Math.min(1, level)).toFixed(3) } as CSSProperties;
+  return <div className={`premium-voice-orb${active ? " active" : ""}${speaking ? " speaking" : ""}`} style={style} aria-hidden="true">
+    <span className="premium-voice-wave wave-one"/><span className="premium-voice-wave wave-two"/><span className="premium-voice-wave wave-three"/>
+    <span className="premium-voice-orb-core"><img src="/musk-ai-orb.webp" alt=""/></span>
+  </div>;
+}
 
 function cleanReply(value: string) {
   return value.replace(/\[[^\]]*\]/g, " ").replace(/\s+([,.;!?])/g, "$1").replace(/\s+/g, " ").trim();
@@ -30,7 +50,7 @@ export default function AIPage() {
   const [voiceMenuOpen, setVoiceMenuOpen] = useState(false);
   const [customVoices, setCustomVoices] = useState<{ referenceId: string; name: string }[]>([]);
   const [history, setHistory] = useState<HistoryMessage[]>([]);
-  const [historyState, setHistoryState] = useState(""); const [sidebarOpen,setSidebarOpen]=useState(false); const [sideSearch,setSideSearch]=useState(""); const [plusOpen,setPlusOpen]=useState(false);
+  const [historyState, setHistoryState] = useState(""); const [historyOpen, setHistoryOpen] = useState(false); const [studioOpen, setStudioOpen] = useState(false); const [sidebarOpen,setSidebarOpen]=useState(false); const [sideSearch,setSideSearch]=useState(""); const [plusOpen,setPlusOpen]=useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLFormElement>(null);
@@ -46,7 +66,7 @@ export default function AIPage() {
     onSend: text => { void send(undefined, text); },
     onDictation: text => setInput(text),
   });
-  const listening = live.listening; const speaking = live.speaking;
+  const speaking = live.speaking;
   const nextId = useRef(1); const request = useRef<AbortController | null>(null);
   const frame = useRef<number | null>(null);
   useEffect(() => {
@@ -150,7 +170,7 @@ export default function AIPage() {
     || customVoices.find(v => customVoiceId(v.referenceId) === voiceId)?.name || "Voice";
   async function loadHistory(){const token=savedToken(); if(!token){setHistoryState("Sign in again.");return;} try{const r=await api<{messages:HistoryMessage[]}>("/conversations?limit=1000",{},token); setHistory(r.messages||[]); setHistoryState("");}catch(e){setHistoryState(e instanceof Error?e.message:"Could not load history.");}}
   async function openHistory() {
-    setSidebarOpen(true); setHistoryState("Loading your history…");
+    setSidebarOpen(true); setHistoryOpen(true); setHistoryState("Loading your history…");
     const token = savedToken(); if (!token) { setHistoryState("Sign in again to see your history."); return; }
     try {
       const r = await api<{ messages: HistoryMessage[] }>("/conversations?limit=1000", {}, token);
@@ -235,15 +255,28 @@ export default function AIPage() {
     void send(undefined, message.retryText);
   }
 
-  function toggleMic() {
-    // Composer mic = one-shot dictation (tap, talk, tap to send).
-    // Continuous live conversation lives in the voice panel above.
-    if (live.live) { if (speaking) live.stopSpeaking(); return; }
+  function startLiveFromDock() {
+    setVoiceNote(""); setError("");
+    if (!voiceOn) {
+      setVoiceOn(true);
+      localStorage.setItem("pa_chat_voice_enabled", "1");
+      window.dispatchEvent(new Event("pa-voice-change"));
+    }
+    live.startLive();
+  }
+  function toggleDictation() {
     if (live.dictating) { live.stopDictation(); return; }
     setVoiceNote(""); setError("");
     live.startDictation();
   }
 
+  const voiceActive = speaking || live.live || live.dictating || live.transcribing;
+  const voiceStatus = speaking ? "Speaking — talk or tap Interrupt to cut in"
+    : live.transcribing ? "Transcribing…"
+    : busy && live.live ? "Thinking…"
+    : live.live ? "Live — listening, pause to send"
+    : live.dictating ? "Dictating — tap Stop & send when finished"
+    : voiceOn ? "Voice replies on" : "Voice replies off";
   const sideChats=[...history].reverse().filter(m=>m.role==="user"&&m.content.toLowerCase().includes(sideSearch.toLowerCase()));
   // Plain full-screen chat, like Muse: no cards anywhere. Messages flow
   // on the page itself, composer pinned at the bottom, history in sidebar.
@@ -251,40 +284,43 @@ export default function AIPage() {
   <div className="plain-chat-top">
     <button type="button" className="muse-hamburger" aria-label="Open menu" aria-expanded={sidebarOpen} onClick={()=>{setSidebarOpen(true); void loadHistory();}}>☰</button>
     <span className="plain-chat-title"><span aria-hidden="true">🤖</span> Musk AI</span>
-    <div className="plain-chat-controls">
-      <button type="button" className={`chat-voice-toggle plain-control ${voiceOn ? "on" : ""}`} role="switch" aria-checked={voiceOn} onClick={toggleVoice}><span className="chat-voice-toggle-track"><i/></span> Voice {voiceOn ? "on" : "off"}</button>
-    </div>
   </div>
   {sidebarOpen&&<><button type="button" className="muse-scrim" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}/>
   <aside className="muse-sidebar" aria-label="Chat menu">
     <div className="muse-side-brand"><span aria-hidden="true">🤖</span><b>Musk AI</b><button type="button" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}>×</button></div>
-    <div className="muse-side-search muse-side-search-top"><input value={sideSearch} onChange={e=>setSideSearch(e.target.value)} placeholder="Search" aria-label="Search chats and menu"/><button type="button" aria-label="New chat" title="New chat" onClick={()=>{setMessages([]);setInput("");setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}>✎</button></div><div className="muse-side-scroll">
+    <div className="muse-side-search muse-side-search-top premium-side-new"><button type="button" aria-label="New chat" title="New chat" onClick={()=>{setMessages([]);setInput("");setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}>✎ New chat</button></div><div className="muse-side-scroll">
       <div className="muse-side-label">TABS</div>
       <nav className="muse-side-nav">
         <a className="active" href="/dashboard/ai">🤖 Main chat</a>
       </nav>
+      <div className="premium-history-dropdown">
+        <button type="button" className="premium-history-button" aria-expanded={historyOpen} aria-controls="ai-history-panel" onClick={()=>{const next=!historyOpen; setHistoryOpen(next); if(next) void loadHistory();}}>
+          <span>History</span><span className="premium-history-pill">{historyOpen ? "Close" : "Open"}</span>
+        </button>
+        {historyOpen && <div className="premium-history-panel" id="ai-history-panel">
+          <input value={sideSearch} onChange={e=>setSideSearch(e.target.value)} placeholder="Search history" aria-label="Search history"/>
+          {historyState?<p className="muse-side-note">{historyState}</p>:!sideChats.length?<p className="muse-side-note">No past chats yet.</p>:
+          <div className="muse-side-chats">{sideChats.map((m,i)=><div key={m.id??i} className="muse-side-chat"><button type="button" onClick={()=>{setInput(m.content);setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}><span className={styles.historyTitle}>{m.content}</span><span className={styles.openPill}>Open</span></button>{m.id!=null&&<button type="button" aria-label="Delete history" onClick={()=>void deleteHistoryEntry(m.id)}>×</button>}</div>)}</div>}
+          {history.length>0&&<button type="button" className="muse-clear" onClick={()=>void clearHistory()}>Delete all history</button>}
+        </div>}
+      </div>
       <div className="muse-side-label">MORE</div>
       <nav className="muse-side-nav">
-        <a href="/dashboard">🏠 Home</a><a href="/dashboard/studio">🎙 Studio</a><a href="/dashboard/studio/reply">💬 Reply Studio</a><a href="/dashboard/settings#memory">✦ Library / Memory</a>
-        <a href="/dashboard/studio/voice">🎙 Voice Studio</a>
+        <a href="/dashboard">🏠 Home</a>
       </nav>
-      <div className="muse-side-label">SIDE CHATS · HISTORY</div>
-      {historyState?<p className="muse-side-note">{historyState}</p>:!sideChats.length?<p className="muse-side-note">No past chats yet.</p>:
-      <div className="muse-side-chats">{sideChats.map((m,i)=><div key={m.id??i} className="muse-side-chat"><button type="button" onClick={()=>{setInput(m.content);setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}><span className={styles.historyTitle}>{m.content}</span><span className={styles.openPill}>Open</span></button>{m.id!=null&&<button type="button" aria-label="Delete history" onClick={()=>void deleteHistoryEntry(m.id)}>×</button>}</div>)}</div>}
-      {history.length>0&&<button type="button" className="muse-clear" onClick={()=>void clearHistory()}>Delete all history</button>}
+      <div className="premium-studio-dropdown">
+        <button type="button" className="premium-studio-button" aria-expanded={studioOpen} aria-controls="ai-studio-panel" onClick={()=>setStudioOpen(!studioOpen)}>
+          <span>🎙 Studio</span><span className="premium-studio-pill">{studioOpen ? "Close" : "Open"}</span>
+        </button>
+        {studioOpen && <div className="premium-studio-panel" id="ai-studio-panel">
+          <a href="/dashboard/studio/voice"><span>🎙 Voice Studio</span><span className={styles.openPill}>Open</span></a>
+          <a href="/dashboard/studio/reply"><span>💬 Smart Reply</span><span className={styles.openPill}>Open</span></a>
+          <a href="/dashboard/studio/image"><span>▧ Image Studio</span><span className={styles.openPill}>Open</span></a>
+        </div>}
+      </div>
     </div>
     <div className="muse-settings-bar"><a href="/dashboard/settings">⚙ Settings</a><a href="/dashboard/settings#voices">🎙 Voices</a><a href="/dashboard/settings#profile">👤 Profile</a></div>
   </aside></>}
-  {voiceOn && <div className="plain-voice-strip">
-      {!live.live
-        ? <button type="button" className="plain-text-button" onClick={() => { setVoiceNote(""); live.startLive(); }}>▶ Start live voice</button>
-        : <button type="button" className="plain-text-button" onClick={() => live.stopLive()}>■ End live voice</button>}
-      {speaking && <button type="button" className="plain-text-button" onClick={() => live.stopSpeaking()}>✋ Interrupt</button>}
-      <small>{speaking ? "Speaking — talk or tap Interrupt to cut in" : live.transcribing ? "Transcribing…" : busy ? "Thinking…" : live.live ? "● Live — listening, pause to send" : live.dictating ? "● Dictating — tap the mic to send" : "Voice on — replies are spoken"}</small>
-      {(live.heard || live.interim) && <span className="voice-live-transcript" aria-live="polite">{live.heard}{live.interim && <em>{live.heard ? " " : ""}{live.interim}</em>}</span>}
-      <small>{voiceStatusNote(voiceId)} Voices: <a href="/dashboard/settings#voices">Settings → Voices</a></small>
-      {(voiceNote || live.micError || live.micNote) && <small role="status">{voiceNote || live.micError || live.micNote}</small>}
-    </div>}
   <div className="plain-thread">
     {messages.length === 0
       ? <div className="chat-welcome plain-welcome"><h2>What’s on your mind?</h2><div className="plain-suggestions">{ideas.map(idea => <button key={idea} type="button" onClick={() => send(undefined, idea)}>{idea}</button>)}</div></div>
@@ -296,11 +332,31 @@ export default function AIPage() {
         </div>)}<div ref={bottom}/></div>}
   </div>
   {error && <div className="plain-error" role="alert">{error}</div>}
+  <section className={`premium-voice-dock${voiceActive ? " active" : ""}`} aria-label="Voice controls">
+    <VoiceOrb level={live.audioLevel} active={voiceActive} speaking={speaking}/>
+    <div className="premium-voice-copy">
+      <b>{voiceStatus}</b>
+      {(live.heard || live.interim)
+        ? <span className="voice-live-transcript" aria-live="polite">{live.heard}{live.interim && <em>{live.heard ? " " : ""}{live.interim}</em>}</span>
+        : <small>{voiceStatusNote(voiceId)} <a href="/dashboard/settings#voices">Voices</a></small>}
+      {(voiceNote || live.micError || live.micNote) && <small role="status">{voiceNote || live.micError || live.micNote}</small>}
+    </div>
+    <div className="premium-voice-actions">
+      <button type="button" className={`premium-voice-switch${voiceOn ? " on" : ""}`} role="switch" aria-checked={voiceOn} aria-label="Spoken voice replies" onClick={toggleVoice}>
+        <span className="premium-voice-switch-track"><span className="premium-voice-switch-thumb"><img src="/musk-ai-orb.webp" alt=""/></span></span>
+        <span>Voice {voiceOn ? "On" : "Off"}</span>
+      </button>
+      {!live.dictating && (live.live
+        ? <button type="button" className="premium-voice-action live-on" aria-pressed={true} aria-label="End live voice" onClick={() => live.stopLive()}><WaveIcon/>End live</button>
+        : <button type="button" className="premium-voice-action" aria-pressed={false} aria-label="Start live voice" onClick={startLiveFromDock}><WaveIcon/>Live</button>)}
+      {!live.live && <button type="button" className={`premium-voice-action${live.dictating ? " live-on" : ""}`} aria-pressed={live.dictating} aria-label={live.dictating ? "Stop dictation and send" : "Dictate a message"} onClick={toggleDictation}><MicIcon/>{live.dictating ? "Stop & send" : "Dictate"}</button>}
+      {speaking && <button type="button" className="premium-voice-action interrupt" aria-label="Interrupt the voice reply" onClick={() => live.stopSpeaking()}>Interrupt</button>}
+    </div>
+  </section>
   <form ref={composerRef} className="chat-composer muse-composer plain-composer" onSubmit={e => send(e)}>
-    <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">🎙 Voice note<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/reply">💬 Reply Studio<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/image">🖼 Image Studio<span className={styles.openPill}>Open</span></a></div>}</div>
-    <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={voiceOn ? (live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap the mic to stop and send" : "Talk with the mic, or type here…") : "Message Musk AI…"} rows={1}/>
-    <button type="button" className={`chat-mic-button muse-mic ${listening ? "listening" : ""}`} onClick={toggleMic} aria-label={live.live ? (speaking ? "Interrupt the voice reply" : "Live voice is listening") : live.dictating ? "Stop dictation and send" : "Dictate a message"}>{listening ? "■" : "🎙"}</button>
-    {busy ? <button type="button" className="send-button plain-send" onClick={stopRequest} aria-label="Stop generating">■</button> : <button className="send-button plain-send" disabled={!input.trim()} aria-label="Send message">↑</button>}
+    <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">🎙 Voice note<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/reply">💬 Smart Reply<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/image">🖼 Image Studio<span className={styles.openPill}>Open</span></a></div>}</div>
+    <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={voiceOn ? (live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap Stop & send when finished" : "Talk with Live or Dictate, or type here…") : "Message Musk AI…"} rows={1}/>
+    {busy ? <button type="button" className="send-button plain-send premium-send" onClick={stopRequest} aria-label="Stop generating"><svg className="premium-send-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg></button> : <button className="send-button plain-send premium-send" disabled={!input.trim()} aria-label="Send message"><PaperPlaneIcon/></button>}
   </form>
   </div>;
 }
