@@ -698,7 +698,7 @@ class ProviderStreamAndCapTests(unittest.TestCase):
         self.assertEqual(payload["provider"]["sort"], "latency")
         self.assertEqual(payload["reasoning"],
                          {"effort": "minimal", "exclude": True})
-        self.assertEqual(payload["max_tokens"], 500)
+        self.assertEqual(payload["max_tokens"], 160)  # adaptive short ask
         # Paid fallback entries are dropped: never silently paid.
         self.assertEqual(payload["models"],
                          ["a/fast:free", "openrouter/free"])

@@ -128,7 +128,7 @@ class GeminiGroqChainTests(unittest.TestCase):
         gemini_payload = payloads[0][1]
         self.assertEqual(gemini_payload["model"], "gemini-3.5-flash-lite")
         self.assertTrue(gemini_payload["stream"])
-        self.assertEqual(gemini_payload["reasoning_effort"], "low")
+        self.assertEqual(gemini_payload["reasoning_effort"], "minimal")
         self.assertNotIn("provider", gemini_payload)  # OpenRouter-only
         cf_payload = payloads[1][1]
         self.assertEqual(cf_payload["model"],

@@ -42,7 +42,7 @@ class UserEndpoints(unittest.TestCase):
         store=SupabaseStore({"id":uid,"token":jwt(uid)},url="https://x.example",anon_key="k")
         body=json.dumps({"code":"42703","message":f"column messages.foo does not exist for {uid} a@example.com","hint":"check"}).encode()
         err=urllib.error.HTTPError("u",400,"bad",{},io.BytesIO(body))
-        with mock.patch("urllib.request.urlopen",side_effect=err):
+        with mock.patch("personal_ai.supabase_store.open_request",side_effect=err):
             with self.assertRaises(SupabaseStoreError) as cm:
                 store.recent_messages(5)
         msg=str(cm.exception)
