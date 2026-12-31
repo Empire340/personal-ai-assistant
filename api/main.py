@@ -88,6 +88,16 @@ def health_backend_evidence():
     return core.backend_evidence()
 
 
+@app.get("/auth/google-url")
+def google_url(origin: str = ""):
+    """Google sign-up/sign-in start URL (Supabase OAuth).
+
+    `origin` must exactly match a PA_CORS_ORIGINS entry; the callback
+    is always that origin + /sign-in. No open redirect.
+    """
+    return core.google_auth_url(origin)
+
+
 @app.post("/auth/sign-in")
 def sign_in(body: Credentials):
     return core.sign_in(body.email, body.password)

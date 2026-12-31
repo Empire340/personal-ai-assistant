@@ -250,6 +250,40 @@ def _session_payload(res: dict) -> dict:
     }
 
 
+def _allowed_origins() -> list[str]:
+    raw = os.environ.get(
+        "PA_CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000")
+    return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+
+
+def google_auth_url(origin: str) -> dict:
+    """Supabase Google OAuth authorize URL for an allowed frontend.
+
+    The redirect target is built only from an origin exactly listed in
+    PA_CORS_ORIGINS (the same allowlist CORS uses), plus the fixed
+    /sign-in callback path — a caller-supplied URL is never echoed, so
+    this cannot be used as an open redirect. Google sign-up and
+    sign-in are the same Supabase flow: a first Google login creates
+    the account.
+    """
+    _require_auth_configured()
+    candidate = (origin or "").strip().rstrip("/")
+    parsed = urllib.parse.urlparse(candidate)
+    if (parsed.scheme not in ("http", "https") or not parsed.netloc
+            or parsed.path or parsed.query or parsed.fragment
+            or parsed.username or parsed.password
+            or candidate not in _allowed_origins()):
+        raise ApiError(400, "This site is not allowed for Google "
+                            "sign-in.")
+    supabase_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+    query = urllib.parse.urlencode({
+        "provider": "google",
+        "redirect_to": candidate + "/sign-in",
+    })
+    return {"url": f"{supabase_url}/auth/v1/authorize?{query}"}
+
+
 def sign_in(email: str, password: str) -> dict:
     _require_auth_configured()
     if not email.strip() or not password:
