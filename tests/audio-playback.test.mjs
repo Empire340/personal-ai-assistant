@@ -48,6 +48,14 @@ assert.match(voices, /started but never finished/);
 assert.match(voices, /speakBrowserOnce\(text, gen, 1\)/);
 assert.match(voices, /synth\.resume\(\)/);
 
+// Availability probe: API presence alone is not enough — an empty
+// voice list (cloud browser) means no browser fallback, so the page
+// must not abort Fish at 3s.
+assert.match(voices, /browserSpeechAvailable: \(\) => Promise<boolean>;/);
+assert.match(voices, /async function browserSpeechAvailable\(\): Promise<boolean>/);
+assert.match(voices, /return \(await waitForVoices\(synth, 1200\)\)\.length > 0;/);
+assert.match(page, /fishWaitMs\(firstSentence, available\)/);
+
 // Detailed status: Fish reason + browser reason reach the user,
 // generic "couldn't play" alone is gone.
 assert.match(page, /Fish: \$\{outcome\.error\}; browser speech: \$\{spoken\.reason\}/);

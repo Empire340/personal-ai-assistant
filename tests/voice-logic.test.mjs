@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { isEcho, normalizeSpeech, presetFallbackNote, shouldBargeIn, silenceDelayMs, isSpeechLevel, shouldFinishUtterance, preferredRecorderMime, extractSentences, detectVoiceAction, isPureVoiceCommand, FISH_FIRST_SENTENCE_WAIT_MS } from "../web/lib/voiceLogic.ts";
+import { isEcho, normalizeSpeech, presetFallbackNote, shouldBargeIn, silenceDelayMs, isSpeechLevel, shouldFinishUtterance, preferredRecorderMime, extractSentences, detectVoiceAction, isPureVoiceCommand, FISH_FIRST_SENTENCE_WAIT_MS, FISH_SENTENCE_WAIT_MS, FISH_FIRST_SENTENCE_NO_BROWSER_WAIT_MS, FISH_SENTENCE_NO_BROWSER_WAIT_MS, fishWaitMs } from "../web/lib/voiceLogic.ts";
 // echo: mic hearing the AI reply must not send or barge in
 assert.equal(isEcho("hello musk", "Hello, Musk! How are you?", true), true);
 assert.equal(shouldBargeIn("hello musk", "Hello, Musk! How are you?", true), false);
@@ -43,3 +43,14 @@ assert.equal(detectVoiceAction("Write a voice note about my day"), null);
 assert.equal(isPureVoiceCommand("Can you respond back to me in voice?"), true);
 assert.equal(isPureVoiceCommand("Turn voice on and tell me a long story about rockets and space"), false);
 assert.ok(FISH_FIRST_SENTENCE_WAIT_MS <= 3000);
+// Fish deadline: short only when browser speech has real voices to
+// fall back to; with no browser voices Fish is the only audio path,
+// so it gets 20s first sentence / 12s later instead of a 3s abort.
+assert.equal(FISH_FIRST_SENTENCE_WAIT_MS, 3000);
+assert.equal(FISH_SENTENCE_WAIT_MS, 8000);
+assert.equal(FISH_FIRST_SENTENCE_NO_BROWSER_WAIT_MS, 20000);
+assert.equal(FISH_SENTENCE_NO_BROWSER_WAIT_MS, 12000);
+assert.equal(fishWaitMs(true, true), 3000);
+assert.equal(fishWaitMs(false, true), 8000);
+assert.equal(fishWaitMs(true, false), 20000);
+assert.equal(fishWaitMs(false, false), 12000);

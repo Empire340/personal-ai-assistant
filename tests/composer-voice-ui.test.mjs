@@ -34,15 +34,29 @@ assert.match(css, /\.composer-main\{display:flex/);
 assert.match(page, /spokenRepliesRef\.current/);
 assert.match(page, /detectVoiceAction\(message\)/);
 assert.match(page, /isPureVoiceCommand\(message\)/);
-// Audible guarantee: Fish raced against a short wait, browser
-// speech fallback, late Fish abandoned (no duplicate speech).
-assert.match(page, /FISH_FIRST_SENTENCE_WAIT_MS/);
+// Audible guarantee: Fish deadline depends on whether browser
+// speech really has voices (3s/8s with fallback, 20s/12s without),
+// late Fish abandoned (no duplicate speech), generating status and
+// Interrupt shown while waiting, cancel aborts Fish immediately.
+assert.match(page, /fishWaitMs\(firstSentence, available\)/);
+assert.match(page, /live\.browserSpeechAvailable\(\)/);
+assert.match(page, /awaitFishOutcome\(fish, true\)/);
+assert.match(page, /awaitFishOutcome\(fish, firstSentence\)/);
+assert.ok(!page.includes("FISH_FIRST_SENTENCE_WAIT_MS"),
+  "no unconditional 3s Fish abort in page");
 assert.match(page, /live\.speakBrowser\(text\)/);
 assert.match(page, /controller\.abort\(\);\s*await speakBrowser\(outcome\.error\);/);
 assert.match(voices, /speechSynthesis/);
 assert.match(voices, /function speakBrowser/);
+assert.match(voices, /async function browserSpeechAvailable/);
+assert.match(voices, /waitForVoices\(synth, 1200\)/);
 assert.match(voices, /window\.speechSynthesis\?\.cancel\(\)/);
-assert.match(page, /onInterrupt: \(\) => \{ speechGenRef\.current\+\+; \}/);
+assert.match(page, /onInterrupt: \(\) => \{ cancelVoiceGeneration\(\); \}/);
+assert.match(page, /voiceGenerating \? "Generating voice…"/);
+assert.match(page, /\(speaking \|\| voiceGenerating\) && <button[^>]*aria-label="Interrupt the voice reply"/);
+assert.match(page, /fishControllersRef\.current\.forEach\(controller => controller\.abort\(\)\)/);
+assert.match(page, /cancelVoiceGeneration\(\); live\.stopSpeaking\(\);/);
+assert.match(page, /cancelVoiceGeneration\(\);\s*live\.stopLive\(\);/);
 assert.match(page, /live\.playReply\(outcome\.url, text, outcome\.blob\)/);
 assert.match(voices, /onSend: \(text: string, mode: "live" \| "dictation"\) => void;/);
 assert.match(page, /aria-label="Start live voice"/);
