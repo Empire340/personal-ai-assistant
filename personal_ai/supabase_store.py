@@ -10,7 +10,9 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import logging
 import os
+import re
 import sqlite3
 import urllib.error
 import urllib.parse
@@ -21,6 +23,26 @@ from uuid import UUID
 
 from .auth import refresh_session
 from .store import Memory, _now, tokens
+
+
+log = logging.getLogger(__name__)
+
+
+def _sanitized_pg_error(exc) -> str:
+    """PostgREST code/message only, scrubbed (no tokens/UUIDs/emails)."""
+    try:
+        data = json.loads(exc.read() or b"{}")
+    except Exception:
+        return ""
+    parts = []
+    for key in ("code", "message", "hint"):
+        val = str(data.get(key) or "").strip()
+        if val:
+            val = re.sub(r"[0-9a-fA-F-]{36}", "<id>", val)
+            val = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", val)
+            val = re.sub(r"eyJ[\w.-]+", "<token>", val)
+            parts.append(f"{key}={val[:160]}")
+    return " ".join(parts)
 
 
 class SupabaseStoreError(RuntimeError):
@@ -99,9 +121,16 @@ class SupabaseStore:
                 try:
                     return self._request_once(method, table, query=query, body=body, prefer=prefer)
                 except urllib.error.HTTPError as retry:
+                    detail = _sanitized_pg_error(retry)
+                    log.warning("supabase %s %s HTTP %s %s", method, table, retry.code, detail)
                     raise SupabaseStoreError(
-                        f"Supabase request failed with HTTP {retry.code}") from None
-            raise SupabaseStoreError(f"Supabase request failed with HTTP {exc.code}") from None
+                        f"Supabase request failed with HTTP {retry.code}"
+                        + (f" ({detail})" if detail else "")) from None
+            detail = _sanitized_pg_error(exc)
+            log.warning("supabase %s %s HTTP %s %s", method, table, exc.code, detail)
+            raise SupabaseStoreError(
+                f"Supabase request failed with HTTP {exc.code}"
+                + (f" ({detail})" if detail else "")) from None
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
             raise SupabaseStoreError("Could not complete the Supabase data request") from None
 
@@ -118,6 +147,11 @@ class SupabaseStore:
         self._request("POST", "app_settings", query={"on_conflict": "user_id,key"},
                       body={"user_id": self.user_id, "key": key, "value": value},
                       prefer="resolution=merge-duplicates,return=minimal")
+
+    def list_settings(self) -> dict:
+        rows = self._request("GET", "app_settings", query=self._owned(
+            select="key,value", order="key.asc"))
+        return {r["key"]: r["value"] for r in rows}
 
     def get_bool(self, key: str, default: bool = True) -> bool:
         raw = self.get_setting(key)

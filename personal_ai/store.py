@@ -128,6 +128,10 @@ class Store:
         row = self.conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
         return row["value"] if row else default
 
+    def list_settings(self) -> dict:
+        return {r[0]: r[1] for r in self.conn.execute(
+            "SELECT key, value FROM settings ORDER BY key")}
+
     def set_setting(self, key: str, value: str) -> None:
         self.conn.execute(
             "INSERT INTO settings(key, value) VALUES (?, ?) "
