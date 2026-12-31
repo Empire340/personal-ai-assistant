@@ -35,13 +35,29 @@ function VoiceOrb({ level, active, speaking }: { level: number; active: boolean;
 function cleanReply(value: string) {
   return value.replace(/\[[^\]]*\]/g, " ").replace(/\s+([,.;!?])/g, "$1").replace(/\s+/g, " ").trim();
 }
-function makeAudioUrl(value: string, format?: string | null) {
+function makeAudioBlob(value: string, format?: string | null) {
   const match = value.match(/^data:([^;,]+)?;base64,([\s\S]*)$/);
-  const raw = match ? match[2] : value;
+  const raw = (match ? match[2] : value).replace(/\s/g, "");
   const mimeByFormat: Record<string, string> = { mp3: "audio/mpeg", ogg: "audio/ogg", opus: "audio/ogg; codecs=opus", wav: "audio/wav", m4a: "audio/mp4" };
   const mime = match?.[1] || mimeByFormat[(format || "mp3").toLowerCase()] || "audio/mpeg";
-  const bytes = Uint8Array.from(atob(raw), character => character.charCodeAt(0));
-  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    bytes = Uint8Array.from(atob(raw), character => character.charCodeAt(0)) as Uint8Array<ArrayBuffer>;
+  } catch {
+    throw new Error("Fish returned audio that was not valid base64.");
+  }
+  if (bytes.length < 256) {
+    throw new Error(`Fish returned only ${bytes.length} bytes of audio.`);
+  }
+  // Keep the Blob itself: WebAudio decodeAudioData(buffer) is the
+  // autoplay-proof playback path, the object URL is the element path.
+  const blob = new Blob([bytes], { type: mime });
+  return { url: URL.createObjectURL(blob), blob };
+}
+function safeVoiceReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error || "");
+  return message.replace(/\s+/g, " ").trim().slice(0, 180)
+    || "unknown voice error";
 }
 
 export default function AIPage() {
@@ -186,11 +202,15 @@ export default function AIPage() {
 
 
   /** Speak a short app confirmation: selected Fish voice if it is
-   *  quick, browser speech otherwise — never silence, never twice. */
+   *  quick, browser speech otherwise — never silence, never twice.
+   *  Playback failure is reported with its real reason, and a Fish
+   *  clip that cannot play falls back to browser speech in the
+   *  same queue slot (handled inside useLiveVoice). */
   async function speakConfirmation(text: string, replyId: number,
       token: string, speechGen: number) {
     const controller = new AbortController();
-    const fish = (async () => {
+    type FishOutcome = { url: string; blob?: Blob; error: string };
+    const fish: Promise<FishOutcome> = (async () => {
       const referenceId = referenceIdFor(voiceId);
       const result = await api<VoiceResponse>("/voice", {
         method: "POST",
@@ -200,33 +220,47 @@ export default function AIPage() {
       }, token);
       const encoded = result.audio_base64?.trim()
         || result.formats?.mp3 || "";
-      if (!encoded) throw new Error("no audio");
-      return makeAudioUrl(encoded, result.format || "mp3");
-    })();
+      if (!encoded) throw new Error(result.audio_error
+        || "Fish returned no audio.");
+      return { ...makeAudioBlob(encoded, result.format || "mp3"), error: "" };
+    })().catch(error => ({ url: "", error: safeVoiceReason(error) }));
     const outcome = await Promise.race([
-      fish.then(url => ({ url })).catch(() => ({ url: "" })),
-      new Promise<{ url: string }>(resolve =>
-        setTimeout(() => resolve({ url: "" }),
+      fish,
+      new Promise<FishOutcome>(resolve =>
+        setTimeout(() => resolve({ url: "",
+          error: `Fish took longer than ${FISH_FIRST_SENTENCE_WAIT_MS / 1000}s` }),
           FISH_FIRST_SENTENCE_WAIT_MS)),
     ]);
     if (speechGen !== speechGenRef.current
       || !spokenRepliesRef.current) { controller.abort(); return; }
     if (outcome.url) {
       urls.current.push(outcome.url);
-      live.playReply(outcome.url, text);
+      const played = await live.playReply(outcome.url, text, outcome.blob);
+      if (!played.ok && played.reason !== "interrupted"
+        && speechGen === speechGenRef.current) {
+        patchMessage(replyId, { audioNote:
+          `Voice is on, but audio couldn't play here — ${played.reason}. Tap Live or Send, then ask again.` });
+      }
       return;
     }
     controller.abort();
-    const ok = await live.speakBrowser(text);
-    if (!ok && speechGen === speechGenRef.current) {
+    const spoken = await live.speakBrowser(text);
+    if (!spoken.ok && spoken.reason !== "interrupted"
+      && speechGen === speechGenRef.current) {
       patchMessage(replyId, { audioNote:
-        "Voice is on, but neither the selected voice nor browser speech could play here. Check sound/browser speech settings." });
+        `Voice is on, but couldn't play audio — Fish: ${outcome.error}; browser speech: ${spoken.reason}. Tap Live or Send, then ask again.` });
     }
   }
 
   async function send(event?: FormEvent, text = input,
-      spoken = spokenRepliesRef.current) {
+      spoken = spokenRepliesRef.current, userGesture = Boolean(event)) {
     event?.preventDefault(); const message = text.trim(); if (!message) return;
+    // CRITICAL (typed "voice on" / Paris failures): unlock audio
+    // synchronously in the Send/Enter tap itself. Previously only
+    // Live/Dictate unlocked, so a typed command's confirmation was
+    // attempted seconds later with no user activation and both
+    // element play() and speechSynthesis were blocked on iOS/Chrome.
+    if (userGesture) live.unlockAudio();
     // App actions execute deterministically, whatever the model
     // would say: voice on/off and end-live are real switches.
     const action = detectVoiceAction(message);
@@ -289,12 +323,13 @@ export default function AIPage() {
       ttsChain = ttsChain.then(async () => {
         if (speechGen !== speechGenRef.current
           || !spokenRepliesRef.current) return;
-        const speakBrowser = async () => {
+        const speakBrowser = async (fishReason = "") => {
           speechState.fallback = true;
-          const ok = await live.speakBrowser(text);
-          if (!ok && speechGen === speechGenRef.current) {
+          const spokenResult = await live.speakBrowser(text);
+          if (!spokenResult.ok && spokenResult.reason !== "interrupted"
+            && speechGen === speechGenRef.current) {
             patchMessage(replyId, { audioNote:
-              "Voice could not speak this reply (selected voice and browser speech both unavailable); the text above is complete." });
+              `Couldn't play audio — ${fishReason ? `Fish: ${fishReason}; ` : ""}browser speech: ${spokenResult.reason}. The text above is complete; tap Live or Send, then ask again.` });
           }
         };
         // Once browser speech takes over a reply it finishes it:
@@ -305,8 +340,8 @@ export default function AIPage() {
           ? FISH_FIRST_SENTENCE_WAIT_MS : FISH_SENTENCE_WAIT_MS;
         speechState.first = false;
         const controller = new AbortController();
-        let settled = false;
-        const fish = (async () => {
+        type FishOutcome = { url: string; blob?: Blob; error: string };
+        const fish: Promise<FishOutcome> = (async () => {
           const referenceId = referenceIdFor(voiceId);
           const result = await api<VoiceResponse>("/voice", {
             method: "POST",
@@ -318,26 +353,36 @@ export default function AIPage() {
           const encoded = result.audio_base64?.trim()
             || result.formats?.mp3 || "";
           if (!encoded) throw new Error(result.audio_error
-            || "Voice audio was not returned.");
-          return makeAudioUrl(encoded, result.format || "mp3");
-        })();
+            || "Fish returned no audio.");
+          return { ...makeAudioBlob(encoded, result.format || "mp3"), error: "" };
+        })().catch(error => ({ url: "", error: safeVoiceReason(error) }));
         const outcome = await Promise.race([
-          fish.then(url => ({ url })).catch(() => ({ url: "" })),
-          new Promise<{ url: string }>(resolve =>
-            setTimeout(() => resolve({ url: "" }), waitMs)),
+          fish,
+          new Promise<FishOutcome>(resolve =>
+            setTimeout(() => resolve({ url: "",
+              error: `Fish took longer than ${waitMs / 1000}s` }), waitMs)),
         ]);
-        if (settled) return;
-        settled = true;
         if (speechGen !== speechGenRef.current
           || !spokenRepliesRef.current) { controller.abort(); return; }
         if (outcome.url) {
           urls.current.push(outcome.url);
-          live.playReply(outcome.url, text);
+          // Do not await playback here: next sentence generates
+          // while this speaks. Failure still surfaces with reason;
+          // hook falls back to browser speech in the same slot.
+          void live.playReply(outcome.url, text, outcome.blob)
+            .then(played => {
+              if (!played.ok && played.reason !== "interrupted"
+                && speechGen === speechGenRef.current) {
+                speechState.fallback = true;
+                patchMessage(replyId, { audioNote:
+                  `Couldn't play audio — ${played.reason}. The text above is complete; tap Live or Send, then ask again.` });
+              }
+            });
         } else {
           // Fish failed or too slow: speak now with browser speech
           // and abandon the Fish request so it cannot duplicate.
           controller.abort();
-          await speakBrowser();
+          await speakBrowser(outcome.error);
         }
       });
     };
@@ -388,11 +433,13 @@ export default function AIPage() {
   function retry(message: ChatMessage) {
     if (busy || !message.retryText) return;
     setMessages(prev => prev.filter(item => item.id !== message.id && item.id !== message.id - 1));
-    void send(undefined, message.retryText, Boolean(message.spokenReply && spokenRepliesRef.current));
+    live.unlockAudio();
+    void send(undefined, message.retryText, Boolean(message.spokenReply && spokenRepliesRef.current), true);
   }
 
   function startLiveFromComposer() {
     // Clicking Live is the switch: voice replies turn on themselves.
+    live.unlockAudio();
     setError("");
     liveRef.current = true;
     spokenRepliesRef.current = true;
@@ -405,6 +452,7 @@ export default function AIPage() {
     live.stopLive();
   }
   function toggleDictation() {
+    live.unlockAudio();
     if (live.dictating) { live.stopDictation(); return; }
     setError("");
     live.startDictation();
@@ -463,7 +511,7 @@ export default function AIPage() {
   </aside></>}
   <div className="plain-thread">
     {messages.length === 0
-      ? <div className="chat-welcome plain-welcome"><h2>What’s on your mind?</h2><div className="plain-suggestions">{ideas.map(idea => <button key={idea} type="button" onClick={() => send(undefined, idea)}>{idea}</button>)}</div></div>
+      ? <div className="chat-welcome plain-welcome"><h2>What’s on your mind?</h2><div className="plain-suggestions">{ideas.map(idea => <button key={idea} type="button" onClick={() => void send(undefined, idea, spokenRepliesRef.current, true)}>{idea}</button>)}</div></div>
       : <div className="message-list plain-messages">{messages.map(m => <div className={`chat-message plain-message ${m.role}`} key={m.id}>
           {m.pending && !m.content
             ? <p className="typing" aria-label="Your AI is thinking"><i/><i/><i/></p>
@@ -479,7 +527,7 @@ export default function AIPage() {
     </div>}
     <div className="composer-main">
     <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">🎙 Voice note<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/reply">💬 Smart Reply<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/image">🖼 Image Studio<span className={styles.openPill}>Open</span></a></div>}</div>
-    <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder={live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap Stop & send when finished" : "Message Musk AI…"} rows={1}/>
+    <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(undefined, input, spokenRepliesRef.current, true); } }} placeholder={live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap Stop & send when finished" : "Message Musk AI…"} rows={1}/>
     <div className="composer-voice-actions" aria-label="Voice controls">
       {!live.dictating && (live.live
         ? <button type="button" className="premium-voice-action live-on" aria-pressed={true} aria-label="End live voice" onClick={endLiveFromComposer}><WaveIcon/>End live</button>
