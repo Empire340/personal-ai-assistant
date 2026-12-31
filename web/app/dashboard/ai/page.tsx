@@ -5,7 +5,7 @@ import { api, isAbortError, savedToken, streamChat } from "@/lib/api";
 import { takeSharedText } from "@/lib/shareRouting";
 import styles from "./page.module.css";
 import { loadCustomVoices, loadSelectedVoice, referenceIdFor, saveSelectedVoice, useLiveVoice } from "@/lib/voices";
-import { extractSentences } from "@/lib/voiceLogic";
+import { detectVoiceAction, extractSentences, FISH_FIRST_SENTENCE_WAIT_MS, FISH_SENTENCE_WAIT_MS, isPureVoiceCommand } from "@/lib/voiceLogic";
 
 type ChatMessage = { id: number; role: "user" | "assistant"; content: string; audioNote?: string; pending?: boolean; failed?: boolean; retryText?: string; spokenReply?: boolean };
 type HistoryMessage = { id?: number; role: string; content: string; created_at?: string };
@@ -58,13 +58,23 @@ export default function AIPage() {
   const bottom = useRef<HTMLDivElement>(null);
   const urls = useRef<string[]>([]);
   const busyRef = useRef(false); const queuedRef = useRef<{ text: string; spoken: boolean } | null>(null); const liveRef = useRef(false);
+  // Spoken replies are an app action the user/model conversation can
+  // switch: Live turns it on, "voice off" turns it off while live
+  // listening continues, "voice on" turns it back on for typed too.
+  const spokenRepliesRef = useRef(false);
+  const speechGenRef = useRef(0);
   // Live voice: continuous listening, pause-to-send, auto-play reply,
   // talk-over/tap barge-in. Dictation updates the composer as you talk.
   const live = useLiveVoice({
     // Live utterances always get a spoken reply automatically;
     // dictation only sends text. No Voice on/off switch exists.
-    onSend: (text, mode) => { void send(undefined, text, mode === "live"); },
+    // Live turns spoken replies on; "voice off" turns them off
+    // while listening continues; explicit voice-on also covers
+    // typed/dictated replies until switched off or live ends.
+    onSend: text => { void send(undefined, text,
+      spokenRepliesRef.current); },
     onDictation: text => setInput(text),
+    onInterrupt: () => { speechGenRef.current++; },
   });
   useEffect(() => { liveRef.current = live.live; }, [live.live]);
   const speaking = live.speaking;
@@ -150,7 +160,6 @@ export default function AIPage() {
   function patchMessage(id: number, patch: Partial<ChatMessage>) {
     setMessages(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
   }
-  const speechGenRef = useRef(0);
   function stopRequest() { speechGenRef.current++; live.stopSpeaking(); request.current?.abort(); }
 
   async function loadHistory(){const token=savedToken(); if(!token){setHistoryState("Sign in again.");return;} try{const r=await api<{messages:HistoryMessage[]}>("/conversations?limit=1000",{},token); setHistory(r.messages||[]); setHistoryState("");}catch(e){setHistoryState(e instanceof Error?e.message:"Could not load history.");}}
@@ -176,8 +185,81 @@ export default function AIPage() {
   }
 
 
-  async function send(event?: FormEvent, text = input, spoken = liveRef.current) {
+  /** Speak a short app confirmation: selected Fish voice if it is
+   *  quick, browser speech otherwise — never silence, never twice. */
+  async function speakConfirmation(text: string, replyId: number,
+      token: string, speechGen: number) {
+    const controller = new AbortController();
+    const fish = (async () => {
+      const referenceId = referenceIdFor(voiceId);
+      const result = await api<VoiceResponse>("/voice", {
+        method: "POST",
+        body: JSON.stringify({ text, preview: true,
+          ...(referenceId ? { reference_id: referenceId } : {}) }),
+        timeoutMs: 30_000, signal: controller.signal,
+      }, token);
+      const encoded = result.audio_base64?.trim()
+        || result.formats?.mp3 || "";
+      if (!encoded) throw new Error("no audio");
+      return makeAudioUrl(encoded, result.format || "mp3");
+    })();
+    const outcome = await Promise.race([
+      fish.then(url => ({ url })).catch(() => ({ url: "" })),
+      new Promise<{ url: string }>(resolve =>
+        setTimeout(() => resolve({ url: "" }),
+          FISH_FIRST_SENTENCE_WAIT_MS)),
+    ]);
+    if (speechGen !== speechGenRef.current
+      || !spokenRepliesRef.current) { controller.abort(); return; }
+    if (outcome.url) {
+      urls.current.push(outcome.url);
+      live.playReply(outcome.url, text);
+      return;
+    }
+    controller.abort();
+    const ok = await live.speakBrowser(text);
+    if (!ok && speechGen === speechGenRef.current) {
+      patchMessage(replyId, { audioNote:
+        "Voice is on, but neither the selected voice nor browser speech could play here. Check sound/browser speech settings." });
+    }
+  }
+
+  async function send(event?: FormEvent, text = input,
+      spoken = spokenRepliesRef.current) {
     event?.preventDefault(); const message = text.trim(); if (!message) return;
+    // App actions execute deterministically, whatever the model
+    // would say: voice on/off and end-live are real switches.
+    const action = detectVoiceAction(message);
+    if (action === "voice-on") { spokenRepliesRef.current = true; spoken = true; }
+    if (action === "voice-off") {
+      spokenRepliesRef.current = false; spoken = false;
+      speechGenRef.current++; live.stopSpeaking();
+    }
+    if (action === "end-live") {
+      spokenRepliesRef.current = false; spoken = false;
+      endLiveFromComposer();
+    }
+    if (action && isPureVoiceCommand(message) && !busyRef.current) {
+      const token = savedToken();
+      const confirmation = action === "voice-on"
+        ? "Voice is on. I'll speak my replies from now on — ask me anything."
+        : action === "voice-off"
+          ? (liveRef.current
+            ? "Voice is off. I'll reply in text only, and live listening stays on."
+            : "Voice is off. I'll reply in text only.")
+          : "Live voice ended.";
+      const userId = nextId.current++; const replyId = nextId.current++;
+      setInput(""); setError("");
+      setMessages(prev => [...prev,
+        { id: userId, role: "user", content: message },
+        { id: replyId, role: "assistant", content: confirmation,
+          spokenReply: action === "voice-on" }]);
+      if (action === "voice-on" && token) {
+        const speechGen = ++speechGenRef.current;
+        void speakConfirmation(confirmation, replyId, token, speechGen);
+      }
+      return;
+    }
     if (busyRef.current) { queuedRef.current = { text: message, spoken }; return; } // talked over thinking: send next
     const token = savedToken(); if (!token) { setError("You’re not signed in. Sign in again to chat."); return; }
     // Optimistic: the question and an empty reply bubble appear instantly;
@@ -200,32 +282,62 @@ export default function AIPage() {
     let spokenSeen = 0;
     let speechTail = "";
     let ttsChain: Promise<void> = Promise.resolve();
+    const speechState = { fallback: false, first: true };
     const queueSentence = (sentence: string) => {
       const text = sentence.trim();
       if (!text) return;
       ttsChain = ttsChain.then(async () => {
-        if (speechGen !== speechGenRef.current || !liveRef.current) return;
-        try {
+        if (speechGen !== speechGenRef.current
+          || !spokenRepliesRef.current) return;
+        const speakBrowser = async () => {
+          speechState.fallback = true;
+          const ok = await live.speakBrowser(text);
+          if (!ok && speechGen === speechGenRef.current) {
+            patchMessage(replyId, { audioNote:
+              "Voice could not speak this reply (selected voice and browser speech both unavailable); the text above is complete." });
+          }
+        };
+        // Once browser speech takes over a reply it finishes it:
+        // consistent voice, and a late Fish result can never
+        // duplicate a sentence already spoken.
+        if (speechState.fallback) { await speakBrowser(); return; }
+        const waitMs = speechState.first
+          ? FISH_FIRST_SENTENCE_WAIT_MS : FISH_SENTENCE_WAIT_MS;
+        speechState.first = false;
+        const controller = new AbortController();
+        let settled = false;
+        const fish = (async () => {
           const referenceId = referenceIdFor(voiceId);
           const result = await api<VoiceResponse>("/voice", {
             method: "POST",
             body: JSON.stringify({ text, preview: true,
               ...(referenceId ? { reference_id: referenceId } : {}) }),
-            timeoutMs: 120_000,
+            timeoutMs: 30_000,
+            signal: controller.signal,
           }, token);
           const encoded = result.audio_base64?.trim()
             || result.formats?.mp3 || "";
           if (!encoded) throw new Error(result.audio_error
             || "Voice audio was not returned.");
-          if (speechGen !== speechGenRef.current || !liveRef.current) return;
-          const url = makeAudioUrl(encoded, result.format || "mp3");
-          urls.current.push(url);
-          live.playReply(url, text);
-        } catch (e) {
-          if (speechGen === speechGenRef.current) {
-            patchMessage(replyId, { audioNote:
-              "Voice could not speak this reply; the text above is complete." });
-          }
+          return makeAudioUrl(encoded, result.format || "mp3");
+        })();
+        const outcome = await Promise.race([
+          fish.then(url => ({ url })).catch(() => ({ url: "" })),
+          new Promise<{ url: string }>(resolve =>
+            setTimeout(() => resolve({ url: "" }), waitMs)),
+        ]);
+        if (settled) return;
+        settled = true;
+        if (speechGen !== speechGenRef.current
+          || !spokenRepliesRef.current) { controller.abort(); return; }
+        if (outcome.url) {
+          urls.current.push(outcome.url);
+          live.playReply(outcome.url, text);
+        } else {
+          // Fish failed or too slow: speak now with browser speech
+          // and abandon the Fish request so it cannot duplicate.
+          controller.abort();
+          await speakBrowser();
         }
       });
     };
@@ -276,17 +388,19 @@ export default function AIPage() {
   function retry(message: ChatMessage) {
     if (busy || !message.retryText) return;
     setMessages(prev => prev.filter(item => item.id !== message.id && item.id !== message.id - 1));
-    void send(undefined, message.retryText, Boolean(message.spokenReply && liveRef.current));
+    void send(undefined, message.retryText, Boolean(message.spokenReply && spokenRepliesRef.current));
   }
 
   function startLiveFromComposer() {
     // Clicking Live is the switch: voice replies turn on themselves.
     setError("");
     liveRef.current = true;
+    spokenRepliesRef.current = true;
     live.startLive();
   }
   function endLiveFromComposer() {
     liveRef.current = false;
+    spokenRepliesRef.current = false;
     speechGenRef.current++;
     live.stopLive();
   }
