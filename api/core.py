@@ -2096,13 +2096,170 @@ from personal_ai.permissions import PermissionError_ as _PermissionError
 
 DEFAULT_ADMIN_EMAIL = "muskbillboard@gmail.com"
 ADMIN_CONFIG_SETTING_KEY = "admin_personality_intelligence_config"
+GLOBAL_MODEL_SETTING_KEY = "model_selection"
 
 DEFAULT_ADMIN_CONFIG = {
     "personality": {"name": "T-Wise", "tone": "", "style": "",
                     "instructions": ""},
-    "intelligence": {"model": "", "temperature": None, "max_tokens": None,
+    "intelligence": {"model": "automatic", "temperature": None, "max_tokens": None,
                      "instructions": ""},
 }
+# Admin model catalog: stored intelligence.model is one of these exact
+# values. "automatic" (and legacy "") uses the provider chain; a
+# provider:model value pins that provider/model. Only Automatic and
+# models whose provider is configured are offered in /admin/config.
+ADMIN_MODEL_CATALOG = (
+    {"value": "automatic", "label": "Automatic (recommended)",
+     "provider": "automatic", "model": "gemini-3.5-flash-lite",
+     "api_key_env": "GEMINI_API_KEY",
+     "hint": "Gemini, then Cloudflare, Groq and OpenRouter if needed."},
+    {"value": "gemini:gemini-3.5-flash-lite",
+     "label": "Gemini 3.5 Flash-Lite", "provider": "gemini",
+     "model": "gemini-3.5-flash-lite", "api_key_env": "GEMINI_API_KEY",
+     "hint": "Fast everyday model with the largest free allowance."},
+    {"value": "gemini:gemini-3.8-flash", "label": "Gemini 3.8 Flash",
+     "provider": "gemini", "model": "gemini-3.8-flash",
+     "api_key_env": "GEMINI_API_KEY",
+     "hint": "Stronger Gemini model; much smaller free allowance."},
+    {"value": "cloudflare:@cf/google/gemma-4-26b-a4b-it",
+     "label": "Cloudflare Gemma 4 26B", "provider": "cloudflare",
+     "model": "@cf/google/gemma-4-26b-a4b-it",
+     "api_key_env": "CLOUDFLARE_API_TOKEN",
+     "hint": "Cloudflare Workers AI model."},
+    {"value": "groq:openai/gpt-oss-20b", "label": "Groq GPT-OSS 20B",
+     "provider": "groq", "model": "openai/gpt-oss-20b",
+     "api_key_env": "GROQ_API_KEY", "hint": "Fast Groq-hosted model."},
+    {"value": "openrouter:openrouter/free", "label": "OpenRouter Free",
+     "provider": "openrouter", "model": "openrouter/free",
+     "api_key_env": "OPENROUTER_API_KEY",
+     "hint": "OpenRouter free model router."},
+)
+_ADMIN_MODELS_BY_VALUE = {item["value"]: item
+                          for item in ADMIN_MODEL_CATALOG}
+_LEGACY_ADMIN_MODELS = {
+    "": "automatic",
+    "gemini-3.5-flash-lite": "gemini:gemini-3.5-flash-lite",
+    "gemini-3.8-flash": "gemini:gemini-3.8-flash",
+}
+
+
+def _normalize_admin_model(value, *, stored: bool = False) -> str:
+    text = str(value or "").strip()
+    if text.lower() == "automatic":
+        return "automatic"
+    if text in _ADMIN_MODELS_BY_VALUE:
+        return text
+    if text in _LEGACY_ADMIN_MODELS:
+        return _LEGACY_ADMIN_MODELS[text]
+    if stored:
+        # A pre-catalog stored value must not wipe the rest of the
+        # owner's config; fall back to Automatic.
+        return "automatic"
+    raise ApiError(
+        422, "intelligence.model must be Automatic or one of the "
+             "listed admin models.")
+
+
+def _admin_model_configured(item: dict) -> bool:
+    provider = item["provider"]
+    if provider == "automatic":
+        return any(_admin_model_configured(entry)
+                   for entry in ADMIN_MODEL_CATALOG[1:])
+    if provider == "cloudflare":
+        return bool(os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+                    and os.environ.get("CLOUDFLARE_API_TOKEN"))
+    return bool(os.environ.get(item["api_key_env"]))
+
+
+def admin_model_options() -> list[dict]:
+    """Automatic plus configured-provider models; never secret values."""
+    options = []
+    for item in ADMIN_MODEL_CATALOG:
+        configured = _admin_model_configured(item)
+        if item["value"] != "automatic" and not configured:
+            continue
+        options.append({
+            "value": item["value"], "label": item["label"],
+            "provider": item["provider"], "model": item["model"],
+            "configured": configured, "hint": item["hint"],
+        })
+    return options
+
+
+def _global_model_state(store, config: Config | None = None) -> dict:
+    """Read the GLOBAL model selection for every user.
+
+    Supabase: app_global_settings via the caller's own JWT (RLS:
+    authenticated SELECT, admin-email-claim write). SQLite: one shared
+    global_settings.db beside the configured DB. Any storage failure
+    (including migration not yet applied) fails safe to Automatic and
+    never breaks chat.
+    """
+    config = config or Config.from_env()
+    try:
+        if config.store_backend == "supabase":
+            raw = store.get_global_setting(GLOBAL_MODEL_SETTING_KEY)
+            storage = "supabase"
+        elif str(config.db_path) == ":memory:":
+            return {"value": "automatic", "migration_required": False,
+                    "storage": "unavailable", "error": None}
+        else:
+            global_store = Store(config.db_path.parent / "global_settings.db")
+            try:
+                raw = global_store.get_setting(GLOBAL_MODEL_SETTING_KEY)
+            finally:
+                global_store.close()
+            storage = "sqlite"
+    except Exception as exc:
+        text = str(exc).lower()
+        missing = any(marker in text for marker in (
+            "app_global_settings", "pgrst205", "42p01", "schema cache",
+            "does not exist", "http 404"))
+        return {"value": "automatic", "migration_required": missing,
+                "storage": config.store_backend,
+                "error": ("Global model migration required; using Automatic."
+                          if missing else
+                          "Global model storage unavailable; using Automatic.")}
+    return {"value": _normalize_admin_model(raw, stored=True)
+            if raw else "automatic",
+            "migration_required": False, "storage": storage, "error": None}
+
+
+def _write_global_model(store, value: str,
+                        config: Config | None = None) -> dict:
+    """Write global selection (admin path only; RLS re-checks email)."""
+    config = config or Config.from_env()
+    value = _normalize_admin_model(value)
+    try:
+        if config.store_backend == "supabase":
+            store.set_global_setting(GLOBAL_MODEL_SETTING_KEY, value)
+        elif str(config.db_path) == ":memory:":
+            raise RuntimeError("global settings storage unavailable")
+        else:
+            global_store = Store(config.db_path.parent / "global_settings.db")
+            try:
+                global_store.set_setting(GLOBAL_MODEL_SETTING_KEY, value)
+            finally:
+                global_store.close()
+    except Exception as exc:
+        state = _global_model_state(store, config)
+        state["saved"] = False
+        if not state.get("error"):
+            text = str(exc).lower()
+            missing = any(marker in text for marker in (
+                "app_global_settings", "pgrst205", "42p01", "schema cache",
+                "does not exist", "http 404"))
+            state["migration_required"] = missing
+            state["error"] = ("Global model migration required; using Automatic."
+                              if missing else
+                              "Global model could not be saved; using Automatic.")
+            state["value"] = "automatic"
+        return state
+    state = _global_model_state(store, config)
+    state["saved"] = state["value"] == value
+    return state
+
+
 _CONFIG_STRING_CAPS = {"name": 200, "tone": 200, "style": 200, "model": 200,
                        "instructions": 4000}
 
@@ -2153,7 +2310,10 @@ def admin_status(user) -> dict:
             "rules_version": config["version"],
             "pending_approvals": len(
                 assistant.permissions.list_approvals(uid, "pending")),
-            "config": _stored_admin_config(assistant.store),
+            "config": _config_with_global_model(
+                assistant.store, assistant.config),
+            "global_model": assistant.config.model_selection,
+            "global_model_locked": assistant.config.model_locked,
         }
     finally:
         assistant.store.close()
@@ -2466,7 +2626,7 @@ def user_decide_approval(user, *a, **k):
 
 
 _SETTING_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,79}$")
-_RESERVED_SETTING_KEYS = frozenset({"user_id", "is_admin"})
+_RESERVED_SETTING_KEYS = frozenset({"user_id", "is_admin", "model_selection", "global_model_selection"})
 
 def user_get_settings(user) -> dict:
     uid = _verified_uid(user)
@@ -2509,7 +2669,7 @@ def user_update_settings(user, settings: dict) -> dict:
 # intelligence.model / temperature / max_tokens override the provider
 # config (real providers only; the mock provider ignores them).
 
-def _validate_admin_config(data, base: dict) -> dict:
+def _validate_admin_config(data, base: dict, *, stored: bool = False) -> dict:
     if not isinstance(data, dict):
         raise ApiError(422, "Config must be an object with 'personality' "
                             "and/or 'intelligence'.")
@@ -2534,7 +2694,10 @@ def _validate_admin_config(data, base: dict) -> dict:
                                         f"long (max "
                                         f"{_CONFIG_STRING_CAPS[field_name]} "
                                         "characters).")
-                merged[section][field_name] = value.strip()
+                merged[section][field_name] = (
+                    _normalize_admin_model(value, stored=stored)
+                    if section == "intelligence" and field_name == "model"
+                    else value.strip())
             elif field_name == "temperature":
                 if value is not None and (
                         isinstance(value, bool)
@@ -2560,7 +2723,7 @@ def _stored_admin_config(store) -> dict:
     if not raw:
         return {s: dict(v) for s, v in DEFAULT_ADMIN_CONFIG.items()}
     try:
-        return _validate_admin_config(json.loads(raw), DEFAULT_ADMIN_CONFIG)
+        return _validate_admin_config(json.loads(raw), DEFAULT_ADMIN_CONFIG, stored=True)
     except Exception:
         return {s: dict(v) for s, v in DEFAULT_ADMIN_CONFIG.items()}
 
@@ -2581,37 +2744,78 @@ def _config_instructions(config: dict) -> str:
     return "\n".join(lines)
 
 
-def _apply_stored_config(store, config: Config) -> Config:
-    """Apply the owner's stored config to a provider Config (chat path).
+def _config_with_global_model(store, config: Config | None = None) -> dict:
+    stored = _stored_admin_config(store)
+    stored["intelligence"]["model"] = _global_model_state(store, config)["value"]
+    return stored
 
-    No stored config = config untouched, so other users (and the admin
-    before first save) keep exactly the previous behaviour.
+
+def _apply_stored_config(store, config: Config) -> Config:
+    """Apply GLOBAL model selection to every user + admin personality.
+
+    Automatic: provider chain with failover for every user. Particular
+    model: every user locked to that exact provider/model, no fallback
+    (providers.get_provider honours model_locked for Gemini; other
+    providers are single-provider by construction). Personality /
+    temperature / max_tokens remain the existing stored-config scope.
     """
+    global_state = _global_model_state(store, config)
+    selected = _ADMIN_MODELS_BY_VALUE[global_state["value"]]
+    if selected["value"] == "automatic":
+        provider, model, api_key_env = (
+            "gemini", "gemini-3.5-flash-lite", "GEMINI_API_KEY")
+        locked = False
+    else:
+        provider = selected["provider"]
+        model = selected["model"]
+        api_key_env = selected["api_key_env"]
+        locked = True
+    if config.provider == "mock":
+        provider, api_key_env = config.provider, config.api_key_env
+    instructions = ""
+    temperature = None
+    max_tokens = None
     try:
-        if not store.get_setting(ADMIN_CONFIG_SETTING_KEY):
-            return config
-        stored = _stored_admin_config(store)
+        if store.get_setting(ADMIN_CONFIG_SETTING_KEY):
+            stored = _stored_admin_config(store)
+            instructions = _config_instructions(stored)
+            temperature = stored["intelligence"]["temperature"]
+            max_tokens = stored["intelligence"]["max_tokens"]
     except Exception:
-        return config
-    intelligence = stored["intelligence"]
+        pass
     return _dc_replace(
         config,
-        model=intelligence["model"] or config.model,
-        system_instructions=_config_instructions(stored),
-        temperature=intelligence["temperature"],
-        max_tokens=intelligence["max_tokens"],
+        provider=provider,
+        model=model,
+        api_key_env=api_key_env,
+        model_selection=selected["value"],
+        model_locked=locked,
+        system_instructions=instructions,
+        temperature=temperature,
+        max_tokens=max_tokens,
     )
 
-
-def _config_payload(store) -> dict:
+def _config_payload(store, state: dict | None = None) -> dict:
+    state = state or _global_model_state(store)
+    config = _stored_admin_config(store)
+    config["intelligence"]["model"] = state["value"]
     return {
-        "config": _stored_admin_config(store),
+        "config": config,
+        "models": admin_model_options(),
+        "global_model": state["value"],
+        "global_model_locked": state["value"] != "automatic",
+        "global_model_scope": "all_users",
+        "global_model_storage": state.get("storage"),
+        "global_model_migration_required": bool(
+            state.get("migration_required")),
+        "global_model_saved": state.get("saved"),
+        "global_model_error": state.get("error"),
         "applied": True,
-        "applied_via": "Personality/intelligence instructions are added "
-                       "to the system prompt for the admin's chats; "
-                       "intelligence.model/temperature/max_tokens "
-                       "override the provider settings (mock provider "
-                       "ignores model/temperature/max_tokens).",
+        "applied_via": "intelligence.model is global for every user: "
+                       "Automatic uses the failover chain; a particular "
+                       "model locks every user to that exact model with "
+                       "no fallback. Personality/temperature/max_tokens "
+                       "keep their existing scope.",
     }
 
 
@@ -2625,17 +2829,33 @@ def admin_get_config(user) -> dict:
 
 
 def admin_update_config(user, data: dict, *, partial: bool = False) -> dict:
-    """PUT (partial=False) replaces the whole config, filling omitted
-    fields with defaults. PATCH (partial=True) merges into the stored
-    config."""
+    """PUT replaces whole config; PATCH merges. Model is GLOBAL.
+
+    PATCH without intelligence.model leaves the global selection
+    untouched. PUT without it resets global selection to Automatic
+    (replace semantics). Only the verified admin reaches the write;
+    Supabase RLS additionally requires the admin email claim.
+    """
     uid = require_admin(user)
     assistant = assistant_for(uid)
     try:
-        base = _stored_admin_config(assistant.store) if partial \
-            else DEFAULT_ADMIN_CONFIG
+        if partial:
+            base = _stored_admin_config(assistant.store)
+            base["intelligence"]["model"] = _global_model_state(
+                assistant.store)["value"]
+        else:
+            base = DEFAULT_ADMIN_CONFIG
         config = _validate_admin_config(data, base)
+        model_provided = isinstance(data, dict) and isinstance(
+            data.get("intelligence"), dict) and "model" in data["intelligence"]
+        if model_provided or not partial:
+            state = _write_global_model(
+                assistant.store, config["intelligence"]["model"])
+        else:
+            state = _global_model_state(assistant.store)
+        config["intelligence"]["model"] = state["value"]
         assistant.store.set_setting(ADMIN_CONFIG_SETTING_KEY,
                                     json.dumps(config))
-        return _config_payload(assistant.store)
+        return _config_payload(assistant.store, state)
     finally:
         assistant.store.close()

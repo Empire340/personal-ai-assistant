@@ -60,25 +60,42 @@ change is a new versioned snapshot.
 
 ## Personality / intelligence config
 
-Stored as JSON in the admin's private DB settings and **applied** to the
-admin's own assistant: personality/intelligence instructions join the
-system prompt; `intelligence.model/temperature/max_tokens` override the
-provider config (mock provider ignores those three). Other users are
-unaffected; before the first save, behaviour is unchanged.
+Personality/intelligence instructions, temperature and max_tokens keep
+their existing stored-config scope. `intelligence.model` is **global
+for every user**: `automatic` uses the Gemini → Cloudflare → Groq →
+OpenRouter failover chain; a particular catalog value locks every user
+to that exact provider/model with no fallback.
 
-- `GET /admin/config` → `{config, applied: true, applied_via}`
-- `PUT /admin/config` — replace whole config (omitted fields → defaults)
-- `PATCH /admin/config` — merge into stored config
+Catalog values: `automatic`, `gemini:gemini-3.5-flash-lite`,
+`gemini:gemini-3.8-flash`, `cloudflare:@cf/google/gemma-4-26b-a4b-it`,
+`groq:openai/gpt-oss-20b`, `openrouter:openrouter/free`. Legacy `""`
+normalizes to Automatic and legacy exact Gemini IDs normalize to their
+catalog values; anything else → 422.
+
+Global storage is `app_global_settings` in Supabase (migration
+`supabase/migrations/202612310003_app_global_settings.sql`: authenticated
+SELECT, write only with the verified admin email claim) or a shared
+SQLite `global_settings.db`. If the Supabase migration is not applied,
+chat fails safe to Automatic and the payload reports
+`global_model_migration_required: true`.
+
+- `GET /admin/config` → `{config, models, global_model,
+  global_model_locked, global_model_scope: "all_users",
+  global_model_migration_required, applied, applied_via}` where
+  `models` is Automatic plus configured-provider models only
+  (`{value,label,provider,model,configured,hint}`, never secret values)
+- `PUT /admin/config` — replace whole config (omitted model → Automatic)
+- `PATCH /admin/config` — merge; omitting model leaves global selection
 
 ```json
 {
   "personality":  {"name": "T-Wise", "tone": "", "style": "",
                    "instructions": ""},
-  "intelligence": {"model": "", "temperature": null, "max_tokens": null,
-                   "instructions": ""}
+  "intelligence": {"model": "automatic", "temperature": null,
+                   "max_tokens": null, "instructions": ""}
 }
 ```
 
 Validation: unknown sections/fields → 422; strings capped (200 chars,
 `instructions` 4000); `temperature` null or 0–2; `max_tokens` null or
-1–100000. Empty `model` = server default model.
+1–100000.
