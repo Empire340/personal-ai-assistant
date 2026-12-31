@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, savedToken } from "@/lib/api";
 import { QUICK_RESPONSE_EVENT, takeSharedText } from "@/lib/shareRouting";
@@ -58,8 +58,20 @@ export default function ReplyOverlay({ enabled, setEnabled }: { enabled: boolean
   const [notice, setNotice] = useState("");
   const [pip, setPip] = useState<PipWindow | null>(null);
   const [pipSupported, setPipSupported] = useState(false);
+  const [orbPos, setOrbPos] = useState<{x:number;y:number}|null>(null);
+  const [panelPos, setPanelPos] = useState<{x:number;y:number}|null>(null);
+  const dragRef = useRef<{kind:"orb"|"panel";id:number;startX:number;startY:number;originX:number;originY:number;moved:boolean}|null>(null);
+  const suppressClickRef = useRef(false);
+  const orbRef = useRef<HTMLButtonElement|null>(null);
+  const panelRef = useRef<HTMLElement|null>(null);
 
   useEffect(() => {
+    try {
+      const orb = JSON.parse(localStorage.getItem("pa_overlay_orb_pos") || "null");
+      const panel = JSON.parse(localStorage.getItem("pa_overlay_panel_pos") || "null");
+      if (orb && Number.isFinite(orb.x) && Number.isFinite(orb.y)) setOrbPos(orb);
+      if (panel && Number.isFinite(panel.x) && Number.isFinite(panel.y)) setPanelPos(panel);
+    } catch { /* default floating position */ }
     setPipSupported(typeof window !== "undefined" && typeof window.documentPictureInPicture?.requestWindow === "function");
     // Shared text only arrives here after Musk picks Quick response in
     // ShareRouter: stashed before a navigation, or via event in-place.
@@ -84,6 +96,44 @@ export default function ReplyOverlay({ enabled, setEnabled }: { enabled: boolean
     dest.body.style.background = themeBg || "#fff8f3";
   }, [pip]);
 
+  function clampPos(x:number,y:number,width:number,height:number) {
+    return { x: Math.min(Math.max(8,x), Math.max(8,window.innerWidth-width-8)), y: Math.min(Math.max(8,y), Math.max(8,window.innerHeight-height-8)) };
+  }
+  function beginDrag(kind:"orb"|"panel", event:ReactPointerEvent<HTMLElement>) {
+    if ((event.target as HTMLElement).closest("button") && kind === "panel") return;
+    const el = kind === "orb" ? orbRef.current : panelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    dragRef.current = {kind,id:event.pointerId,startX:event.clientX,startY:event.clientY,originX:rect.left,originY:rect.top,moved:false};
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+  function moveDrag(event:ReactPointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = event.clientX-drag.startX, dy = event.clientY-drag.startY;
+    if (Math.abs(dx)+Math.abs(dy) > 6) drag.moved = true;
+    if (!drag.moved) return;
+    event.preventDefault();
+    const el = drag.kind === "orb" ? orbRef.current : panelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const next = clampPos(drag.originX+dx,drag.originY+dy,rect.width,rect.height);
+    if (drag.kind === "orb") setOrbPos(next); else setPanelPos(next);
+  }
+  function endDrag(event:ReactPointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    if (drag.moved) {
+      suppressClickRef.current = true;
+      const el = drag.kind === "orb" ? orbRef.current : panelRef.current;
+      const rect = el?.getBoundingClientRect();
+      const pos = clampPos(drag.originX+event.clientX-drag.startX,drag.originY+event.clientY-drag.startY,rect?.width||52,rect?.height||52);
+      if (drag.kind === "orb") setOrbPos(pos); else setPanelPos(pos);
+      localStorage.setItem(drag.kind === "orb" ? "pa_overlay_orb_pos" : "pa_overlay_panel_pos", JSON.stringify(pos));
+      window.setTimeout(() => { suppressClickRef.current = false; }, 0);
+    }
+    dragRef.current = null;
+  }
   async function paste() { setError(""); try { if (!navigator.clipboard?.readText) throw new Error("Clipboard reading is not supported here."); setIncoming(await navigator.clipboard.readText()); setNotice("Pasted from clipboard."); } catch (e) { setError(e instanceof Error ? `Could not read the clipboard: ${e.message}` : "Clipboard access was denied. Paste into the text box instead."); } }
   async function copy() { try { if (!navigator.clipboard?.writeText) throw new Error("Clipboard writing is not supported here."); await navigator.clipboard.writeText(reply); setNotice("Reply copied."); setError(""); } catch (e) { setError(e instanceof Error ? `Could not copy the reply: ${e.message}` : "Could not copy the reply. Select and copy the text instead."); } }
   async function generate() { const token = savedToken(); if (!token) { setError("You’re not signed in. Sign in again to generate a reply."); return; } if (!incoming.trim()) return; setBusy(true); setError(""); setNotice(""); try { const result = await api<ReplyResult>("/reply", { method: "POST", body: JSON.stringify({ incoming, tone }) }, token); setReply(clean(typeof result.reply === "string" ? result.reply : "")); } catch (e) { setError(e instanceof Error ? e.message : "Reply generation failed."); } finally { setBusy(false); } }
@@ -92,14 +142,12 @@ export default function ReplyOverlay({ enabled, setEnabled }: { enabled: boolean
   if (!enabled) return null;
 
   const panel = open ? (
-    <section className="reply-overlay-panel premium-list" role="dialog" aria-label="Reply overlay">
+    <section ref={panelRef} className="reply-overlay-panel premium-list" role="dialog" aria-label="Reply overlay" style={panelPos && !pip ? {left:panelPos.x,top:panelPos.y,right:"auto",bottom:"auto"} : undefined}>
       <style>{premiumStyles}</style>
-      <header className="reply-overlay-head">
-        <div><b>Reply Overlay</b><small>Paste a message, shape a reply</small></div>
+      <header className="reply-overlay-head" style={{cursor:"grab",touchAction:"none"}} title="Drag to move" onPointerDown={e=>beginDrag("panel",e)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+        <div><b>Reply Overlay</b><small>Drag to move · Paste a message, shape a reply</small></div>
         <div className="reply-overlay-head-actions">
-          {pipSupported
-            ? <button type="button" className="ro-pill" onClick={() => void popOut()}>Pop out</button>
-            : <small className="pip-unsupported">Pop-out PiP is not supported in this browser; the in-app overlay still works.</small>}
+          {pipSupported && <button type="button" className="ro-pill" onClick={() => void popOut()}>Pop out</button>}
           <button type="button" className="ro-pill" aria-label="Close reply overlay" onClick={() => setOpen(false)}>Close</button>
         </div>
       </header>
@@ -145,7 +193,7 @@ export default function ReplyOverlay({ enabled, setEnabled }: { enabled: boolean
 
   return <>
     {open ? <button className="reply-overlay-backdrop" aria-label="Close reply overlay" onClick={() => setOpen(false)} /> : null}
-    <button className={`reply-overlay-orb${open ? " is-open" : ""}`} type="button" aria-expanded={open} aria-haspopup="dialog" aria-label={open ? "Close reply overlay" : "Open reply overlay"} onClick={() => setOpen(value => !value)}>
+    <button ref={orbRef} className={`reply-overlay-orb${open ? " is-open" : ""}`} type="button" aria-expanded={open} aria-haspopup="dialog" aria-label={open ? "Close reply overlay" : "Open reply overlay"} title="Drag to move" style={{touchAction:"none",cursor:"grab",...(orbPos ? {left:orbPos.x,top:orbPos.y,right:"auto",bottom:"auto"} : {})}} onPointerDown={e=>beginDrag("orb",e)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onClick={() => { if (!suppressClickRef.current) setOpen(value => !value); }}>
       <img src="/musk-ai-orb.webp" alt="" />
     </button>
     {panel && (pip ? createPortal(panel, pip.document.body) : panel)}
