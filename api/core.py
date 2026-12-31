@@ -61,10 +61,16 @@ def bind_request_token(token: str) -> None:
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, detail: str):
+    def __init__(self, status: int, detail: str,
+                 http_status: int | None = None,
+                 error_class: str | None = None):
         super().__init__(detail)
         self.status = status
         self.detail = detail
+        # Safe diagnostics only: upstream HTTP code / exception class,
+        # never a provider body, prompt, or credential.
+        self.http_status = http_status
+        self.error_class = error_class
 
 
 # --- Emotion/tone tag stripping for message replies -----------------------
@@ -817,11 +823,65 @@ def _fish_timeout() -> float:
     return min(max(timeout, 5.0), 90.0)
 
 
+def _read_bounded(resp, deadline: float,
+                  max_bytes: int = 8 * 1024 * 1024) -> bytes:
+    """Read a response body under a TOTAL deadline.
+
+    Socket timeouts are per-recv: a provider drip-feeding one chunk
+    every few seconds resets them forever, so resp.read() can hang
+    far past the caller's deadline and leak the thread/connection.
+    read1() returns after at most one recv; the deadline is checked
+    between chunks and the response is closed on expiry."""
+    chunks, total = [], 0
+    read1 = getattr(resp, "read1", None)
+    while True:
+        if time.monotonic() >= deadline:
+            try:
+                resp.close()
+            except Exception:
+                pass
+            raise TimeoutError("response body exceeded deadline")
+        if read1:
+            chunk = read1(65536)
+        else:
+            try:
+                chunk = resp.read(65536)
+            except TypeError:
+                # Minimal response objects with read() only: one call
+                # is the whole body.
+                chunk = resp.read()
+                if chunk:
+                    chunks.append(chunk)
+                return b"".join(chunks)
+        if not chunk:
+            return b"".join(chunks)
+        total += len(chunk)
+        if total > max_bytes:
+            try:
+                resp.close()
+            except Exception:
+                pass
+            raise ApiError(502, "Voice provider returned too much audio.",
+                           error_class="ResponseTooLarge")
+        chunks.append(chunk)
+
+
 def _fish_tts_once(text: str, ref: str, adj: dict,
-                   fail_key: str) -> bytes:
-    """The single Fish call for one synthesis (see _fish_tts_one)."""
+                   fail_key: str,
+                   deadline: float | None = None) -> bytes:
+    """The single Fish call for one synthesis (see _fish_tts_one).
+
+    deadline (monotonic) caps the TOTAL call, used by live chat so a
+    losing Fish request cannot occupy a thread for the full 90s
+    Studio wait. A deadline-capped timeout is not negative-cached:
+    it says nothing about Fish health for a Studio request."""
     key = _fish_api_key()
     timeout = _fish_timeout()
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+        if timeout <= 0:
+            raise ApiError(502, "Fish Audio took too long to answer.",
+                           error_class="TimeoutError")
     now = time.monotonic()
     with _fish_failures_lock:
         cached = _fish_failures.get(fail_key)
@@ -845,11 +905,13 @@ def _fish_tts_once(text: str, ref: str, adj: dict,
     started = time.monotonic()
     try:
         with open_request(req, timeout=timeout) as resp:
-            audio = resp.read()
+            audio = _read_bounded(resp, started + timeout)
     except urllib.error.HTTPError as exc:
         _fish_log.warning("fish tts http=%d elapsed=%.1fs",
                           exc.code, time.monotonic() - started)
         err = _fish_http_error(exc.code)
+        err.http_status = exc.code
+        err.error_class = "HTTPError"
         # Key/credit/rate-limit errors are not negative-cached: fixing
         # the cause (or waiting out a limit) should retry immediately.
         if exc.code in (401, 402, 403, 429):
@@ -861,13 +923,16 @@ def _fish_tts_once(text: str, ref: str, adj: dict,
                           time.monotonic() - started)
         timed_out = isinstance(exc, TimeoutError) or \
             "timed out" in str(exc).lower()
-        raise remember(ApiError(
+        err = ApiError(
             502,
             f"Fish Audio took too long to answer (no reply within "
             f"{timeout:.0f} seconds). Wait a few seconds and try again."
             if timed_out else
             "Could not reach Fish Audio (connection failed). "
-            "Try again in a minute."))
+            "Try again in a minute.",
+            error_class=type(exc).__name__)
+        # Deadline-capped live attempts must not poison Studio.
+        raise err if deadline is not None else remember(err)
     if audio:
         _fish_log.info("fish tts ok elapsed=%.1fs bytes=%d",
                        time.monotonic() - started, len(audio))
@@ -879,7 +944,8 @@ def _fish_tts_once(text: str, ref: str, adj: dict,
 
 
 def _fish_tts_one(text: str, reference_id: str | None = None,
-                  adjustments: dict | None = None) -> bytes:
+                  adjustments: dict | None = None,
+                  deadline: float | None = None) -> bytes:
     """One Fish synthesis: a single attempt, up to 90s.
 
     Evidence 2026-12-30: a direct s3-pro-free call with the same
@@ -912,14 +978,18 @@ def _fish_tts_one(text: str, reference_id: str | None = None,
     if not leader:
         # Same text+voice+adjustments already generating: wait for
         # that one result instead of sending Fish a second request.
-        if not entry["event"].wait(_fish_timeout() + 15):
+        wait_s = _fish_timeout() + 15
+        if deadline is not None:
+            wait_s = min(wait_s, max(0.0, deadline - time.monotonic()))
+        if not entry["event"].wait(wait_s):
             raise ApiError(502, "Fish Audio took too long to answer. "
                                 "Wait a few seconds and try again.")
         if entry["error"] is not None:
             raise entry["error"]
         return entry["audio"]
     try:
-        entry["audio"] = _fish_tts_once(text, ref, adj, fail_key)
+        entry["audio"] = _fish_tts_once(text, ref, adj, fail_key,
+                                        deadline=deadline)
         return entry["audio"]
     except BaseException as exc:
         entry["error"] = exc
@@ -1004,15 +1074,29 @@ def _fish_tts_raw(text: str, reference_id: str | None = None,
 
 
 
-# --- Live-chat TTS race: Fish selected voice vs Cloudflare Aura -------
+# --- Live-chat TTS race -------------------------------------------------
 # Voice Studio stays Fish-only (exact selected voice, no substitution).
-# Live chat is different: audible fast wins. Fish (selected reference)
-# and Cloudflare Workers AI Deepgram Aura race in parallel; the first
-# valid MP3 is returned and the loser is ignored (a late Fish result is
-# only cached for a future identical sentence, never played twice).
-# Aura-2-en replaced MeloTTS (deprecated 2026-11-20 on Workers AI);
-# REST: POST /accounts/{id}/ai/run/@cf/deepgram/aura-2-en
-# {text, speaker, encoding:"mp3", container:"none"} -> MPEG stream.
+# Live chat is different: audible fast wins. Fish (selected reference),
+# Cloudflare Aura, Gemini TTS and Groq Orpheus race in parallel with
+# existing keys only; first valid MP3 wins, losers are deadline-capped
+# and ignored (a late Fish result is only cached). Every provider gets
+# a TOTAL deadline (headers + body): socket timeouts alone are
+# per-recv and a drip-feeding provider resets them indefinitely --
+# that, plus uncapped 90s losing Fish calls piling up threads, is how
+# live TTS hung past 12s with no audio and no diagnosable error.
+#
+# Cloudflare Aura (docs checked 2026-12-31,
+# developers.cloudflare.com/workers-ai/models/aura-2-en/): REST
+# POST /accounts/{id}/ai/run/@cf/deepgram/aura-2-en, body sent
+# directly (no wrapper): {text, speaker, encoding, container,
+# sample_rate, bit_rate}. speaker enum below (default luna);
+# encoding enum linear16|flac|mulaw|alaw|mp3|opus|aac; container
+# enum none|wav|ogg (options depend on encoding; mp3+none is the raw
+# MPEG stream). We send only text/speaker/encoding/container --
+# sample_rate/bit_rate are omitted so an unsupported combination can
+# never reject the request; Aura defaults are 24kHz/48kbps MP3.
+# REST may return the binary stream or a JSON {result:{audio:b64}}
+# envelope; both are parsed. Token needs Workers AI Read or Write.
 _CF_TTS_MODEL_DEFAULT = "@cf/deepgram/aura-2-en"
 _CF_TTS_SPEAKERS = frozenset(
     "amalthea andromeda apollo arcas aries asteria athena atlas aurora "
@@ -1021,6 +1105,28 @@ _CF_TTS_SPEAKERS = frozenset(
     "odysseus ophelia orion orpheus pandora phoebe pluto saturn thalia "
     "theia vesta zeus".split())
 _tts_log = logging.getLogger("musk_ai.live_tts")
+
+# Safe admin diagnostics: last live-TTS attempts, provider/model/
+# elapsed/outcome/HTTP/error-class/bytes only. Never text or secrets.
+_tts_attempts: list[dict] = []
+_tts_attempts_lock = threading.Lock()
+
+
+def _record_tts_attempt(provider: str, model: str, started: float,
+                        outcome: str, http_status=None,
+                        error_class=None, audio_bytes=None) -> None:
+    entry = {"provider": provider, "model": model,
+             "elapsed_ms": round((time.monotonic() - started) * 1000),
+             "outcome": outcome, "status": http_status,
+             "error_class": error_class, "bytes": audio_bytes}
+    with _tts_attempts_lock:
+        _tts_attempts.append(entry)
+        del _tts_attempts[:-24]
+
+
+def last_tts_attempts() -> list[dict]:
+    with _tts_attempts_lock:
+        return [dict(a) for a in _tts_attempts]
 
 
 def _cf_tts_model() -> str:
@@ -1048,7 +1154,36 @@ def _valid_mp3(audio) -> bool:
                  or (audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0)))
 
 
-def _cloudflare_tts(text: str) -> bytes:
+def _tts_http(req, deadline: float, provider: str) -> tuple[bytes, str, int]:
+    """POST under a total deadline; (body, content_type, status)."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ApiError(502, f"{provider} voice took too long.",
+                       error_class="TimeoutError")
+    try:
+        with open_request(req, timeout=remaining) as resp:
+            body = _read_bounded(resp, deadline)
+            ctype = (resp.headers.get("Content-Type") or "").lower() \
+                if getattr(resp, "headers", None) else ""
+            return body, ctype, int(getattr(resp, "status", 200) or 200)
+    except urllib.error.HTTPError as exc:
+        raise ApiError(502, f"{provider} voice error ({exc.code}).",
+                       http_status=exc.code,
+                       error_class="HTTPError") from None
+    except ApiError:
+        raise
+    except Exception as exc:
+        timed_out = isinstance(exc, TimeoutError) or \
+            "timed out" in str(exc).lower()
+        raise ApiError(
+            502,
+            f"{provider} voice took too long." if timed_out else
+            f"{provider} voice could not be reached.",
+            error_class=type(exc).__name__) from None
+
+
+def _cloudflare_tts(text: str,
+                    deadline: float | None = None) -> bytes:
     """One Cloudflare Aura synthesis (MP3 bytes) or ApiError.
 
     Same CLOUDFLARE_ACCOUNT_ID/API_TOKEN as chat/Whisper/images.
@@ -1056,32 +1191,21 @@ def _cloudflare_tts(text: str) -> bytes:
     account = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
     token = (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
     if not account or not token:
-        raise ApiError(503, "Cloudflare voice is not configured.")
+        raise ApiError(503, "Cloudflare voice is not configured.",
+                       error_class="NotConfigured")
+    deadline = deadline or time.monotonic() + _live_tts_timeout()
     model = _cf_tts_model()
     url = ("https://api.cloudflare.com/client/v4/accounts/"
            f"{urllib.parse.quote(account, safe='')}/ai/run/{model}")
     payload = {"text": text[:1000], "speaker": _cf_tts_speaker(),
-               "encoding": "mp3", "container": "none",
-               "sample_rate": 24000, "bit_rate": 48000}
+               "encoding": "mp3", "container": "none"}
     req = urllib.request.Request(
         url, data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json",
+                 "Accept": "audio/mpeg, application/json",
                  "Authorization": f"Bearer {token}"}, method="POST")
-    started = time.monotonic()
-    try:
-        with open_request(req, timeout=min(10.0, _live_tts_timeout())) as resp:
-            audio = resp.read()
-            content_type = (resp.headers.get("Content-Type") or "").lower() \
-                if getattr(resp, "headers", None) else ""
-    except urllib.error.HTTPError as exc:
-        _tts_log.warning("cloudflare tts http=%d elapsed=%.1fs",
-                         exc.code, time.monotonic() - started)
-        raise ApiError(502, f"Cloudflare voice error ({exc.code}).")
-    except Exception as exc:
-        _tts_log.warning("cloudflare tts %s elapsed=%.1fs",
-                         type(exc).__name__, time.monotonic() - started)
-        raise ApiError(502, "Cloudflare voice could not be reached.")
-    # REST returns the MPEG stream; tolerate a JSON base64 wrapper.
+    audio, content_type, status = _tts_http(req, deadline, "Cloudflare")
+    # Binary MPEG stream, or JSON envelope {result:{audio:<base64>}}.
     if "json" in content_type or audio[:1] == b"{":
         try:
             data = json.loads(audio or b"{}")
@@ -1089,14 +1213,154 @@ def _cloudflare_tts(text: str) -> bytes:
             for holder in (data, data.get("result") or {}):
                 if isinstance(holder, dict):
                     encoded = holder.get("audio") or encoded
-            audio = _base64.b64decode(encoded) if encoded else b""
+            audio = _base64.b64decode(encoded, validate=True) \
+                if encoded else b""
         except Exception:
             audio = b""
     if not _valid_mp3(audio):
-        raise ApiError(502, "Cloudflare voice returned no valid audio.")
-    _tts_log.info("cloudflare tts ok elapsed=%.1fs bytes=%d",
-                  time.monotonic() - started, len(audio))
+        raise ApiError(502, "Cloudflare voice returned no valid audio.",
+                       http_status=status, error_class="InvalidAudio")
     return bytes(audio)
+
+
+def _to_mp3(audio: bytes, deadline: float, provider: str,
+            input_args: list[str] | None = None) -> bytes:
+    """ffmpeg-convert fallback audio (WAV/PCM) to MP3, deadline-capped."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0.2:
+        raise ApiError(502, f"{provider} voice took too long.",
+                       error_class="TimeoutError")
+    try:
+        proc = _subprocess.run(
+            ["ffmpeg", "-y"] + (input_args or []) +
+            ["-i", "pipe:0", "-ac", "1", "-codec:a", "libmp3lame",
+             "-b:a", "64k", "-f", "mp3", "pipe:1"],
+            input=audio, capture_output=True,
+            timeout=min(remaining, 10.0))
+    except Exception as exc:
+        raise ApiError(502, f"{provider} voice conversion failed.",
+                       error_class=type(exc).__name__) from None
+    if proc.returncode != 0 or not _valid_mp3(proc.stdout):
+        raise ApiError(502, f"{provider} voice returned no valid audio.",
+                       error_class="InvalidAudio")
+    return proc.stdout
+
+
+# Gemini TTS (existing GEMINI_API_KEY; free-tier preview model):
+# POST generativelanguage.googleapis.com/v1beta/models/<model>:
+# generateContent, x-goog-api-key header, responseModalities AUDIO,
+# speechConfig prebuilt voice; returns base64 raw PCM s16le 24kHz
+# mono (audio/L16;rate=24000) at candidates[].content.parts[].
+# inlineData.data. Model/voice env-overridable (preview IDs change).
+_GEMINI_TTS_VOICES = frozenset(
+    "Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe "
+    "Enceladus Iapetus Umbriel Algieba Despina Erinome Algenib "
+    "Rasalgethi Laomedeia Achernar Alnilam Schedar Gacrux Pulcherrima "
+    "Achird Zubenelgenubi Vindemiatrix Sadachbia Sadaltager Sulafat"
+    .split())
+
+
+def _gemini_tts_model() -> str:
+    return (os.environ.get("PA_GEMINI_TTS_MODEL") or "").strip() \
+        or "gemini-2.5-flash-preview-tts"
+
+
+def _gemini_tts(text: str, deadline: float | None = None) -> bytes:
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        raise ApiError(503, "Gemini voice is not configured.",
+                       error_class="NotConfigured")
+    deadline = deadline or time.monotonic() + _live_tts_timeout()
+    voice = (os.environ.get("PA_GEMINI_TTS_VOICE") or "").strip()
+    if voice not in _GEMINI_TTS_VOICES:
+        voice = "Charon"
+    model = _gemini_tts_model()
+    payload = {
+        "contents": [{"parts": [{"text": text[:1000]}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {
+                "prebuiltVoiceConfig": {"voiceName": voice}}}}}
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{urllib.parse.quote(model, safe='')}:generateContent",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json",
+                 "x-goog-api-key": key}, method="POST")
+    body, _, status = _tts_http(req, deadline, "Gemini")
+    pcm, rate = b"", 24000
+    try:
+        data = json.loads(body or b"{}")
+        for cand in data.get("candidates") or []:
+            parts = ((cand.get("content") or {}).get("parts") or [])
+            for part in parts:
+                inline = part.get("inlineData") or part.get("inline_data") \
+                    or {}
+                if inline.get("data"):
+                    pcm = _base64.b64decode(inline["data"])
+                    mime = str(inline.get("mimeType")
+                               or inline.get("mime_type") or "")
+                    m = re.search(r"rate=(\d+)", mime)
+                    if m:
+                        rate = int(m.group(1))
+                    break
+            if pcm:
+                break
+    except Exception:
+        pcm = b""
+    if len(pcm) < 512:
+        raise ApiError(502, "Gemini voice returned no valid audio.",
+                       http_status=status, error_class="InvalidAudio")
+    return _to_mp3(pcm, deadline, "Gemini",
+                   ["-f", "s16le", "-ar", str(rate), "-ac", "1"])
+
+
+# Groq Orpheus (existing GROQ_API_KEY when configured; free tier with
+# rate limits, org admin must accept model terms in Groq console):
+# POST api.groq.com/openai/v1/audio/speech {model, input<=200 chars,
+# voice, response_format:"wav"} -> WAV bytes.
+_GROQ_TTS_VOICES = frozenset(
+    "autumn diana hannah austin daniel troy".split())
+
+
+def _groq_tts_model() -> str:
+    return (os.environ.get("PA_GROQ_TTS_MODEL") or "").strip() \
+        or "canopylabs/orpheus-v1-english"
+
+
+def _groq_tts(text: str, deadline: float | None = None) -> bytes:
+    key = (os.environ.get("GROQ_API_KEY") or "").strip()
+    if not key:
+        raise ApiError(503, "Groq voice is not configured.",
+                       error_class="NotConfigured")
+    if len(text) > 200:
+        raise ApiError(422, "Groq voice text is over 200 characters.",
+                       error_class="TextTooLong")
+    deadline = deadline or time.monotonic() + _live_tts_timeout()
+    voice = (os.environ.get("PA_GROQ_TTS_VOICE") or "").strip().lower()
+    if voice not in _GROQ_TTS_VOICES:
+        voice = "troy"
+    payload = {"model": _groq_tts_model(), "input": text,
+               "voice": voice, "response_format": "wav"}
+    req = urllib.request.Request(
+        "https://api.groq.com/openai/v1/audio/speech",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {key}"}, method="POST")
+    audio, _, status = _tts_http(req, deadline, "Groq")
+    if audio[:4] != b"RIFF" or len(audio) < 512:
+        raise ApiError(502, "Groq voice returned no valid audio.",
+                       http_status=status, error_class="InvalidAudio")
+    return _to_mp3(audio, deadline, "Groq")
+
+
+# Bounded admission: losing calls are deadline-capped, but a burst of
+# sentences must not queue behind stuck providers (threadpool
+# starvation). Fish gets its own small gate; fast fallbacks share one.
+# A saturated gate skips that provider for this sentence instead of
+# queueing -- the other racers still answer.
+_fish_tts_gate = threading.BoundedSemaphore(4)
+_fast_tts_gate = threading.BoundedSemaphore(8)
 
 
 def _live_tts_race(user_id: str, text: str,
@@ -1104,30 +1368,78 @@ def _live_tts_race(user_id: str, text: str,
                    adjustments: dict | None = None) -> tuple[str, dict, str]:
     """(voice_id, cache entry, provider label) for one live sentence.
 
-    Fish selected voice vs Cloudflare Aura, first valid MP3 wins.
-    Cached Fish wins instantly; cached Aura is keyed separately so it
-    can never be served as a Voice Studio (Fish) note."""
+    Fish selected voice races Cloudflare Aura, Gemini TTS and Groq
+    Orpheus (configured ones only); first valid MP3 wins. Cached Fish
+    wins instantly; fallback audio is keyed separately so it can
+    never be served as a Voice Studio (Fish) note."""
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
     clean = text.strip()
     fish_key = _voice_cache_key(user_id, clean, reference_id, 1.0, 0.0,
                                 adjustments)
     entry = _voice_cache_get(fish_key)
     if entry is not None and _valid_mp3(entry["audio"]):
+        _record_tts_attempt("fish", "s3-pro-free", time.monotonic(),
+                            "cache", audio_bytes=len(entry["audio"]))
         return fish_key, entry, "fish"
-    cf_key = hashlib.sha256(
-        f"live-cloudflare\x00{user_id}\x00{clean}\x00{_cf_tts_model()}"
-        f"\x00{_cf_tts_speaker()}".encode()).hexdigest()
-    entry = _voice_cache_get(cf_key)
-    if entry is not None and _valid_mp3(entry["audio"]):
-        return cf_key, entry, "cloudflare"
-    pool = ThreadPoolExecutor(max_workers=2,
+    deadline = time.monotonic() + _live_tts_timeout()
+    # Fish may run a short grace past the race deadline so a near-win
+    # still caches the selected voice; never the 90s Studio wait.
+    fish_deadline = deadline + 8.0
+    racers = [
+        ("fish", "s3-pro-free", _fish_tts_gate,
+         lambda: _fish_tts_one(clean, reference_id, adjustments,
+                               deadline=fish_deadline), fish_key),
+        ("cloudflare", _cf_tts_model(), _fast_tts_gate,
+         lambda: _cloudflare_tts(clean, deadline=deadline), None),
+        ("gemini", _gemini_tts_model(), _fast_tts_gate,
+         lambda: _gemini_tts(clean, deadline=deadline), None),
+        ("groq", _groq_tts_model(), _fast_tts_gate,
+         lambda: _groq_tts(clean, deadline=deadline), None),
+    ]
+    pool = ThreadPoolExecutor(max_workers=len(racers),
                               thread_name_prefix="live-tts")
-    futures = {
-        pool.submit(_fish_tts_one, clean, reference_id, adjustments): "fish",
-        pool.submit(_cloudflare_tts, clean): "cloudflare",
-    }
+    futures = {}
+    for provider, model, gate, fn, cache_key in racers:
+        if cache_key is None:
+            cache_key = hashlib.sha256(
+                f"live-{provider}\x00{user_id}\x00{clean}\x00{model}"
+                .encode()).hexdigest()
+            cached = _voice_cache_get(cache_key)
+            if cached is not None and _valid_mp3(cached["audio"]):
+                _record_tts_attempt(provider, model, time.monotonic(),
+                                    "cache",
+                                    audio_bytes=len(cached["audio"]))
+                pool.shutdown(wait=False, cancel_futures=True)
+                return cache_key, cached, provider
+
+        def run(fn=fn, gate=gate, provider=provider, model=model):
+            started = time.monotonic()
+            if not gate.acquire(blocking=False):
+                _record_tts_attempt(provider, model, started,
+                                    "not_started",
+                                    error_class="GateSaturated")
+                raise ApiError(503, f"{provider} voice is busy.",
+                               error_class="GateSaturated")
+            try:
+                audio = fn()
+            except BaseException as exc:
+                _record_tts_attempt(
+                    provider, model, started,
+                    "timeout" if getattr(exc, "error_class", None)
+                    == "TimeoutError" else "error",
+                    http_status=getattr(exc, "http_status", None),
+                    error_class=getattr(exc, "error_class", None)
+                    or type(exc).__name__)
+                raise
+            finally:
+                gate.release()
+            _record_tts_attempt(provider, model, started, "success",
+                                audio_bytes=len(audio or b""))
+            return audio
+
+        futures[pool.submit(run)] = (provider, cache_key)
     # A late Fish win is cached (selected voice next time) but never
-    # returned/played after Aura already won this sentence.
+    # returned/played after a fallback already won this sentence.
     def _cache_late_fish(future):
         try:
             audio = future.result()
@@ -1135,10 +1447,9 @@ def _live_tts_race(user_id: str, text: str,
             return
         if _valid_mp3(audio):
             _voice_cache_put(fish_key, bytes(audio), user_id)
-    for future, provider in futures.items():
+    for future, (provider, _) in futures.items():
         if provider == "fish":
             future.add_done_callback(_cache_late_fish)
-    deadline = time.monotonic() + _live_tts_timeout()
     pending = set(futures)
     errors: list[str] = []
     try:
@@ -1151,7 +1462,7 @@ def _live_tts_race(user_id: str, text: str,
             if not done:
                 break
             for future in done:
-                provider = futures[future]
+                provider, key = futures[future]
                 try:
                     audio = future.result()
                 except Exception as exc:
@@ -1162,13 +1473,17 @@ def _live_tts_race(user_id: str, text: str,
                 if not _valid_mp3(audio):
                     errors.append(f"{provider} voice returned no valid audio.")
                     continue
-                key = fish_key if provider == "fish" else cf_key
                 entry = _voice_cache_put(key, bytes(audio), user_id)
                 _tts_log.info("live tts winner=%s", provider)
                 return key, entry, provider
     finally:
-        # Losers finish/time out in the background, ignored.
+        # Losers are deadline-capped and finish in the background.
         pool.shutdown(wait=False, cancel_futures=True)
+    if pending:
+        for future in pending:
+            provider = futures[future][0]
+            _record_tts_attempt(provider, "", time.monotonic(),
+                                "abandoned", error_class="RaceDeadline")
     if errors and not pending:
         raise ApiError(502, "Live voice failed — " + " ".join(errors))
     raise ApiError(502, "Live voice took too long to answer. "
@@ -2648,6 +2963,7 @@ def admin_status(user) -> dict:
             "global_model_locked": assistant.config.model_locked,
             "provider_attempts": last_provider_attempts(),
             "chat_timings": last_chat_timings(),
+            "tts_attempts": last_tts_attempts(),
         }
     finally:
         assistant.store.close()
