@@ -38,6 +38,32 @@ class ApiCoreTests(unittest.TestCase):
         self.assertFalse(result["auth_configured"])
         self.assertEqual(result["provider"], "mock")
 
+    def test_backend_evidence_reports_sqlite_without_secrets(self):
+        result = core.backend_evidence()
+        self.assertEqual(result["configured_store_backend"], "sqlite")
+        self.assertEqual(result["browser_permissions_backend"], "sqlite")
+        self.assertTrue(result["sqlite_mode_selected"])
+        self.assertFalse(result["sqlite_is_active_fallback"])
+        self.assertFalse(result["sqlite_fallback_on_supabase_error"])
+        self.assertFalse(result["secrets_exposed"])
+        self.assertNotIn("db_path", result)
+        self.assertNotIn("SUPABASE_ANON_KEY", result)
+
+    def test_backend_evidence_reports_supabase_permissions_and_no_fallback(self):
+        with mock.patch.dict(os.environ, {
+                "PA_STORE_BACKEND": "supabase",
+                "SUPABASE_URL": "https://staging.example.supabase.co",
+                "SUPABASE_ANON_KEY": "do-not-return-this"}):
+            result = core.backend_evidence()
+        self.assertEqual(result["configured_store_backend"], "supabase")
+        self.assertEqual(result["browser_store_backend"], "supabase")
+        self.assertEqual(result["browser_permissions_backend"], "supabase")
+        self.assertEqual(result["admin_store_backend"], "supabase")
+        self.assertEqual(result["admin_permissions_backend"], "supabase")
+        self.assertFalse(result["sqlite_is_active_fallback"])
+        self.assertFalse(result["sqlite_fallback_on_supabase_error"])
+        self.assertNotIn("do-not-return-this", str(result))
+
     def test_auth_not_configured_is_503(self):
         for fn in (core.sign_in, core.sign_up):
             with self.assertRaises(core.ApiError) as ctx:
@@ -113,7 +139,37 @@ class ApiCoreTests(unittest.TestCase):
                     self.user_a, token=jwt_for(self.user_a))
             self.assertIsInstance(assistant.store, core.SupabaseStore)
             self.assertEqual(assistant.store.user_id, self.user_a)
+            self.assertIsInstance(assistant.permissions,
+                                  core.SupabasePermissionManager)
             assistant.store.close()
+
+    def test_supabase_store_failure_does_not_create_sqlite_fallback(self):
+        import base64
+        import json as _json
+        from personal_ai.supabase_store import SupabaseStoreError
+
+        payload = base64.urlsafe_b64encode(
+            _json.dumps({"sub": self.user_a}).encode()).decode().rstrip("=")
+        token = f"header.{payload}.signature"
+        db_path = Path(self.tmp.name) / "must-not-be-created.db"
+        with mock.patch.dict(os.environ, {
+                "PA_STORE_BACKEND": "supabase",
+                "PA_DB_PATH": str(db_path),
+                "SUPABASE_URL": "https://staging.example.supabase.co",
+                "SUPABASE_ANON_KEY": "public-test-key"}):
+            token_ctx = core._request_token.set(token)
+            try:
+                with mock.patch.object(core.SupabaseStore, "get_setting",
+                                       return_value=None), \
+                     mock.patch.object(core.SupabaseStore, "_request",
+                                       side_effect=SupabaseStoreError(
+                                           "Supabase request failed with HTTP 503")):
+                    with self.assertRaises(SupabaseStoreError):
+                        core.memories(self.user_a)
+            finally:
+                core._request_token.reset(token_ctx)
+        self.assertFalse(db_path.exists())
+        self.assertFalse(Path(str(db_path) + ".users").exists())
 
     def test_empty_message_rejected(self):
         with self.assertRaises(core.ApiError) as ctx:
@@ -153,9 +209,53 @@ class ApiHttpTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["status"], "ok")
 
+    def test_backend_evidence_endpoint_is_public_and_secret_free(self):
+        resp = self.client.get("/health/backend-evidence")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["browser_store_backend"], "sqlite")
+        self.assertEqual(data["browser_permissions_backend"], "sqlite")
+        self.assertFalse(data["sqlite_fallback_on_supabase_error"])
+        self.assertFalse(data["secrets_exposed"])
+        self.assertNotIn("db_path", data)
+
     def test_chat_without_token_rejected(self):
         resp = self.client.post("/chat", json={"message": "hi"})
         self.assertIn(resp.status_code, (401, 503))
+
+    def test_supabase_token_bound_across_dependency_and_endpoint_threads(self):
+        # Regression (live 503): sync dependency + sync endpoint each run
+        # in FastAPI's threadpool with copied context, so a ContextVar set
+        # inside verify_token() was lost before assistant_for() read it.
+        # /me returned 200 while cloud routes said "needs a verified
+        # session". The verified token must reach the endpoint context.
+        import base64
+        import json as _json
+        uid = str(uuid.uuid4())
+        payload = base64.urlsafe_b64encode(
+            _json.dumps({"sub": uid}).encode()).decode().rstrip("=")
+        token = f"header.{payload}.signature"
+
+        def fake_verify(tok):
+            core._request_token.set(tok)  # as real verify_token does
+            return {"id": uid, "email": "staging@example.com"}
+
+        env = {"PA_STORE_BACKEND": "supabase",
+               "SUPABASE_URL": "https://staging.example.supabase.co",
+               "SUPABASE_ANON_KEY": "public-test-key"}
+        with mock.patch.dict(os.environ, env), \
+             mock.patch.object(core, "verify_token", side_effect=fake_verify), \
+             mock.patch.object(core.SupabaseStore, "get_setting",
+                               return_value=None), \
+             mock.patch.object(core.SupabaseStore, "list_memories",
+                               return_value=[]):
+            me = self.client.get(
+                "/me", headers={"Authorization": f"Bearer {token}"})
+            self.assertEqual(me.status_code, 200)
+            resp = self.client.get(
+                "/memories", headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json(), {"memories": []})
 
     def test_sign_in_not_configured(self):
         resp = self.client.post(

@@ -319,7 +319,8 @@ PROTECTED_ROUTES = {
     ("PATCH", "/admin/config"): {"personality": {"tone": "warm"}},
 }
 
-PUBLIC_PATHS = {"/health", "/auth/sign-in", "/auth/sign-up",
+PUBLIC_PATHS = {"/health", "/health/backend-evidence",  # backend names only, no secrets
+                "/auth/sign-in", "/auth/sign-up",
                 "/auth/refresh"}  # docs/openapi OFF by default
 
 
