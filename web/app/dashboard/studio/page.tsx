@@ -3,7 +3,7 @@ import styles from "@/components/DropdownSection.module.css";
 
 const tools = [
   { icon: "🎙", title: "Voice Studio", text: "Find a voice that sounds like you, and bring your words to life.", state: "AVAILABLE", href: "/dashboard/studio/voice" },
-  { icon: "💬", title: "Reply Studio", text: "Get a thoughtful first draft for the message you need to send.", state: "AVAILABLE", href: "/dashboard/studio/reply" },
+  { icon: "💬", title: "Smart Reply", text: "Get a thoughtful first draft for the message you need to send.", state: "AVAILABLE", href: "/dashboard/studio/reply" },
   { icon: "▧", title: "Image Studio", text: "Create an image, or upload a photo and change its background.", state: "AVAILABLE", href: "/dashboard/studio/image" },
 ];
 
