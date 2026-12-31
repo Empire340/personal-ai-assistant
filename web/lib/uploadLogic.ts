@@ -10,7 +10,7 @@ export type UploadProgress = {
 export type UploadState = {
   label: string;
   percent: number;
-  phase: "uploading" | "processing" | "done" | "error";
+  phase: "extracting" | "uploading" | "processing" | "done" | "error";
   fileName?: string;
 };
 
