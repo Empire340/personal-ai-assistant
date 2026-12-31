@@ -9,6 +9,7 @@ from .permissions import (
     Approval, ApprovalRequired, Decision, InvalidApproval, PermissionDenied,
     PermissionManager, Rule, is_sensitive_action,
 )
+from .supabase_permissions import SupabasePermissionManager
 from .providers import MockProvider, OpenAIProvider, ProviderNotConfigured, get_provider
 from .store import Memory, Store
 
@@ -25,6 +26,7 @@ __all__ = [
     "OpenAIProvider",
     "PermissionDenied",
     "PermissionManager",
+    "SupabasePermissionManager",
     "ProviderNotConfigured",
     "Rule",
     "Store",

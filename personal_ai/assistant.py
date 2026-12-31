@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from .config import Config
 from .providers import get_provider
 from .permissions import PermissionManager
+from .supabase_permissions import SupabasePermissionManager
 from .store import Memory, Store
 from .supabase_store import SupabaseStore
 
@@ -94,11 +95,9 @@ class Assistant:
         if (user_id and config.store_backend == "supabase"
                 and not user_id.startswith("admin:")):
             store = SupabaseStore(session or {})
-            # PermissionManager still uses SQLite. Give each authenticated user
-            # a separate local policy database until that subsystem has its own
-            # Supabase tables and RLS migration.
-            permission_db = config.db_path_for_user(f"permissions:{user_id}")
-            permissions = PermissionManager(permission_db)
+            # Durable permissions: owner rules/approvals/audit live in
+            # Supabase behind RLS, bound to this user's JWT.
+            permissions = SupabasePermissionManager(store)
             return cls(store, config=config, permissions=permissions, user_id=user_id)
         if config.store_backend not in ("sqlite", "supabase"):
             raise ValueError("PA_STORE_BACKEND must be sqlite or supabase")

@@ -321,11 +321,17 @@ class PermissionManager:
         detail = dict(detail or {})
         if "approval_id" in detail:  # never store the usable approval id
             detail["approval_ref"] = self._approval_ref(detail.pop("approval_id"))
+        self._audit_insert({
+            "user_id": user_id, "actor": actor, "event_type": event_type,
+            "action": action, "decision": decision, "detail": detail,
+            "created_at": _now()})
+
+    def _audit_insert(self, row: dict) -> None:
         self.conn.execute(
             "INSERT INTO permission_audit_log(user_id, actor, event_type, action,"
             " decision, detail_json, created_at) VALUES (?,?,?,?,?,?,?)",
-            (user_id, actor, event_type, action, decision,
-             json.dumps(detail), _now()),
+            (row["user_id"], row["actor"], row["event_type"], row["action"],
+             row["decision"], json.dumps(row["detail"]), row["created_at"]),
         )
         self.conn.commit()
 
@@ -333,6 +339,9 @@ class PermissionManager:
                   *, actor: str | None = None) -> list[dict]:
         user_id = self._require_user(user_id)
         self._check_actor(user_id, actor)
+        return self._audit_rows(user_id, limit)
+
+    def _audit_rows(self, user_id, limit):
         rows = self.conn.execute(
             "SELECT * FROM permission_audit_log WHERE user_id=? ORDER BY id DESC LIMIT ?",
             (user_id, limit),
@@ -343,13 +352,12 @@ class PermissionManager:
     def get_config(self, user_id: str, *, actor: str | None = None) -> dict:
         user_id = self._require_user(user_id)
         self._check_actor(user_id, actor)
-        row = self.conn.execute(
-            "SELECT * FROM restriction_configs WHERE user_id=? AND is_current=1",
-            (user_id,),
-        ).fetchone()
+        row = self._current_config_row(user_id)
         if row is None:
             return {"user_id": user_id, "version": 0, "rules": [], "settings": {}}
-        config = json.loads(row["config_json"])
+        config = row["config_json"]
+        if isinstance(config, str):
+            config = json.loads(config)
         return {"user_id": user_id, "version": row["version"],
                 "rules": config.get("rules", []),
                 "settings": config.get("settings", {})}
@@ -357,16 +365,54 @@ class PermissionManager:
     def history(self, user_id: str, *, actor: str | None = None) -> list[dict]:
         user_id = self._require_user(user_id)
         self._check_actor(user_id, actor)
+        out = []
+        for r in self._history_rows(user_id):
+            config = r["config_json"]
+            if isinstance(config, str):
+                config = json.loads(config)
+            out.append({**{k: r[k] for k in
+                           ("version", "is_current", "change_note",
+                            "created_by", "created_at")},
+                        "rules": config.get("rules", []),
+                        "settings": config.get("settings", {})})
+        return out
+
+    def _current_config_row(self, user_id):
+        row = self.conn.execute(
+            "SELECT * FROM restriction_configs WHERE user_id=? AND is_current=1",
+            (user_id,)).fetchone()
+        if row is None:  # crash between clear/insert: latest version wins
+            row = self.conn.execute(
+                "SELECT * FROM restriction_configs WHERE user_id=?"
+                " ORDER BY version DESC LIMIT 1", (user_id,)).fetchone()
+        return dict(row) if row else None
+
+    def _history_rows(self, user_id):
         rows = self.conn.execute(
             "SELECT version, is_current, change_note, created_by, created_at,"
             " config_json FROM restriction_configs WHERE user_id=? ORDER BY version",
-            (user_id,),
-        ).fetchall()
-        return [{**{k: r[k] for k in
-                    ("version", "is_current", "change_note", "created_by", "created_at")},
-                 "rules": json.loads(r["config_json"]).get("rules", []),
-                 "settings": json.loads(r["config_json"]).get("settings", {})}
-                for r in rows]
+            (user_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def _config_row_version(self, user_id, version):
+        row = self.conn.execute(
+            "SELECT config_json FROM restriction_configs WHERE user_id=? AND version=?",
+            (user_id, version)).fetchone()
+        return dict(row) if row else None
+
+    def _save_version_row(self, user_id, actor, config, note) -> int:
+        row = self.conn.execute(
+            "SELECT COALESCE(MAX(version),0) AS v FROM restriction_configs WHERE user_id=?",
+            (user_id,)).fetchone()
+        version = row["v"] + 1
+        self.conn.execute(
+            "UPDATE restriction_configs SET is_current=0 WHERE user_id=?", (user_id,))
+        self.conn.execute(
+            "INSERT INTO restriction_configs(user_id, version, is_current, config_json,"
+            " change_note, created_by, created_at) VALUES (?,?,1,?,?,?,?)",
+            (user_id, version, json.dumps(config), note, actor, _now()))
+        self.conn.commit()
+        return version
 
     def _save_version(self, user_id, actor, rules, note, settings=None) -> dict:
         for rule in rules:
@@ -374,20 +420,8 @@ class PermissionManager:
         if settings is None:
             settings = self.get_config(user_id)["settings"]
         settings = self._validate_settings(settings)
-        row = self.conn.execute(
-            "SELECT COALESCE(MAX(version),0) AS v FROM restriction_configs WHERE user_id=?",
-            (user_id,),
-        ).fetchone()
-        version = row["v"] + 1
-        self.conn.execute(
-            "UPDATE restriction_configs SET is_current=0 WHERE user_id=?", (user_id,))
-        self.conn.execute(
-            "INSERT INTO restriction_configs(user_id, version, is_current, config_json,"
-            " change_note, created_by, created_at) VALUES (?,?,1,?,?,?,?)",
-            (user_id, version, json.dumps({"rules": rules, "settings": settings}),
-             note, actor, _now()),
-        )
-        self.conn.commit()
+        version = self._save_version_row(
+            user_id, actor, {"rules": rules, "settings": settings}, note)
         self._audit(user_id, actor, "config_change", decision=f"version:{version}",
                     detail={"note": note, "rule_count": len(rules)})
         return self.get_config(user_id)
@@ -456,13 +490,12 @@ class PermissionManager:
     def rollback(self, user_id: str, version: int, *, actor: str | None = None) -> dict:
         """Restore an earlier version (rules + settings) as a new version."""
         actor = self._require_owner(user_id, actor)
-        row = self.conn.execute(
-            "SELECT config_json FROM restriction_configs WHERE user_id=? AND version=?",
-            (user_id, version),
-        ).fetchone()
+        row = self._config_row_version(user_id, version)
         if row is None:
             raise KeyError(f"no version {version} for this user")
-        config = json.loads(row["config_json"])
+        config = row["config_json"]
+        if isinstance(config, str):
+            config = json.loads(config)
         return self._save_version(user_id, actor, config.get("rules", []),
                                   f"rollback to version {version}",
                                   settings=config.get("settings", {}))
@@ -600,40 +633,82 @@ class PermissionManager:
             ttl = self._effective_ttl(user_id)
         else:
             ttl = _validate_ttl(ttl_seconds)
-        approval_id = uuid.uuid4().hex
+        approval_id = str(uuid.uuid4())
         expires_at = ((_now_dt() + timedelta(seconds=ttl)).isoformat(timespec="seconds")
                       if ttl is not None else None)
-        self.conn.execute(
-            "INSERT INTO approval_requests(id, user_id, action, resource, status,"
-            " requested_by, reason, created_at, expires_at, ttl_seconds)"
-            " VALUES (?,?,?,?,'pending',?,?,?,?,?)",
-            (approval_id, user_id, action, resource, requested_by or user_id,
-             reason, _now(), expires_at, ttl),
-        )
-        self.conn.commit()
+        self._approval_insert({
+            "id": approval_id, "user_id": user_id, "action": action,
+            "resource": resource, "status": "pending",
+            "requested_by": requested_by or user_id, "decided_by": None,
+            "reason": reason, "created_at": _now(), "decided_at": None,
+            "expires_at": expires_at, "ttl_seconds": ttl})
         self._audit(user_id, requested_by or user_id, "approval_requested", action,
                     "pending", {"approval_id": approval_id, "resource": resource,
                                 "expires_at": expires_at})
         return self.get_approval(user_id, approval_id)
+
+    # -- approval storage primitives (overridden by Supabase backend) --
+    def _approval_insert(self, row: dict) -> None:
+        self.conn.execute(
+            "INSERT INTO approval_requests(id, user_id, action, resource, status,"
+            " requested_by, reason, created_at, expires_at, ttl_seconds)"
+            " VALUES (?,?,?,?,'pending',?,?,?,?,?)",
+            (row["id"], row["user_id"], row["action"], row["resource"],
+             row["requested_by"], row["reason"], row["created_at"],
+             row["expires_at"], row["ttl_seconds"]))
+        self.conn.commit()
+
+    def _approval_row(self, user_id, approval_id):
+        row = self.conn.execute(
+            "SELECT * FROM approval_requests WHERE id=? AND user_id=?",
+            (approval_id, user_id)).fetchone()
+        return dict(row) if row else None
+
+    def _approval_rows(self, user_id):
+        rows = self.conn.execute(
+            "SELECT * FROM approval_requests WHERE user_id=? ORDER BY created_at, id",
+            (user_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def _approval_update(self, user_id, approval_id, fields, *,
+                         status=None, action=None, resource_any=False,
+                         resource=None, expires_gt_or_null=None,
+                         expires_lte=None) -> int:
+        """Conditional update; returns rows changed (atomic single-use)."""
+        sets = ", ".join(f"{k}=?" for k in fields)
+        sql = f"UPDATE approval_requests SET {sets} WHERE id=? AND user_id=?"
+        params = [*fields.values(), approval_id, user_id]
+        if status is not None:
+            sql += " AND status=?"; params.append(status)
+        if action is not None:
+            sql += " AND action=?"; params.append(action)
+        if resource_any:
+            sql += " AND (resource IS NULL OR resource IS ?)"
+            params.append(resource)
+        if expires_gt_or_null is not None:
+            sql += " AND (expires_at IS NULL OR expires_at > ?)"
+            params.append(expires_gt_or_null)
+        if expires_lte is not None:
+            sql += " AND expires_at IS NOT NULL AND expires_at <= ?"
+            params.append(expires_lte)
+        cur = self.conn.execute(sql, params)
+        self.conn.commit()
+        return cur.rowcount
 
     def _expire_if_needed(self, row) -> str:
         """Mark a pending/approved approval expired; return current status."""
         status = row["status"]
         expires = _parse_ts(row["expires_at"])
         if status in ("pending", "approved") and expires and _now_dt() >= expires:
-            cur = self.conn.execute(
-                "UPDATE approval_requests SET status='expired'"
-                " WHERE id=? AND user_id=? AND status=?",
-                (row["id"], row["user_id"], status))
-            self.conn.commit()
-            if cur.rowcount == 1:
+            changed = self._approval_update(
+                row["user_id"], row["id"], {"status": "expired"},
+                status=status, expires_lte=_now())
+            if changed == 1:
                 self._audit(row["user_id"], row["user_id"], "approval_expired",
                             row["action"], "expired",
                             {"approval_id": row["id"]})
                 return "expired"
-            fresh = self.conn.execute(
-                "SELECT status FROM approval_requests WHERE id=? AND user_id=?",
-                (row["id"], row["user_id"])).fetchone()
+            fresh = self._approval_row(row["user_id"], row["id"])
             return fresh["status"] if fresh else status
         return status
 
@@ -641,10 +716,7 @@ class PermissionManager:
                      *, actor: str | None = None) -> Approval:
         user_id = self._require_user(user_id)
         self._check_actor(user_id, actor)
-        row = self.conn.execute(
-            "SELECT * FROM approval_requests WHERE id=? AND user_id=?",
-            (approval_id, user_id),
-        ).fetchone()
+        row = self._approval_row(user_id, approval_id)
         if row is None:
             raise KeyError("approval not found for this user")
         status = self._expire_if_needed(row)
@@ -656,9 +728,7 @@ class PermissionManager:
                        *, actor: str | None = None) -> list[Approval]:
         user_id = self._require_user(user_id)
         self._check_actor(user_id, actor)
-        rows = self.conn.execute(
-            "SELECT * FROM approval_requests WHERE user_id=? ORDER BY created_at, id",
-            (user_id,)).fetchall()
+        rows = self._approval_rows(user_id)
         approvals = []
         for row in rows:
             data = dict(row)
@@ -685,15 +755,12 @@ class PermissionManager:
         if approve and approval.ttl_seconds is not None:
             expires_at = (_now_dt() + timedelta(
                 seconds=approval.ttl_seconds)).isoformat(timespec="seconds")
-        cur = self.conn.execute(
-            "UPDATE approval_requests SET status=?, decided_by=?, reason=?,"
-            " decided_at=?, expires_at=? WHERE id=? AND user_id=?"
-            " AND status='pending'"
-            " AND (expires_at IS NULL OR expires_at > ?)",
-            (status, actor, reason, _now(), expires_at, approval_id, user_id, _now()),
-        )
-        self.conn.commit()
-        if cur.rowcount != 1:  # raced with expiry/decision
+        changed = self._approval_update(
+            user_id, approval_id,
+            {"status": status, "decided_by": actor, "reason": reason,
+             "decided_at": _now(), "expires_at": expires_at},
+            status="pending", expires_gt_or_null=_now())
+        if changed != 1:  # raced with expiry/decision
             current = self.get_approval(user_id, approval_id)
             if current.status == "expired":
                 raise InvalidApproval(Decision(
@@ -710,9 +777,7 @@ class PermissionManager:
         """Atomically consume an approval. None = ok, else rejection reason."""
         if not approval_id or not str(approval_id).strip():
             return "missing approval id"
-        row = self.conn.execute(
-            "SELECT * FROM approval_requests WHERE id=? AND user_id=?",
-            (approval_id, user_id)).fetchone()
+        row = self._approval_row(user_id, approval_id)
         if row is None:
             # Unknown id, or another user's approval: indistinguishable.
             return "unknown approval"
@@ -729,18 +794,12 @@ class PermissionManager:
             return "approval is for a different action"
         if row["resource"] is not None and row["resource"] != resource:
             return "approval is for a different resource"
-        cur = self.conn.execute(
-            "UPDATE approval_requests SET status='used'"
-            " WHERE id=? AND user_id=? AND action=? AND status='approved'"
-            " AND (resource IS NULL OR resource IS ?)"
-            " AND (expires_at IS NULL OR expires_at > ?)",
-            (approval_id, user_id, action, resource, _now()),
-        )
-        self.conn.commit()
-        if cur.rowcount != 1:
-            fresh = self.conn.execute(
-                "SELECT * FROM approval_requests WHERE id=? AND user_id=?",
-                (approval_id, user_id)).fetchone()
+        changed = self._approval_update(
+            user_id, approval_id, {"status": "used"}, status="approved",
+            action=action, resource_any=True, resource=resource,
+            expires_gt_or_null=_now())
+        if changed != 1:
+            fresh = self._approval_row(user_id, approval_id)
             if fresh is None:
                 return "unknown approval"
             fresh_status = self._expire_if_needed(fresh)
