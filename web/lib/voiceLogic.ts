@@ -40,3 +40,38 @@ export function preferredRecorderMime(isSupported: (mime: string) => boolean): s
   return ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"]
     .find(isSupported) || "";
 }
+
+/** Split streamed reply text into speakable sentences as soon as each
+ *  one completes, so live-voice TTS starts while the model is still
+ *  writing. Decimals (25.81%) and short fragments never split early;
+ *  very long clauses split at a comma/semicolon so speech is not held
+ *  hostage by one huge sentence. `final` flushes the remainder. */
+export function extractSentences(
+  buffer: string, final = false,
+): { sentences: string[]; rest: string } {
+  const sentences: string[] = [];
+  let rest = buffer;
+  for (;;) {
+    const match = rest.match(/^([\s\S]*?[.!?])(\s+)(?=[A-Z0-9"“'(])/);
+    if (match && match[1].trim().length >= 12) {
+      sentences.push(match[1].trim());
+      rest = rest.slice(match[0].length);
+      continue;
+    }
+    if (rest.length > 220) {
+      const cut = Math.max(rest.lastIndexOf(", ", 220),
+        rest.lastIndexOf("; ", 220), rest.lastIndexOf(": ", 220));
+      if (cut > 80) {
+        sentences.push(rest.slice(0, cut + 1).trim());
+        rest = rest.slice(cut + 2);
+        continue;
+      }
+    }
+    break;
+  }
+  if (final && rest.trim()) {
+    sentences.push(rest.trim());
+    rest = "";
+  }
+  return { sentences, rest };
+}

@@ -156,18 +156,6 @@ export function voiceById(voiceId: string): VoiceOption {
   return VOICE_OPTIONS.find(voice => voice.id === voiceId) || VOICE_OPTIONS[0];
 }
 
-export function voiceStatusNote(voiceId: string): string {
-  if (voiceId.startsWith(CUSTOM_PREFIX)) {
-    const referenceId = referenceIdFor(voiceId);
-    const custom = loadCustomVoices().find(voice => voice.referenceId === referenceId);
-    const name = custom?.name || "Selected voice";
-    if (custom?.state && custom.state !== "trained") {
-      return `${name} is saved, but Fish reports its state as "${custom.state}" — it may not speak until training finishes.`;
-    }
-    return `${name} is selected.`;
-  }
-  return `${voiceById(voiceId).name} is selected.`;
-}
 
 /** GET /voices/search?q= — Fish public Voice Library via our API.
  *  Throws with the server's honest error detail on failure. */
@@ -222,8 +210,8 @@ export async function cloneVoice(
 /* ignores transcripts that match the reply being spoken, but         */
 /* headphones still work best. Autoplay can still be blocked by       */
 /* some browsers; starting live mode from a tap unlocks the audio     */
-/* element used for replies, and a blocked play is reported, with     */
-/* Replay still available.                                            */
+/* element used for replies; live replies auto-play with no replay    */
+/* button, and a blocked play is reported honestly.                   */
 /* ------------------------------------------------------------------ */
 import { useEffect, useRef, useState } from "react";
 
@@ -288,7 +276,7 @@ export type LiveVoice = {
 
 export function useLiveVoice(options: {
   /** Called with each finished utterance (live silence-send, dictation). */
-  onSend: (text: string) => void;
+  onSend: (text: string, mode: "live" | "dictation") => void;
   /** Dictation live text updates (before it is sent). */
   onDictation?: (text: string) => void;
 }): LiveVoice {
@@ -318,6 +306,8 @@ export function useLiveVoice(options: {
   const intentionalStopRef = useRef(false);
   const networkErrorsRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playQueueRef = useRef<{ url: string; text: string }[]>([]);
+  const playingRef = useRef(false);
   const speakingRef = useRef(false);
   const spokenTextRef = useRef("");
   const streamRef = useRef<MediaStream | null>(null);
@@ -432,6 +422,9 @@ export function useLiveVoice(options: {
   }
 
   function stopSpeaking() {
+    // Barge-in / End live: drop every queued sentence too.
+    playQueueRef.current = [];
+    playingRef.current = false;
     const player = audioRef.current;
     if (player && !player.paused) player.pause();
     spokenTextRef.current = "";
@@ -451,22 +444,43 @@ export function useLiveVoice(options: {
       .catch(() => { player.muted = false; });
   }
 
-  function playReply(url: string, spokenText = "") {
+  /** Sentence-by-sentence playback queue: live replies speak each
+   *  finished sentence while the model/TTS produce the next. No
+   *  replay button anywhere — speech just happens, until End live
+   *  or barge-in clears the queue. */
+  function playNextQueued() {
+    const next = playQueueRef.current.shift();
+    if (!next) {
+      playingRef.current = false;
+      spokenTextRef.current = "";
+      setSpeakingBoth(false);
+      stopPlaybackMonitor();
+      return;
+    }
+    playingRef.current = true;
     if (!audioRef.current) audioRef.current = new Audio();
     const player = audioRef.current;
     ensurePlaybackAnalyser(player);
-    player.pause();
     player.muted = false;
-    player.src = url;
-    spokenTextRef.current = normalizeSpeech(spokenText);
+    player.src = next.url;
+    spokenTextRef.current = normalizeSpeech(next.text);
     player.onplay = () => { setSpeakingBoth(true); monitorPlayback(player); };
-    player.onended = () => { spokenTextRef.current = ""; setSpeakingBoth(false); stopPlaybackMonitor(); };
-    player.onpause = () => { setSpeakingBoth(false); stopPlaybackMonitor(); };
+    player.onended = () => playNextQueued();
+    player.onpause = () => {
+      if (!playingRef.current) { setSpeakingBoth(false); stopPlaybackMonitor(); }
+    };
     player.play().catch(() => {
+      playQueueRef.current = [];
+      playingRef.current = false;
       setSpeakingBoth(false);
       stopPlaybackMonitor();
-      setMicNote("The browser blocked auto-play of the voice reply. Tap Replay voice to hear it.");
+      setMicNote("The browser blocked the spoken reply. End live, tap Live again, then ask again.");
     });
+  }
+
+  function playReply(url: string, spokenText = "") {
+    playQueueRef.current.push({ url, text: spokenText });
+    if (!playingRef.current) playNextQueued();
   }
 
   function flushPending() {
@@ -475,7 +489,7 @@ export function useLiveVoice(options: {
     interimRef.current = "";
     setHeard("");
     setInterim("");
-    if (text) onSendRef.current(text);
+    if (text) onSendRef.current(text, modeRef.current === "live" ? "live" : "dictation");
     return text;
   }
 
@@ -620,7 +634,7 @@ export function useLiveVoice(options: {
         if (text && !isEcho(text)) {
           setHeard(text);
           if (mode === "dictation") onDictationRef.current?.(text);
-          onSendRef.current(text);
+          onSendRef.current(text, mode === "live" ? "live" : "dictation");
           setMicNote(mode === "live" ? "● Live — listening, pause to send" : "");
         } else if (!text) {
           setMicNote("I didn't catch that. Say it again.");
@@ -849,7 +863,7 @@ export function useLiveVoice(options: {
   function stopLive() {
     stopSpeaking();
     stopAll(false);
-    setMicNote("Live voice off. Tap Start live voice to talk again, or use dictation/type.");
+    setMicNote("");
   }
 
   function startDictation() {
