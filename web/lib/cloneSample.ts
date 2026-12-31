@@ -8,6 +8,10 @@
  * decoded in the browser with WebAudio (decodeAudioData reads the
  * audio track), downmixed to mono, trimmed/resampled, encoded as a
  * 16-bit PCM WAV, and only that WAV is uploaded to /voices/clone.
+ * iPhone Safari cannot decode some .mov audio tracks, so when
+ * in-browser extraction fails the original video (<=64 MB) uploads
+ * instead and the server extracts the audio with ffmpeg before
+ * Fish — the raw video never reaches Fish either way.
  * Pure helpers (classification, mono mix, resample, trim, WAV encode)
  * are unit-tested in Node with synthetic buffers; only
  * extractAudioFromVideo touches browser APIs.
@@ -183,6 +187,9 @@ export function encodeWavPcm16(
 export type PreparedCloneSample = {
   file: File;
   extracted: boolean;
+  /** True when this browser could not decode the video, so the
+   *  original video uploads and the server extracts its audio. */
+  serverExtraction?: boolean;
   /** Seconds of audio actually uploaded (extracted path only). */
   durationSeconds?: number;
 };
@@ -192,9 +199,10 @@ export type CloneExtractStage = "reading" | "decoding" | "encoding";
 /**
  * Prepare the file that actually uploads: audio passes through
  * unchanged; video is decoded in-browser and re-encoded as WAV.
- * Throws with a clear, honest message when this browser cannot
- * decode the video's audio track — never uploads the raw video to
- * fail at 100% with HTTP 422 again.
+ * When this browser cannot decode the video's audio track (the
+ * iPhone Safari .mov failure), the original video uploads instead
+ * and the server extracts its audio — never a dead-end error, and
+ * the raw video still never reaches Fish.
  */
 export async function prepareCloneSample(
   file: File,
@@ -214,13 +222,24 @@ export async function prepareCloneSample(
     return { file, extracted: false };
   }
   if (file.size > CLONE_VIDEO_MAX_BYTES) {
-    throw new Error("That video is too large to extract audio from here " +
+    throw new Error("That video is too large to extract audio from " +
       "(64 MB maximum). Trim it to 10–30 seconds of one clear speaker, " +
       "or export its audio as m4a/mp3.");
   }
-  const wav = await extractAudioFromVideo(file, onStage);
-  return wav;
+  try {
+    return await extractAudioFromVideo(file, onStage);
+  } catch (caught) {
+    // Only decode failures fall back to the server; a decoded but
+    // silent/empty track is a real sample problem, reported as-is.
+    if (caught instanceof CloneDecodeError) {
+      return { file, extracted: false, serverExtraction: true };
+    }
+    throw caught;
+  }
 }
+
+/** This browser could not decode the video's audio track at all. */
+class CloneDecodeError extends Error {}
 
 async function extractAudioFromVideo(
   file: File,
@@ -232,9 +251,8 @@ async function extractAudioFromVideo(
         .webkitAudioContext
     : undefined;
   if (!AudioCtor) {
-    throw new Error(
-      `This browser can't extract audio from ${file.name}. ` +
-      "Export the audio as m4a or mp3, or try Safari/Chrome.");
+    throw new CloneDecodeError(
+      `This browser can't extract audio from ${file.name}.`);
   }
   onStage?.("reading");
   const bytes = await file.arrayBuffer();
@@ -251,10 +269,10 @@ async function extractAudioFromVideo(
     // decodeAudioData detaches its input: pass a copy.
     decoded = await context.decodeAudioData(bytes.slice(0));
   } catch {
-    throw new Error(
-      `Couldn't extract audio from ${file.name} in this browser — ` +
-      "its audio track may use a codec this browser can't decode. " +
-      "Export the audio as m4a or mp3, or try a different video.");
+    // iPhone Safari + .mov lands here: fall back to uploading the
+    // original video for server-side ffmpeg extraction.
+    throw new CloneDecodeError(
+      `Couldn't extract audio from ${file.name} in this browser.`);
   } finally {
     void context.close().catch(() => undefined);
   }

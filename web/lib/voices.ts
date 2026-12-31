@@ -32,6 +32,8 @@ export type VoiceCloneResult = {
   name: string;
   state: string;
   ready: boolean;
+  /** Server extracted the audio from an uploaded video. */
+  extracted_from_video?: boolean;
   voice?: VoiceSearchResult;
 };
 
@@ -180,7 +182,9 @@ export async function cloneVoice(
   if (input.transcript?.trim()) form.append("transcript", input.transcript.trim());
   form.append("audio", input.file, input.file.name);
   const data = await apiUpload<Partial<VoiceCloneResult>>("/voices/clone", form, token, {
-    timeoutMs: 150_000,
+    // Covers a 64 MB video upload + server-side audio extraction
+    // (60s cap) + Fish clone creation (120s cap).
+    timeoutMs: 300_000,
     onProgress,
     failureLabel: "Voice clone failed",
   });
