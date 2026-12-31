@@ -184,6 +184,9 @@ class VoiceRequest(BaseModel):
     # Voice adjustments (validated in core): volume_db, latency,
     # mp3_bitrate, sample_rate, normalize, language.
     adjustments: dict | None = None
+    # "live" = live chat: Fish selected voice races Cloudflare Aura,
+    # first valid audio wins. Omitted/"studio" = Fish exact voice only.
+    mode: str | None = None
 
 
 class ImageRequest(BaseModel):
@@ -206,7 +209,7 @@ def voice(body: VoiceRequest, user: dict = Depends(current_user)):
     return core.voice(user["id"], body.text, body.reference_id,
                       preview=body.preview, format=body.format,
                       speed=body.speed, pitch=body.pitch, pace=body.pace,
-                      adjustments=body.adjustments)
+                      adjustments=body.adjustments, mode=body.mode)
 
 
 

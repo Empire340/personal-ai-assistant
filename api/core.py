@@ -1003,6 +1003,178 @@ def _fish_tts_raw(text: str, reference_id: str | None = None,
     return _concat_mp3(parts)
 
 
+
+# --- Live-chat TTS race: Fish selected voice vs Cloudflare Aura -------
+# Voice Studio stays Fish-only (exact selected voice, no substitution).
+# Live chat is different: audible fast wins. Fish (selected reference)
+# and Cloudflare Workers AI Deepgram Aura race in parallel; the first
+# valid MP3 is returned and the loser is ignored (a late Fish result is
+# only cached for a future identical sentence, never played twice).
+# Aura-2-en replaced MeloTTS (deprecated 2026-11-20 on Workers AI);
+# REST: POST /accounts/{id}/ai/run/@cf/deepgram/aura-2-en
+# {text, speaker, encoding:"mp3", container:"none"} -> MPEG stream.
+_CF_TTS_MODEL_DEFAULT = "@cf/deepgram/aura-2-en"
+_CF_TTS_SPEAKERS = frozenset(
+    "amalthea andromeda apollo arcas aries asteria athena atlas aurora "
+    "callista cora cordelia delia draco electra harmonia helena hera "
+    "hermes hyperion iris janus juno jupiter luna mars minerva neptune "
+    "odysseus ophelia orion orpheus pandora phoebe pluto saturn thalia "
+    "theia vesta zeus".split())
+_tts_log = logging.getLogger("musk_ai.live_tts")
+
+
+def _cf_tts_model() -> str:
+    model = (os.environ.get("PA_CF_TTS_MODEL") or "").strip()
+    return model if model.startswith("@cf/") else _CF_TTS_MODEL_DEFAULT
+
+
+def _cf_tts_speaker() -> str:
+    speaker = (os.environ.get("PA_CF_TTS_SPEAKER") or "").strip().lower()
+    return speaker if speaker in _CF_TTS_SPEAKERS else "orion"
+
+
+def _live_tts_timeout() -> float:
+    try:
+        value = float(os.environ.get("PA_LIVE_TTS_TIMEOUT_S") or 12)
+    except ValueError:
+        value = 12.0
+    return min(max(value, 2.0), 30.0)
+
+
+def _valid_mp3(audio) -> bool:
+    """First *valid* audio wins: reject empty/error-page payloads."""
+    return (isinstance(audio, (bytes, bytearray)) and len(audio) >= 256
+            and (audio[:3] == b"ID3"
+                 or (audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0)))
+
+
+def _cloudflare_tts(text: str) -> bytes:
+    """One Cloudflare Aura synthesis (MP3 bytes) or ApiError.
+
+    Same CLOUDFLARE_ACCOUNT_ID/API_TOKEN as chat/Whisper/images.
+    Provider bodies/keys are never echoed."""
+    account = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
+    token = (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
+    if not account or not token:
+        raise ApiError(503, "Cloudflare voice is not configured.")
+    model = _cf_tts_model()
+    url = ("https://api.cloudflare.com/client/v4/accounts/"
+           f"{urllib.parse.quote(account, safe='')}/ai/run/{model}")
+    payload = {"text": text[:1000], "speaker": _cf_tts_speaker(),
+               "encoding": "mp3", "container": "none",
+               "sample_rate": 24000, "bit_rate": 48000}
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {token}"}, method="POST")
+    started = time.monotonic()
+    try:
+        with open_request(req, timeout=min(10.0, _live_tts_timeout())) as resp:
+            audio = resp.read()
+            content_type = (resp.headers.get("Content-Type") or "").lower() \
+                if getattr(resp, "headers", None) else ""
+    except urllib.error.HTTPError as exc:
+        _tts_log.warning("cloudflare tts http=%d elapsed=%.1fs",
+                         exc.code, time.monotonic() - started)
+        raise ApiError(502, f"Cloudflare voice error ({exc.code}).")
+    except Exception as exc:
+        _tts_log.warning("cloudflare tts %s elapsed=%.1fs",
+                         type(exc).__name__, time.monotonic() - started)
+        raise ApiError(502, "Cloudflare voice could not be reached.")
+    # REST returns the MPEG stream; tolerate a JSON base64 wrapper.
+    if "json" in content_type or audio[:1] == b"{":
+        try:
+            data = json.loads(audio or b"{}")
+            encoded = ""
+            for holder in (data, data.get("result") or {}):
+                if isinstance(holder, dict):
+                    encoded = holder.get("audio") or encoded
+            audio = _base64.b64decode(encoded) if encoded else b""
+        except Exception:
+            audio = b""
+    if not _valid_mp3(audio):
+        raise ApiError(502, "Cloudflare voice returned no valid audio.")
+    _tts_log.info("cloudflare tts ok elapsed=%.1fs bytes=%d",
+                  time.monotonic() - started, len(audio))
+    return bytes(audio)
+
+
+def _live_tts_race(user_id: str, text: str,
+                   reference_id: str | None = None,
+                   adjustments: dict | None = None) -> tuple[str, dict, str]:
+    """(voice_id, cache entry, provider label) for one live sentence.
+
+    Fish selected voice vs Cloudflare Aura, first valid MP3 wins.
+    Cached Fish wins instantly; cached Aura is keyed separately so it
+    can never be served as a Voice Studio (Fish) note."""
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    clean = text.strip()
+    fish_key = _voice_cache_key(user_id, clean, reference_id, 1.0, 0.0,
+                                adjustments)
+    entry = _voice_cache_get(fish_key)
+    if entry is not None and _valid_mp3(entry["audio"]):
+        return fish_key, entry, "fish"
+    cf_key = hashlib.sha256(
+        f"live-cloudflare\x00{user_id}\x00{clean}\x00{_cf_tts_model()}"
+        f"\x00{_cf_tts_speaker()}".encode()).hexdigest()
+    entry = _voice_cache_get(cf_key)
+    if entry is not None and _valid_mp3(entry["audio"]):
+        return cf_key, entry, "cloudflare"
+    pool = ThreadPoolExecutor(max_workers=2,
+                              thread_name_prefix="live-tts")
+    futures = {
+        pool.submit(_fish_tts_one, clean, reference_id, adjustments): "fish",
+        pool.submit(_cloudflare_tts, clean): "cloudflare",
+    }
+    # A late Fish win is cached (selected voice next time) but never
+    # returned/played after Aura already won this sentence.
+    def _cache_late_fish(future):
+        try:
+            audio = future.result()
+        except Exception:
+            return
+        if _valid_mp3(audio):
+            _voice_cache_put(fish_key, bytes(audio), user_id)
+    for future, provider in futures.items():
+        if provider == "fish":
+            future.add_done_callback(_cache_late_fish)
+    deadline = time.monotonic() + _live_tts_timeout()
+    pending = set(futures)
+    errors: list[str] = []
+    try:
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            done, pending = wait(pending, timeout=remaining,
+                                 return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for future in done:
+                provider = futures[future]
+                try:
+                    audio = future.result()
+                except Exception as exc:
+                    errors.append(
+                        exc.detail if isinstance(exc, ApiError)
+                        else f"{provider} voice failed.")
+                    continue
+                if not _valid_mp3(audio):
+                    errors.append(f"{provider} voice returned no valid audio.")
+                    continue
+                key = fish_key if provider == "fish" else cf_key
+                entry = _voice_cache_put(key, bytes(audio), user_id)
+                _tts_log.info("live tts winner=%s", provider)
+                return key, entry, provider
+    finally:
+        # Losers finish/time out in the background, ignored.
+        pool.shutdown(wait=False, cancel_futures=True)
+    if errors and not pending:
+        raise ApiError(502, "Live voice failed — " + " ".join(errors))
+    raise ApiError(502, "Live voice took too long to answer. "
+                        "The text reply is complete; try again.")
+
+
 def _convert(audio: bytes, args: list[str]) -> bytes:
     try:
         proc = _subprocess.run(["ffmpeg", "-y", "-i", "pipe:0"] + args
@@ -1383,8 +1555,14 @@ def voice(user_id: str, text: str,
           speed: float | None = None,
           pitch: float | None = None,
           adjustments: dict | None = None,
-          pace: float | None = None) -> dict:
+          pace: float | None = None,
+          mode: str | None = None) -> dict:
     """Generate voice note; gated tool.voice_generate as in app.py.
+
+    mode="live" (live chat only) races the Fish selected voice
+    against Cloudflare Aura, first valid audio wins, and reports
+    provider="fish"|"cloudflare". Default/studio mode is Fish-only:
+    the exact selected voice, never silently substituted.
 
     Musk flow: preview=True returns ONLY the mp3 preview (no ffmpeg)
     with voice_id; the user listens, and only if they press
@@ -1402,18 +1580,29 @@ def voice(user_id: str, text: str,
     speed = _validate_voice_speed(speed)
     pitch = _validate_voice_pitch(pitch)
     adjustments = _validate_voice_adjustments(adjustments)
+    mode = (mode or "studio").strip().lower()
+    if mode not in ("studio", "live"):
+        raise ApiError(422, "mode must be studio or live.")
+    provider = "fish"
     assistant = assistant_for(user_id)
     try:
-        key, entry = _run_voice_gated(
-            assistant,
-            lambda: _tts_cached(user_id, text,
-                                (reference_id or "").strip() or None,
-                                speed, pitch, adjustments, pace=pace))
+        if mode == "live":
+            key, entry, provider = _run_voice_gated(
+                assistant,
+                lambda: _live_tts_race(
+                    user_id, text,
+                    (reference_id or "").strip() or None, adjustments))
+        else:
+            key, entry = _run_voice_gated(
+                assistant,
+                lambda: _tts_cached(user_id, text,
+                                    (reference_id or "").strip() or None,
+                                    speed, pitch, adjustments, pace=pace))
     finally:
         assistant.store.close()
     if preview:
         mp3 = _base64.b64encode(entry["audio"]).decode()
-        return {"audio_base64": mp3, "voice_id": key, "pace": pace, "speed": speed, "pitch": pitch,
+        return {"audio_base64": mp3, "voice_id": key, "provider": provider, "tts_provider": provider, "pace": pace, "speed": speed, "pitch": pitch,
                 "formats": {"mp3": mp3, "ogg": None, "opus": None,
                             "m4a": None},
                 "missing_formats": [],
@@ -1421,10 +1610,12 @@ def voice(user_id: str, text: str,
     if format:
         payload = _single_format_payload(entry, format)
         payload["voice_id"] = key
+        payload["provider"] = provider; payload["tts_provider"] = provider
         payload["pace"] = pace; payload["speed"] = speed; payload["pitch"] = pitch
         return payload
     payload = _entry_formats(entry)
     payload["voice_id"] = key
+    payload["provider"] = provider; payload["tts_provider"] = provider
     payload["pace"] = pace; payload["speed"] = speed; payload["pitch"] = pitch
     payload["pending_formats"] = []
     return payload
@@ -1809,9 +2000,9 @@ def voice_chat(user_id: str, transcript: str | None = None,
                                      "nothing to speak."
             return payload
         try:
-            voice_id, entry = assistant.execute_sensitive(
+            voice_id, entry, audio_provider = assistant.execute_sensitive(
                 "tool.voice_generate",
-                lambda: _tts_cached(
+                lambda: _live_tts_race(
                     user_id, reply_text,
                     (reference_id or "").strip() or None))
         except (ApprovalRequired, PermissionDenied):
@@ -1825,6 +2016,8 @@ def voice_chat(user_id: str, transcript: str | None = None,
     # Playback needs only the mp3 preview; never convert ogg/m4a here.
     payload.update(_single_format_payload(entry, "mp3"))
     payload["voice_id"] = voice_id
+    payload["audio_provider"] = audio_provider
+    payload["tts_provider"] = audio_provider
     return payload
 
 
