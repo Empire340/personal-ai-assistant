@@ -8,61 +8,6 @@ import { api, Memory, savedToken } from "@/lib/api";
 import { loadSelectedVoice, saveSelectedVoice } from "@/lib/voices";
 import home from "../home.module.css";
 
-const simpleSettings = [
-  {
-    id: "personality",
-    icon: "✨",
-    title: "Assistant Personality",
-    subtitle: "Your AI’s character and point of view",
-    badge: "COMING SOON",
-    note: "Personalization controls coming soon.",
-  },
-  {
-    id: "communication",
-    icon: "💬",
-    title: "Communication",
-    subtitle: "How your AI speaks and responds",
-    badge: "COMING SOON",
-    note: "Communication preferences coming soon.",
-  },
-  {
-    id: "appearance",
-    icon: "🎨",
-    title: "Appearance",
-    subtitle: "The look and feel of your workspace",
-    badge: "5 THEMES",
-    note: "Pick the look that fits you best.",
-  },
-  {
-    id: "privacy",
-    icon: "🔒",
-    title: "Privacy & Security",
-    subtitle: "Your account and personal space",
-    badge: "CONNECTED",
-    note: "Your conversations and memories are scoped to your account by the API.",
-  },
-  {
-    id: "permissions",
-    icon: "🛡️",
-    title: "Permissions",
-    subtitle: "Connected capabilities and access",
-    badge: "COMING SOON",
-    note: "Permission controls coming soon.",
-  },
-  {
-    id: "notifications",
-    icon: "🔔",
-    title: "Notifications",
-    subtitle: "How and when you hear from us",
-    badge: "COMING SOON",
-    note: "Notification preferences coming soon.",
-  },
-];
-
-function setting(id: string) {
-  return simpleSettings.find((item) => item.id === id)!;
-}
-
 export default function SettingsPage() {
   const [email, setEmail] = useState("Your account");
   const [memories, setMemories] = useState<Memory[]>([]);
@@ -107,11 +52,6 @@ export default function SettingsPage() {
     window.dispatchEvent(new Event("pa-overlay-change"));
   }
 
-  const personality = setting("personality");
-  const communication = setting("communication");
-  const privacy = setting("privacy");
-  const permissions = setting("permissions");
-  const notifications = setting("notifications");
 
   return (
     <div className={home.home}>
@@ -133,12 +73,6 @@ export default function SettingsPage() {
           <span className="read-only">ACCOUNT IDENTITY</span>
         </div>
       </DropdownSection>
-
-      {[personality, communication].map((item) => (
-        <DropdownSection key={item.id} id={item.id} icon={item.icon} title={item.title} subtitle={item.subtitle} badge={item.badge}>
-          <p className="settings-note">{item.note}</p>
-        </DropdownSection>
-      ))}
 
       <DropdownSection
         id="memory"
@@ -226,15 +160,6 @@ export default function SettingsPage() {
         <ThemePicker />
       </DropdownSection>
 
-      {[privacy, permissions, notifications].map((item) => (
-        <DropdownSection key={item.id} id={item.id} icon={item.icon} title={item.title} subtitle={item.subtitle} badge={item.badge}>
-          <p className="settings-note">{item.note}</p>
-        </DropdownSection>
-      ))}
-
-      <DropdownSection id="account" icon="👤" title="Account" subtitle="Your Personal AI account" badge="ACTIVE">
-        <p className="settings-note">Signed in as {email}. Account management controls coming soon.</p>
-      </DropdownSection>
     </div>
   );
 }
