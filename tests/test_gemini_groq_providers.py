@@ -41,8 +41,9 @@ class GeminiGroqChainTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env):
             provider = get_provider(_config())
         self.assertIsInstance(provider, ChainProvider)
+        # OpenRouter fast candidates race as separate entries.
         self.assertEqual([p.name for p in provider.providers],
-                         ["gemini", "cloudflare", "groq", "openrouter"])
+                         ["gemini", "cloudflare", "groq"] + ["openrouter"] * 4)
         self.assertIn("generativelanguage.googleapis.com",
                       provider.providers[0].endpoint)
         self.assertEqual(provider.providers[0].config.model,
@@ -66,7 +67,7 @@ class GeminiGroqChainTests(unittest.TestCase):
             os.environ.pop("GEMINI_API_KEY", None)
             provider = get_provider(_config())
         self.assertEqual([p.name for p in provider.providers],
-                         ["cloudflare", "groq", "openrouter"])
+                         ["cloudflare", "groq"] + ["openrouter"] * 4)
 
     def test_no_keys_raises(self):
         with mock.patch.dict(os.environ, {}):
