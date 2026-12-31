@@ -256,6 +256,12 @@ export type PlaybackResult = {
 };
 type PlayQueueItem = {
   url?: string; blob?: Blob; text: string; browser?: boolean;
+  /** Server-audio slots set this false: once server audio is the
+   *  reply's voice, a playback failure must not silently switch
+   *  to (possibly voiceless) browser speech or claim failure in
+   *  the composer -- the page retries the server and reports an
+   *  honest partial status instead. */
+  browserFallback?: boolean;
   resolve?: (result: PlaybackResult) => void;
 };
 
@@ -282,10 +288,11 @@ export type LiveVoice = {
    *  synchronously inside Live/Dictate/Send tap handlers (iOS Safari
    *  and Chrome autoplay policies key off that user activation). */
   unlockAudio: () => void;
-  /** Auto-play Fish audio; on element/autoplay failure the same queue
-   *  slot falls back to WebAudio buffer, then browser speech, so
-   *  sentence order is preserved. Resolves with a safe reason. */
-  playReply: (url: string, spokenText?: string, blob?: Blob) => Promise<PlaybackResult>;
+  /** Auto-play server audio; on element failure the same queue
+   *  slot tries WebAudio buffer. Browser speech only when
+   *  browserFallback is not false. Resolves with a safe reason. */
+  playReply: (url: string, spokenText?: string, blob?: Blob,
+    options?: { browserFallback?: boolean }) => Promise<PlaybackResult>;
   /** Speak via the browser's built-in speechSynthesis (Fish fallback).
    *  Queued in order with Fish audio; resolves ok only on onend. */
   speakBrowser: (text: string) => Promise<PlaybackResult>;
@@ -860,16 +867,18 @@ export function useLiveVoice(options: {
         } else {
           result = await playAudioItem(item, gen);
           if (!result.ok && result.reason !== "interrupted"
+            && item.browserFallback !== false
             && item.text.trim() && gen === playbackGenRef.current) {
             const browser = await speakBrowserQueued(item.text, gen);
             result = browser.ok ? browser : { ok: false,
               reason: `Fish audio: ${result.reason}; browser speech: ${browser.reason}` };
           }
         }
-        if (!result.ok && result.reason !== "interrupted"
-          && gen === playbackGenRef.current) {
-          setMicNote(`Couldn't play audio — ${result.reason}.`);
-        }
+        // No composer failure note here: the page owns reply-level
+        // status (a later sentence failing after audible server
+        // audio is a partial reply, not "couldn't play audio",
+        // and a browser no-voices error must never overwrite it).
+        void result;
         item.resolve?.(result);
         if (gen !== playbackGenRef.current) break;
       }
@@ -887,9 +896,11 @@ export function useLiveVoice(options: {
 
   function playReply(
     url: string, spokenText = "", blob?: Blob,
+    options?: { browserFallback?: boolean },
   ): Promise<PlaybackResult> {
     return new Promise(resolve => {
-      playQueueRef.current.push({ url, blob, text: spokenText, resolve });
+      playQueueRef.current.push({ url, blob, text: spokenText,
+        browserFallback: options?.browserFallback, resolve });
       void pumpPlayQueue();
     });
   }

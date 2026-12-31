@@ -104,11 +104,11 @@ export function isPureVoiceCommand(text: string): boolean {
   return normalizeSpeech(text).split(" ").filter(Boolean).length <= 9
     && detectVoiceAction(text) !== null;
 }
-/** Live TTS (server races Fish selected voice vs Cloudflare Aura,
- *  first valid audio wins) gets this long before browser speech
- *  takes over. The server race normally answers in ~1-2s via Aura
- *  even when Fish queues >20s, so the old 20s no-browser wait is
- *  gone: 12s caps silence when the browser has no voices either. */
+/** Live TTS (server: Gemini primary, Aura/Groq alongside, Fish
+ *  staggered by a short grace) gets this long before browser
+ *  speech may take over. 12s caps silence when the browser has
+ *  no voices either; a later-sentence failure retries the server
+ *  once instead of falling to voiceless browser speech. */
 export const LIVE_TTS_FIRST_SENTENCE_WAIT_MS = 6000;
 export const LIVE_TTS_SENTENCE_WAIT_MS = 8000;
 export const LIVE_TTS_NO_BROWSER_WAIT_MS = 12_000;
