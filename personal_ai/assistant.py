@@ -8,7 +8,7 @@ this module. Features of that kind are added only if the owner asks for them.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 from .config import Config
 from .providers import get_provider
@@ -89,18 +89,28 @@ class Assistant:
     @classmethod
     def from_env(cls, user_id: str | None = None, session: dict | None = None) -> "Assistant":
         config = Config.from_env()
-        if user_id and user_id.startswith("admin:") and config.store_backend == "supabase":
-            # The separate verified admin login is not a Supabase Auth session.
-            config = replace(config, store_backend="sqlite")
-        if (user_id and config.store_backend == "supabase"
-                and not user_id.startswith("admin:")):
+        if config.store_backend not in ("sqlite", "supabase"):
+            raise ValueError("PA_STORE_BACKEND must be sqlite or supabase")
+        if config.store_backend == "supabase":
+            # A verified admin is a Supabase Auth user (UUID + JWT, admin
+            # email checked by the caller) and uses Supabase like everyone
+            # else. The separate Streamlit "admin:" password identity has
+            # no Supabase JWT, so it cannot satisfy RLS: fail explicitly
+            # instead of silently falling back to local SQLite.
+            if not user_id or user_id.startswith("admin:"):
+                raise ValueError(
+                    "PA_STORE_BACKEND=supabase requires a verified Supabase "
+                    "session (including for admin); the separate admin "
+                    "password identity has no Supabase JWT and SQLite "
+                    "fallback is disabled. Sign in with the verified "
+                    "Supabase admin account.")
             store = SupabaseStore(session or {})
+            if store.user_id != user_id:
+                raise ValueError("Supabase session does not match the user")
             # Durable permissions: owner rules/approvals/audit live in
             # Supabase behind RLS, bound to this user's JWT.
             permissions = SupabasePermissionManager(store)
             return cls(store, config=config, permissions=permissions, user_id=user_id)
-        if config.store_backend not in ("sqlite", "supabase"):
-            raise ValueError("PA_STORE_BACKEND must be sqlite or supabase")
         # Browser sessions use a private SQLite file by default. The CLI keeps
         # its owner-only shared path for backward compatibility.
         db_path = config.db_path_for_user(user_id) if user_id else config.db_path
