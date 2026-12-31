@@ -35,7 +35,8 @@ from personal_ai.assistant import Assistant  # noqa: E402
 from personal_ai.config import Config  # noqa: E402
 from personal_ai.permissions import PermissionManager  # noqa: E402
 from personal_ai.supabase_permissions import SupabasePermissionManager  # noqa: E402
-from personal_ai.providers import get_provider, open_request  # noqa: E402
+from personal_ai.providers import (get_provider, last_provider_attempts,  # noqa: E402
+                                   open_request)
 from personal_ai.store import Store  # noqa: E402
 from personal_ai.supabase_store import (  # noqa: E402
     SupabaseStore, SupabaseStoreError)
@@ -2314,6 +2315,7 @@ def admin_status(user) -> dict:
                 assistant.store, assistant.config),
             "global_model": assistant.config.model_selection,
             "global_model_locked": assistant.config.model_locked,
+            "provider_attempts": last_provider_attempts(),
         }
     finally:
         assistant.store.close()
