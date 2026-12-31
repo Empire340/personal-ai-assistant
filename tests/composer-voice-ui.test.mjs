@@ -107,4 +107,6 @@ const admin = read("../web/app/dashboard/admin/page.tsx");
 assert.match(admin, /Chat speed diagnostics/);
 assert.match(admin, /chat_timings/);
 assert.match(admin, /provider_attempts/);
+assert.match(admin, /Live voice \(TTS\) attempts/);
+assert.match(admin, /tts_attempts/);
 console.log("composer-voice-ui: all assertions passed");

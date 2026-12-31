@@ -31,6 +31,7 @@ class LiveTtsRaceTests(unittest.TestCase):
         self.env.start()
         self.user = str(uuid.uuid4())
         core._voice_cache.clear()
+        core._tts_attempts.clear()
 
     def tearDown(self):
         self.env.stop()
@@ -138,7 +139,11 @@ class LiveTtsRaceTests(unittest.TestCase):
 
         class Resp:
             headers = {"Content-Type": "audio/mpeg"}
-            def read(self):
+            status = 200
+            _sent = False
+            def read(self, amt=None):
+                if self._sent: return b""
+                self._sent = True
                 return MP3_B
             def __enter__(self):
                 return self
@@ -158,8 +163,171 @@ class LiveTtsRaceTests(unittest.TestCase):
         self.assertIn("/ai/run/@cf/deepgram/aura-2-en", seen["url"])
         self.assertEqual(seen["body"]["text"], "Hello there.")
         self.assertEqual(seen["body"]["encoding"], "mp3")
+        self.assertEqual(seen["body"]["container"], "none")
+        # Minimal documented payload: no sample_rate/bit_rate combo
+        # that could reject the request.
+        self.assertNotIn("sample_rate", seen["body"])
+        self.assertNotIn("bit_rate", seen["body"])
         self.assertIn(seen["body"]["speaker"], core._CF_TTS_SPEAKERS)
         self.assertTrue(seen["auth"].startswith("Bearer "))
+
+
+    def test_cloudflare_json_envelope(self):
+        import base64, json
+        body = json.dumps({"success": True, "result": {
+            "audio": base64.b64encode(MP3_B).decode()}}).encode()
+        class Resp:
+            headers = {"Content-Type": "application/json"}
+            status = 200
+            _sent = False
+            def read(self, amt=None):
+                if self._sent: return b""
+                self._sent = True
+                return body
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+        with mock.patch.object(core, "open_request",
+                               return_value=Resp()):
+            self.assertEqual(core._cloudflare_tts("Hi."), MP3_B)
+
+    def test_drip_feed_body_hits_total_deadline(self):
+        # Per-recv socket timeouts reset on every chunk; the total
+        # deadline must still cut a drip-feeding provider.
+        class Drip:
+            headers = {"Content-Type": "audio/mpeg"}
+            status = 200
+            closed = False
+            def read1(self, amt=-1):
+                time.sleep(0.05)
+                return b"\xff\xfb" + b"\x00" * 100
+            def close(self): self.closed = True
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+        drip = Drip()
+        start = time.perf_counter()
+        with mock.patch.object(core, "open_request", return_value=drip):
+            with self.assertRaises(core.ApiError) as ctx:
+                core._cloudflare_tts(
+                    "Hi.", deadline=time.monotonic() + 0.2)
+        self.assertLess(time.perf_counter() - start, 1.0)
+        self.assertEqual(ctx.exception.error_class, "TimeoutError")
+        self.assertTrue(drip.closed)
+
+    def test_gemini_tts_shape_and_pcm_parse(self):
+        import base64, json
+        seen = {}
+        body = json.dumps({"candidates": [{"content": {"parts": [
+            {"inlineData": {"mimeType": "audio/L16;rate=24000",
+                            "data": base64.b64encode(
+                                b"\x01\x00" * 1000).decode()}}]}}]}
+        ).encode()
+        class Resp:
+            headers = {"Content-Type": "application/json"}
+            status = 200
+            _sent = False
+            def read(self, amt=None):
+                if self._sent: return b""
+                self._sent = True
+                return body
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+        def fake_open(req, timeout=None):
+            seen["url"] = req.full_url
+            seen["body"] = json.loads(req.data.decode())
+            seen["key"] = req.get_header("X-goog-api-key")
+            return Resp()
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g-test"}), \
+             mock.patch.object(core, "open_request",
+                               side_effect=fake_open), \
+             mock.patch.object(core, "_to_mp3",
+                               return_value=MP3) as conv:
+            self.assertEqual(core._gemini_tts("Hello."), MP3)
+        self.assertIn("gemini-2.5-flash-preview-tts:generateContent",
+                      seen["url"])
+        cfg = seen["body"]["generationConfig"]
+        self.assertEqual(cfg["responseModalities"], ["AUDIO"])
+        self.assertEqual(
+            cfg["speechConfig"]["voiceConfig"]
+               ["prebuiltVoiceConfig"]["voiceName"], "Charon")
+        self.assertEqual(conv.call_args.args[3][-3:],
+                         ["24000", "-ac", "1"])
+
+    def test_groq_tts_shape_and_wav(self):
+        import json
+        seen = {}
+        wav = b"RIFF" + b"\x00" * 1000
+        class Resp:
+            headers = {"Content-Type": "audio/wav"}
+            status = 200
+            _sent = False
+            def read(self, amt=None):
+                if self._sent: return b""
+                self._sent = True
+                return wav
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+        def fake_open(req, timeout=None):
+            seen["url"] = req.full_url
+            seen["body"] = json.loads(req.data.decode())
+            return Resp()
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "q-test"}), \
+             mock.patch.object(core, "open_request",
+                               side_effect=fake_open), \
+             mock.patch.object(core, "_to_mp3", return_value=MP3):
+            self.assertEqual(core._groq_tts("Hello."), MP3)
+        self.assertTrue(seen["url"].endswith("/audio/speech"))
+        self.assertEqual(seen["body"]["model"],
+                         "canopylabs/orpheus-v1-english")
+        self.assertEqual(seen["body"]["voice"], "troy")
+        self.assertEqual(seen["body"]["response_format"], "wav")
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "q-test"}):
+            with self.assertRaises(core.ApiError):
+                core._groq_tts("x" * 201)
+
+    def test_gemini_wins_when_fish_and_cloudflare_fail(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g-test"}), \
+             mock.patch.object(core, "_fish_tts_one",
+                               side_effect=core.ApiError(502, "Fish.")), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               side_effect=core.ApiError(502, "CF.")), \
+             mock.patch.object(core, "_gemini_tts", return_value=MP3_B):
+            out = core.voice(self.user, "Hello there.", preview=True,
+                             mode="live")
+        self.assertEqual(out["provider"], "gemini")
+
+    def test_diagnostics_recorded_without_text(self):
+        core._tts_attempts.clear()
+        with mock.patch.object(
+                core, "_fish_tts_one",
+                side_effect=core.ApiError(502, "Fish down.",
+                                          http_status=429,
+                                          error_class="HTTPError")), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               return_value=MP3_B):
+            core.voice(self.user, "Secret sentence here.",
+                       preview=True, mode="live")
+        attempts = core.last_tts_attempts()
+        by = {a["provider"]: a for a in attempts}
+        self.assertEqual(by["cloudflare"]["outcome"], "success")
+        self.assertEqual(by["fish"]["status"], 429)
+        self.assertEqual(by["fish"]["error_class"], "HTTPError")
+        self.assertNotIn("Secret", str(attempts))
+
+    def test_saturated_fish_gate_skips_not_queues(self):
+        acquired = [core._fish_tts_gate.acquire(blocking=False)
+                    for _ in range(4)]
+        try:
+            start = time.perf_counter()
+            with mock.patch.object(core, "_cloudflare_tts",
+                                   return_value=MP3_B):
+                out = core.voice(self.user, "Hello there.",
+                                 preview=True, mode="live")
+            self.assertLess(time.perf_counter() - start, 1.0)
+            self.assertEqual(out["provider"], "cloudflare")
+        finally:
+            for ok in acquired:
+                if ok:
+                    core._fish_tts_gate.release()
 
     def test_bad_mode_rejected(self):
         with self.assertRaises(core.ApiError) as ctx:
