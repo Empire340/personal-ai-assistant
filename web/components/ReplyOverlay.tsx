@@ -67,11 +67,11 @@ export default function ReplyOverlay({ enabled, setEnabled }: { enabled: boolean
 
   useEffect(() => {
     try {
-      const orb = JSON.parse(localStorage.getItem("pa_overlay_orb_pos") || "null");
-      const panel = JSON.parse(localStorage.getItem("pa_overlay_panel_pos") || "null");
+      const orb = JSON.parse(localStorage.getItem("pa_overlay_orb_pos_v2") || "null");
+      const panel = JSON.parse(localStorage.getItem("pa_overlay_panel_pos_v2") || "null");
       const valid = (pos:any) => pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) && pos.x >= 8 && pos.y >= 8 && pos.x <= window.innerWidth - 40 && pos.y <= window.innerHeight - 40;
-      if (valid(orb)) setOrbPos(orb); else localStorage.removeItem("pa_overlay_orb_pos");
-      if (valid(panel)) setPanelPos(panel); else localStorage.removeItem("pa_overlay_panel_pos");
+      if (valid(orb)) setOrbPos(orb); else localStorage.removeItem("pa_overlay_orb_pos_v2");
+      if (valid(panel)) setPanelPos(panel); else localStorage.removeItem("pa_overlay_panel_pos_v2");
     } catch { /* default floating position */ }
     setPipSupported(typeof window !== "undefined" && typeof window.documentPictureInPicture?.requestWindow === "function");
     // Shared text only arrives here after Musk picks Quick response in
@@ -133,7 +133,7 @@ export default function ReplyOverlay({ enabled, setEnabled }: { enabled: boolean
       // teleport the orb/panel to the top-left. Keep the last move position.
       const pos = drag.lastPos ?? clampPos(drag.originX+event.clientX-drag.startX,drag.originY+event.clientY-drag.startY,rect?.width||52,rect?.height||52);
       if (drag.kind === "orb") setOrbPos(pos); else setPanelPos(pos);
-      localStorage.setItem(drag.kind === "orb" ? "pa_overlay_orb_pos" : "pa_overlay_panel_pos", JSON.stringify(pos));
+      localStorage.setItem(drag.kind === "orb" ? "pa_overlay_orb_pos_v2" : "pa_overlay_panel_pos_v2", JSON.stringify(pos));
       window.setTimeout(() => { suppressClickRef.current = false; }, 0);
     }
     dragRef.current = null;

@@ -156,3 +156,11 @@
   background:var(--theme-surface,#fffdfb)!important;font-size:11px!important}
 @media(prefers-reduced-motion:reduce){
   .root :global(.studio-dropdown-button){transition:none}}
+
+/* Global sidebar span sizing must not squeeze dropdown labels to one letter. */
+.root :global(.studio-dropdown-list a>span:first-child){flex:0 0 22px;width:22px;text-align:center}
+.root :global(.studio-dropdown-list a .historyTitle),.root :global(.settings-bar-list a .historyTitle){flex:1 1 auto!important;width:auto!important;min-width:0}
+.root :global(.studio-dropdown-list a .openPill){flex:0 0 auto!important;width:auto!important}
+
+.root :global(.studio-dropdown-list a) .historyTitle,.root :global(.settings-bar-list a) .historyTitle{flex:1 1 auto;width:auto;min-width:0}
+.root :global(.studio-dropdown-list a) .openPill{flex:0 0 auto;width:auto}
