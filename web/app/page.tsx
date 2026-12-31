@@ -4,7 +4,7 @@ import pv from "./home-preview.module.css";
 const rows = [
   ["01", "AI Chat", "Talk or type. History stays yours."],
   ["02", "Voice Studio", "Write. Listen. Send."],
-  ["03", "Reply Overlay", "Paste. Get a ready reply."],
+  ["03", "Smart Reply", "Paste. Get a ready reply."],
   ["04", "Memory", "Private context, kept close."],
 ];
 const faqs = [
