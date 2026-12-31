@@ -280,12 +280,14 @@ def _set_response_timeout(response, seconds: float) -> None:
 _attempts: list[dict] = []
 _attempts_lock = threading.Lock()
 
-def _record_attempt(provider, model, started, outcome, exc=None):
+def _record_attempt(provider, model, started, outcome, exc=None,
+                    deadline_ms=None):
     entry = {"provider": provider, "model": model,
              "elapsed_ms": int((time.monotonic() - started) * 1000),
              "outcome": outcome,
              "error_class": type(exc).__name__ if exc else None,
-             "status": getattr(exc, "code", None) if exc else None}
+             "status": getattr(exc, "code", None) if exc else None,
+             "deadline_ms": deadline_ms}
     with _attempts_lock:
         _attempts.append(entry)
         del _attempts[:-24]
@@ -430,11 +432,13 @@ class OpenAIProvider:
             lowered = text.lower()
             detailed = any(word in lowered for word in (
                 "detailed", "in detail", "essay", "code", "step by step",
-                "explain", "write a", "list of", "plan for"))
+                "explain", "write a", "list of", "plan for",
+                "calculate", "calculation", "probability", "percentage",
+                "show your work", "solve", "compare"))
             if len(text) <= 100 and not detailed:
                 max_tokens = 160
             elif detailed or len(text) > 800:
-                max_tokens = 900
+                max_tokens = 1200
             else:
                 max_tokens = 500
         if max_tokens is not None:
@@ -540,7 +544,7 @@ class OpenAIProvider:
                 yield from self._stream_once(request, timeout, collected)
             except Exception as exc:
                 _record_attempt(self.name, candidates[i], started,
-                                "error", exc)
+                                "error", exc, deadline_ms=timeout * 1000)
                 if collected:
                     raise
                 last_exc = exc
@@ -548,9 +552,11 @@ class OpenAIProvider:
             if not collected:
                 last_exc = ValueError("empty stream")
                 _record_attempt(self.name, candidates[i], started,
-                                "error", last_exc)
+                                "error", last_exc,
+                                deadline_ms=timeout * 1000)
                 continue
-            _record_attempt(self.name, candidates[i], started, "success")
+            _record_attempt(self.name, candidates[i], started, "success",
+                            deadline_ms=timeout * 1000)
             _cache_put(key, "".join(collected))
             return
         code = getattr(last_exc, "code", None)
@@ -662,10 +668,13 @@ class GroqProvider(OpenAIProvider):
 
 
 class ChainProvider:
-    """Automatic mode: race Gemini/Cloudflare/Groq/OpenRouter in
-    parallel; first successful text wins, losers are abandoned (their
-    threads finish/time out in background, results ignored, never
-    yielded). Locked particular models never use this class."""
+    """Automatic mode: staggered race. The primary (Gemini) gets a
+    head start (PA_RACE_STAGGER_MS, default 800ms); fallbacks join
+    only if it has not produced text by then, or immediately if it
+    fails — so a healthy primary no longer burns every free quota on
+    every chat, while a slow/dead primary still fails over fast.
+    First successful text wins; losers are abandoned (results
+    ignored, never yielded). Locked models never use this class."""
 
     def __init__(self, providers):
         if not providers:
@@ -682,43 +691,79 @@ class ChainProvider:
         self.last_model = model or getattr(provider.config, "model", None)
         self.model = self.last_model
 
+    @staticmethod
+    def _stagger_s() -> float:
+        return max(0, _env_int("PA_RACE_STAGGER_MS", 800)) / 1000.0
+
+    def _record_losers(self, winner, started, invoked):
+        for other in self.providers:
+            if other is not winner:
+                _record_attempt(
+                    other.name, getattr(other.config, "model", None),
+                    started,
+                    "abandoned" if id(other) in invoked else "not_started")
+
     def reply(self, user_text, memories, history):
         results: queue.Queue = queue.Queue()
         started = time.monotonic()
-        def run(provider):
+        release = threading.Event()   # primary failed -> join now
+        decided = threading.Event()   # winner chosen -> do not start
+        invoked: set = set()
+        stagger = self._stagger_s()
+
+        def run(index, provider):
+            if index:
+                release.wait(stagger)
+                if decided.is_set():
+                    results.put((provider, None, None))  # not started
+                    return
+            invoked.add(id(provider))
             try:
                 results.put((provider, provider.reply(
                     user_text, memories, history), None))
             except Exception as exc:
+                if index == 0:
+                    release.set()
                 results.put((provider, None, exc))
-        for provider in self.providers:
-            threading.Thread(target=run, args=(provider,),
+
+        for i, provider in enumerate(self.providers):
+            threading.Thread(target=run, args=(i, provider),
                              daemon=True).start()
         failures = []
-        for _ in self.providers:
+        remaining = len(self.providers)
+        while remaining:
             provider, reply, exc = results.get()
+            remaining -= 1
             if exc is None and reply is not None and reply.text:
+                decided.set()
+                release.set()
                 self._winner(provider, reply.model)
-                for other in self.providers:
-                    if other is not provider:
-                        _record_attempt(
-                            other.name,
-                            getattr(other.config, "model", None),
-                            started, "abandoned")
+                self._record_losers(provider, started, invoked)
                 return reply
-            failures.append(exc or ValueError(f"{provider.name} empty"))
+            if exc is not None or reply is not None:
+                failures.append(
+                    exc or ValueError(f"{provider.name} empty"))
         raise ProviderNotConfigured(
             "All chat providers failed "
             f"({', '.join(p.name for p in self.providers)}): "
             f"{failures[-1] if failures else 'no providers'}")
 
     def reply_stream(self, user_text, memories, history):
-        # Per-provider queues; main thread waits only for first
-        # non-empty text, then yields solely from the winner queue.
         queues = {id(p): queue.Queue() for p in self.providers}
         started = time.monotonic()
-        def run(provider):
+        release = threading.Event()
+        decided = threading.Event()
+        invoked: set = set()
+        stagger = self._stagger_s()
+
+        def run(index, provider):
             q = queues[id(provider)]
+            if index:
+                release.wait(stagger)
+                if decided.is_set():
+                    q.put(("skipped", None))
+                    return
+            invoked.add(id(provider))
             try:
                 for chunk in provider.reply_stream(
                         user_text, memories, history):
@@ -726,17 +771,20 @@ class ChainProvider:
                         q.put(("chunk", chunk))
                 q.put(("done", None))
             except Exception as exc:
+                if index == 0:
+                    release.set()
                 q.put(("error", exc))
-        for provider in self.providers:
-            threading.Thread(target=run, args=(provider,),
+
+        for i, provider in enumerate(self.providers):
+            threading.Thread(target=run, args=(i, provider),
                              daemon=True).start()
         pending = {id(p): p for p in self.providers}
         first: queue.Queue = queue.Queue()
-        # Bridge first-event detection without busy polling: one
-        # waiter thread per provider forwards its first event.
+
         def wait_first(provider):
             event = queues[id(provider)].get()
             first.put((provider, event))
+
         for provider in self.providers:
             threading.Thread(target=wait_first, args=(provider,),
                              daemon=True).start()
@@ -748,6 +796,8 @@ class ChainProvider:
             pending.pop(id(provider), None)
             if kind == "chunk" and value:
                 winner, first_chunk = provider, value
+            elif kind == "skipped":
+                continue
             else:
                 failures.append(
                     value if kind == "error"
@@ -757,12 +807,10 @@ class ChainProvider:
                 "All chat providers failed "
                 f"({', '.join(p.name for p in self.providers)}): "
                 f"{failures[-1] if failures else 'no providers'}")
+        decided.set()
+        release.set()
         self._winner(winner)
-        for other in self.providers:
-            if other is not winner:
-                _record_attempt(other.name,
-                                getattr(other.config, "model", None),
-                                started, "abandoned")
+        self._record_losers(winner, started, invoked)
         yield first_chunk
         q = queues[id(winner)]
         while True:
