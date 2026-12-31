@@ -64,15 +64,15 @@ export default function HomePage() {
         ) : latest.length ? (
           <div className={styles.linkList}>
             {latest.map((message, index) => (
-              <a className={styles.linkRow} href="/dashboard/ai?history=1" key={`${message.created_at || index}-${index}`}>
+              <div className={styles.linkRow} key={`${message.created_at || index}-${index}`}>
                 <span className={styles.linkIcon} aria-hidden="true">{message.role === "assistant" ? "🤖" : "💬"}</span>
                 <span className={styles.linkText}>
                   <b>{message.role === "assistant" ? "Personal AI" : "You"}</b>
                   <small>{message.content}</small>
                 </span>
-                <span className={styles.openPill}>Open</span>
-              </a>
+              </div>
             ))}
+            <a className={styles.openLink} href="/dashboard/ai?history=1">View history</a>
           </div>
         ) : (
           <>
@@ -82,10 +82,6 @@ export default function HomePage() {
         )}
       </DropdownSection>
 
-      <DropdownSection icon="✨" title="A thought to start with" subtitle="One question for today">
-        <blockquote className={styles.quote}>“What would it look like if this felt a little more like me?”</blockquote>
-        <a className={styles.openLink} href="/dashboard/ai">Explore with your AI</a>
-      </DropdownSection>
     </div>
   );
 }
