@@ -92,11 +92,12 @@ python3 -m unittest discover -s tests -v
 | Variable | Default | Meaning |
 |---|---|---|
 | `PA_DB_PATH` | `data/personal_ai.db` | SQLite database location |
-| `PA_PROVIDER` | `mock` | `mock`, `gemini` (Gemini Flash primary, Groq then OpenRouter fallback), `groq`, `openai`, or `openrouter` |
-| `PA_MODEL` | — | Model name; Gemini defaults to `gemini-3.8-flash`, Groq to `openai/gpt-oss-20b`, OpenRouter to `openrouter/free` |
+| `PA_PROVIDER` | `mock` | `mock`, `gemini` (Gemini Flash-Lite primary, Cloudflare then Groq then OpenRouter fallback), `cloudflare`, `groq`, `openai`, or `openrouter` |
+| `PA_MODEL` | — | Model name; Gemini defaults to `gemini-3.5-flash-lite`, Cloudflare to `@cf/google/gemma-4-26b-a4b-it`, Groq to `openai/gpt-oss-20b`, OpenRouter to `openrouter/free` |
 | `OPENAI_API_KEY` | — | OpenAI key, read from the environment |
 | `GEMINI_API_KEY` | — | Gemini key (primary chat provider) |
-| `GROQ_API_KEY` | — | Groq key (fast fallback) |
+| `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` | — | Cloudflare Workers AI (second chat provider; both required) |
+| `GROQ_API_KEY` | — | Groq key (third, fast fallback) |
 | `OPENROUTER_API_KEY` | — | OpenRouter key (last fallback) |
 | `SUPABASE_URL` | — | Supabase project URL for browser authentication |
 | `SUPABASE_ANON_KEY` | — | Public Supabase key for browser authentication |
