@@ -58,8 +58,8 @@ assert.match(page, /fishWaitMs\(firstSentence, available\)/);
 
 // Detailed status: Fish reason + browser reason reach the user,
 // generic "couldn't play" alone is gone.
-assert.match(page, /Fish: \$\{outcome\.error\}; browser speech: \$\{spoken\.reason\}/);
-assert.match(page, /Fish took longer than/);
+assert.match(page, /live voice: \$\{outcome\.error\}; browser speech: \$\{spoken\.reason\}/);
+assert.match(page, /Live voice took longer than/);
 assert.match(page, /safeVoiceReason/);
 assert.match(voices, /Couldn't play audio — \$\{result\.reason\}/);
 assert.match(voices, /NotAllowedError/);

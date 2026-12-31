@@ -495,9 +495,11 @@ class VoiceChatTests(unittest.TestCase):
         spoken = {}
         def fake_tts(text, reference_id=None, adjustments=None):
             spoken["text"] = text
-            return b"mp3bytes"
+            return b"ID3" + b"\x00" * 400
         with mock.patch.object(core, "assistant_for", return_value=fake), \
-             mock.patch.object(core, "_fish_tts_raw", side_effect=fake_tts), \
+             mock.patch.object(core, "_fish_tts_one", side_effect=fake_tts), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               side_effect=core.ApiError(503, "no cf")), \
              mock.patch.object(core, "_convert",
                                side_effect=lambda a, args: b"conv"), \
              mock.patch.object(core, "_convert_m4a",
@@ -523,12 +525,15 @@ class VoiceChatTests(unittest.TestCase):
 
     def test_voice_chat_tts_failure_keeps_text_reply(self):
         with mock.patch.object(
-                core, "_fish_tts_raw",
-                side_effect=core.ApiError(503, "Voice is not configured.")):
+                core, "_fish_tts_one",
+                side_effect=core.ApiError(503, "Voice is not configured.")), \
+             mock.patch.object(
+                core, "_cloudflare_tts",
+                side_effect=core.ApiError(503, "Cloudflare voice is not configured.")):
             out = core.voice_chat(self.user, "hello")
         self.assertTrue(out["reply"].strip())
         self.assertIsNone(out["audio_base64"])
-        self.assertEqual(out["audio_error"], "Voice is not configured.")
+        self.assertIn("Voice is not configured.", out["audio_error"])
         self.assertEqual(set(out["missing_formats"]),
                          {"mp3", "ogg", "opus", "m4a"})
 
@@ -1123,8 +1128,10 @@ class PreviewFirstSingleFormatTests(unittest.TestCase):
     def test_preview_then_only_chosen_format_converts(self):
         ogg = mock.Mock(return_value=b"oggbytes")
         m4a = mock.Mock(return_value=b"m4abytes")
-        with mock.patch.object(core, "_fish_tts_raw",
-                               return_value=b"mp3bytes"), \
+        with mock.patch.object(core, "_fish_tts_one",
+                               return_value=b"ID3" + b"\x00" * 400), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               side_effect=core.ApiError(503, "no cf")), \
              mock.patch.object(core, "_convert", ogg), \
              mock.patch.object(core, "_convert_m4a", m4a):
             preview = core.voice(self.user, "Hello", preview=True)
@@ -1147,8 +1154,10 @@ class PreviewFirstSingleFormatTests(unittest.TestCase):
     def test_voice_single_format_and_invalid_format(self):
         ogg = mock.Mock(return_value=b"oggbytes")
         m4a = mock.Mock(return_value=b"m4abytes")
-        with mock.patch.object(core, "_fish_tts_raw",
-                               return_value=b"mp3bytes"), \
+        with mock.patch.object(core, "_fish_tts_one",
+                               return_value=b"ID3" + b"\x00" * 400), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               side_effect=core.ApiError(503, "no cf")), \
              mock.patch.object(core, "_convert", ogg), \
              mock.patch.object(core, "_convert_m4a", m4a):
             out = core.voice(self.user, "Hello", format="opus")
@@ -1210,8 +1219,10 @@ class PreviewFirstSingleFormatTests(unittest.TestCase):
     def test_voice_chat_converts_nothing(self):
         ogg = mock.Mock(side_effect=AssertionError("no ogg upfront"))
         m4a = mock.Mock(side_effect=AssertionError("no m4a upfront"))
-        with mock.patch.object(core, "_fish_tts_raw",
-                               return_value=b"mp3bytes"), \
+        with mock.patch.object(core, "_fish_tts_one",
+                               return_value=b"ID3" + b"\x00" * 400), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               side_effect=core.ApiError(503, "no cf")), \
              mock.patch.object(core, "_convert", ogg), \
              mock.patch.object(core, "_convert_m4a", m4a):
             out = core.voice_chat(self.user, "hello")
