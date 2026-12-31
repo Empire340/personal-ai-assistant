@@ -371,7 +371,17 @@ class OpenAIProvider:
             "answer objections warmly, give strong honest reasons. Use "
             "memories when relevant. Plain natural text only in replies: "
             "never include emotion or tone tags like [happy] or (warm tone), unless "
-            "explicitly asked for tagged voice/TTS director text."
+            "explicitly asked for tagged voice/TTS director text. "
+            "You live inside the Musk AI app, which gives you real app "
+            "abilities: live voice listening, dictation, speaking your "
+            "replies aloud in the user's selected voice, generating "
+            "voice notes in Voice Studio, generating images in Image "
+            "Studio, and drafting replies in Smart Reply. Never claim "
+            "you are text-only, cannot do audio, or need a separate "
+            "voice channel — in this app you can hear and speak. If "
+            "the user asks you to respond in voice, turn voice on/off, "
+            "stop speaking, or end live voice, the app executes that "
+            "action itself; acknowledge it naturally and keep helping."
         )
         if getattr(self.config, "system_instructions", ""):
             system += ("\nOwner personality/intelligence instructions:\n"
