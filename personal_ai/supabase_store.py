@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import sqlite3
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,6 +23,7 @@ from pathlib import Path
 from uuid import UUID
 
 from .auth import refresh_session
+from .providers import open_request
 from .store import Memory, _now, tokens
 
 
@@ -68,6 +70,13 @@ def _jwt_subject(token: str) -> str:
 class SupabaseStore:
     """Implementation of the app Store methods over Supabase REST and RLS."""
 
+    # Independent PostgREST calls may run in parallel threads; each
+    # request carries the same verified JWT and RLS still scopes rows.
+    concurrent_safe = True
+    _MEMORY_FIELDS = ("id,text,kind,status,confidence,source,subject,"
+                      "value,conflict_with_id,supersedes_id,created_at,"
+                      "updated_at")
+
     def __init__(self, session: dict, *, url: str | None = None, anon_key: str | None = None):
         self.session = session
         self.url = (url or os.environ.get("SUPABASE_URL", "")).rstrip("/")
@@ -84,6 +93,7 @@ class SupabaseStore:
             raise SupabaseStoreError("The Supabase user identity is invalid") from None
         if _jwt_subject(token) != self.user_id:
             raise SupabaseStoreError("The Supabase token and user identity do not match")
+        self._refresh_lock = threading.Lock()
 
     def close(self) -> None:
         return None
@@ -106,7 +116,8 @@ class SupabaseStore:
             headers["Prefer"] = prefer
         request = urllib.request.Request(url, data=payload, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            timeout = float(os.environ.get("PA_SUPABASE_TIMEOUT_S", "10"))
+            with open_request(request, timeout=timeout) as response:
                 raw = response.read()
         except urllib.error.HTTPError as exc:
             raise exc
@@ -114,10 +125,18 @@ class SupabaseStore:
 
     def _request(self, method: str, table: str, *, query=None, body=None,
                  prefer: str | None = None):
+        token_before = self.session.get("token")
         try:
             return self._request_once(method, table, query=query, body=body, prefer=prefer)
         except urllib.error.HTTPError as exc:
-            if exc.code == 401 and refresh_session(self.session):
+            # Parallel calls may all 401 on an expired JWT: refresh once
+            # under lock; waiters retry with the already-rotated token.
+            refreshed = False
+            if exc.code == 401:
+                with self._refresh_lock:
+                    refreshed = (self.session.get("token") != token_before
+                                 or refresh_session(self.session))
+            if exc.code == 401 and refreshed:
                 try:
                     return self._request_once(method, table, query=query, body=body, prefer=prefer)
                 except urllib.error.HTTPError as retry:
@@ -204,11 +223,11 @@ class SupabaseStore:
 
     def get_memory(self, memory_id: int) -> Memory | None:
         rows = self._request("GET", "memories", query=self._owned(
-            select="*", id=f"eq.{int(memory_id)}", limit="1"))
+            select=self._MEMORY_FIELDS, id=f"eq.{int(memory_id)}", limit="1"))
         return self._memory(rows[0]) if rows else None
 
     def list_memories(self, status: str | None = None) -> list[Memory]:
-        query = self._owned(select="*", order="id.asc")
+        query = self._owned(select=self._MEMORY_FIELDS, order="id.asc")
         if status:
             query["status"] = f"eq.{status}"
         return [self._memory(row) for row in self._request("GET", "memories", query=query)]
@@ -238,14 +257,28 @@ class SupabaseStore:
 
     def active_by_subject(self, subject: str) -> Memory | None:
         rows = self._request("GET", "memories", query=self._owned(
-            select="*", subject=f"eq.{subject}", status="eq.active",
+            select=self._MEMORY_FIELDS, subject=f"eq.{subject}", status="eq.active",
             order="id.desc", limit="1"))
         return self._memory(rows[0]) if rows else None
 
     def recall(self, query: str, limit: int = 5) -> list[Memory]:
         query_tokens = tokens(query)
+        if query_tokens:
+            # Targeted PostgREST filter instead of fetching every active
+            # memory on every chat. tokens() yields [a-z0-9] only, so
+            # the ilike patterns need no escaping. Scoring below is
+            # unchanged; cap candidates well above the recall limit.
+            clauses = ",".join(
+                f"text.ilike.*{t}*,subject.ilike.*{t}*"
+                for t in sorted(query_tokens)[:8])
+            rows = self._request("GET", "memories", query=self._owned(
+                select=self._MEMORY_FIELDS, status="eq.active",
+                **{"or": f"({clauses})"}, order="id.desc", limit="100"))
+            candidates = [self._memory(r) for r in rows]
+        else:
+            candidates = self.list_memories("active")
         scored: list[tuple[int, Memory]] = []
-        for memory in self.list_memories("active"):
+        for memory in candidates:
             score = len(query_tokens & tokens(memory.text))
             if memory.subject and memory.subject.replace("_", " ") in query.lower():
                 score += 2

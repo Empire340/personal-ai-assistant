@@ -8,6 +8,9 @@ this module. Features of that kind are added only if the owner asks for them.
 from __future__ import annotations
 
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from .config import Config
@@ -62,6 +65,28 @@ class ChatResult:
     provider: str = "mock"
 
 
+
+def parallel_store_calls(store, calls: dict) -> dict:
+    """Run independent store calls concurrently when the store is
+    concurrent-safe (Supabase HTTP); SQLite keeps sequential order on
+    its single connection. Results keyed as `calls`; first exception
+    propagates after all settle (durability errors are never hidden).
+    """
+    if len(calls) < 2 or not getattr(store, "concurrent_safe", False):
+        return {name: fn() for name, fn in calls.items()}
+    results, errors = {}, {}
+    def run(name, fn):
+        try:
+            results[name] = fn()
+        except Exception as exc:  # surfaced below, in call order
+            errors[name] = exc
+    with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+        list(pool.map(lambda item: run(*item), calls.items()))
+    for name in calls:
+        if name in errors:
+            raise errors[name]
+    return results
+
 class Assistant:
     def __init__(self, store: Store, provider=None, config: Config | None = None,
                  permissions=None, user_id: str = "owner"):
@@ -72,6 +97,7 @@ class Assistant:
         # behaviour; no rules are imposed unless the owner configured them.
         self.permissions = permissions
         self.user_id = user_id
+        self.last_chat_timings: dict = {}
 
     def execute_tool(self, name: str, fn, *, approval_id: str | None = None):
         """Run a tool/sensitive action after the owner's permission check."""
@@ -162,13 +188,19 @@ class Assistant:
         return forgotten
 
     def chat(self, user_text: str) -> ChatResult:
+        started = time.monotonic()
+        timings: dict = {}
+        self.last_chat_timings = timings
         user_text = user_text.strip()
-        self.store.add_message("user", user_text)
 
         remember = _REMEMBER_RE.match(user_text)
         correction = _CORRECTION_RE.match(user_text)
         forget = _FORGET_RE.match(user_text)
 
+        if forget or remember or correction:
+            _t = time.monotonic()
+            self.store.add_message("user", user_text)
+            timings["add_user_ms"] = int((time.monotonic() - _t) * 1000)
         if forget:
             forgotten = self.forget(forget.group(1))
             reply = (
@@ -197,12 +229,27 @@ class Assistant:
                 provider=self.provider.name,
             )
 
-        recalled = self.store.recall(user_text)
-        history = self.store.recent_messages(limit=6)
+        # User save + recall + history are independent reads/writes on
+        # different tables: overlap them (Supabase), join all before
+        # the provider call so durability/isolation are unchanged.
+        _t = time.monotonic()
+        got = parallel_store_calls(self.store, {
+            "add_user": lambda: self.store.add_message("user", user_text),
+            "recalled": lambda: self.store.recall(user_text),
+            "history": lambda: self.store.recent_messages(limit=5),
+        })
+        timings["store_parallel_ms"] = int((time.monotonic() - _t) * 1000)
+        recalled, history = got["recalled"], got["history"]
+        _t = time.monotonic()
         provider_reply = self.provider.reply(
             user_text, [memory.text for memory in recalled], history
         )
+        timings["provider_ms"] = int((time.monotonic() - _t) * 1000)
+        timings["provider"] = provider_reply.provider
+        _t = time.monotonic()
         self.store.add_message("assistant", provider_reply.text)
+        timings["save_assistant_ms"] = int((time.monotonic() - _t) * 1000)
+        timings["total_ms"] = int((time.monotonic() - started) * 1000)
         return ChatResult(
             provider_reply.text,
             recalled=recalled,

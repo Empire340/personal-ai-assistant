@@ -28,14 +28,17 @@ from .config import Config
 
 # --- Keep-alive HTTP transport ---------------------------------------------
 # urllib opens a fresh TCP+TLS connection per request (~100-300ms each).
-# This pools one http.client connection per (scheme, host, port) per
-# thread and reuses it (Connection: keep-alive); FastAPI's threadpool
-# threads are long-lived, so chat/TTS/auth calls reuse warm connections.
+# This pools http.client connections per (scheme, host, port) across
+# threads (checkout is exclusive) and reuses them (Connection:
+# keep-alive), so chat/TTS/auth/Supabase calls — including provider
+# race threads, which are short-lived — reuse warm connections.
 # If a proxy is configured in the environment, fall back to a shared
 # urllib opener (http.client cannot do proxies). HTTP >= 400 raises
 # urllib.error.HTTPError exactly as urlopen did, so callers are unchanged.
 
-_thread_state = threading.local()
+_pool_lock = threading.Lock()
+_pool: dict[tuple, list] = {}
+_POOL_MAX_IDLE = 8
 _shared_opener = urllib.request.build_opener()
 
 
@@ -47,6 +50,7 @@ class _PooledResponse:
         self.status = raw.status
         self.headers = raw.headers
         self._exhausted = False
+        self._closed = False
 
     def read(self, amt=None):
         data = self._raw.read() if amt is None else self._raw.read(amt)
@@ -75,17 +79,22 @@ class _PooledResponse:
         return False
 
     def close(self):
+        if self._closed:
+            return
+        self._closed = True
         # Keep the connection only if the body was fully consumed and
-        # the server did not ask to close it; otherwise evict it.
+        # the server did not ask to close it; otherwise close it.
         reusable = self._exhausted and not self._raw.will_close
-        if not reusable:
-            pool = getattr(_thread_state, "pool", {})
-            if pool.get(self._key) is self._conn:
-                del pool[self._key]
-            try:
-                self._conn.close()
-            except Exception:
-                pass
+        if reusable:
+            with _pool_lock:
+                idle = _pool.setdefault(self._key, [])
+                if len(idle) < _POOL_MAX_IDLE:
+                    idle.append(self._conn)
+                    return
+        try:
+            self._conn.close()
+        except Exception:
+            pass
 
 
 def _proxy_configured(host: str | None) -> bool:
@@ -104,9 +113,6 @@ def open_request(request: urllib.request.Request, timeout: float = 60):
     scheme = url.scheme or "https"
     port = url.port or (443 if scheme == "https" else 80)
     key = (scheme, url.hostname, port)
-    pool = getattr(_thread_state, "pool", None)
-    if pool is None:
-        pool = _thread_state.pool = {}
     path = url.path or "/"
     if url.query:
         path += "?" + url.query
@@ -117,13 +123,14 @@ def open_request(request: urllib.request.Request, timeout: float = 60):
         headers.setdefault("Content-Length", str(len(body)))
     last_exc = None
     for attempt in (0, 1):
-        conn = pool.get(key)
+        with _pool_lock:
+            idle = _pool.get(key) or []
+            conn = idle.pop() if idle else None
         reused = conn is not None
         if conn is None:
             cls = (http.client.HTTPSConnection if scheme == "https"
                    else http.client.HTTPConnection)
             conn = cls(url.hostname, port, timeout=timeout)
-            pool[key] = conn
         else:
             conn.timeout = timeout
             if conn.sock is not None:
@@ -138,7 +145,6 @@ def open_request(request: urllib.request.Request, timeout: float = 60):
             # Stale pooled connection the server closed while idle: the
             # request never reached it, so one retry on a fresh
             # connection is safe. A fresh connection failing is real.
-            pool.pop(key, None)
             try:
                 conn.close()
             except Exception:
@@ -168,6 +174,9 @@ class _ErrorBody:
     def read(self, *args):
         payload, self._payload = self._payload, b""
         return payload
+
+    def close(self):
+        self._payload = b""
 
 
 # --- Prompt size caps -------------------------------------------------------
@@ -412,16 +421,30 @@ class OpenAIProvider:
         if getattr(self.config, "temperature", None) is not None:
             payload_dict["temperature"] = self.config.temperature
         max_tokens = getattr(self.config, "max_tokens", None)
-        if max_tokens is None:
-            # A sane default stops slow free models rambling for minutes;
-            # owner config / PA_MAX_TOKENS can raise it (0 = no cap).
+        if max_tokens is None and os.environ.get("PA_MAX_TOKENS"):
             max_tokens = _env_int("PA_MAX_TOKENS", 500) or None
+        if max_tokens is None:
+            # Adaptive cap: short asks finish fast; normal answers keep
+            # the old 500; explicitly long/detailed asks get more.
+            text = user_text.strip()
+            lowered = text.lower()
+            detailed = any(word in lowered for word in (
+                "detailed", "in detail", "essay", "code", "step by step",
+                "explain", "write a", "list of", "plan for"))
+            if len(text) <= 100 and not detailed:
+                max_tokens = 160
+            elif detailed or len(text) > 800:
+                max_tokens = 900
+            else:
+                max_tokens = 500
         if max_tokens is not None:
             payload_dict["max_tokens"] = max_tokens
         if self.name in ("gemini", "groq"):
-            # Low reasoning effort = faster first token for chat.
+            # Minimal reasoning where supported (Gemini), low for Groq
+            # GPT-OSS (its supported floor) = faster first token.
+            default_effort = "minimal" if self.name == "gemini" else "low"
             effort = os.environ.get(
-                f"PA_{self.name.upper()}_REASONING_EFFORT", "low")
+                f"PA_{self.name.upper()}_REASONING_EFFORT", default_effort)
             if effort and effort != "default":
                 payload_dict["reasoning_effort"] = effort
         if self.name == "openrouter":
