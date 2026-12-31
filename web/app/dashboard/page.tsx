@@ -6,12 +6,12 @@ import styles from "@/components/DropdownSection.module.css";
 import home from "./home.module.css";
 import { api, Message, savedToken } from "@/lib/api";
 
+// Start something has exactly two entries: AI and Studio. The Studio
+// tools live inside Studio, and Settings lives only in the navigation
+// settings bar — no duplicates here.
 const startLinks = [
   { href: "/dashboard/ai", icon: "🤖", title: "AI", text: "Ask anything. Think it through." },
-  { href: "/dashboard/studio/voice", icon: "🎙", title: "Voice Studio", text: "Make it sound like you." },
-  { href: "/dashboard/studio/reply", icon: "💬", title: "Reply Studio", text: "Find the right words." },
-  { href: "/dashboard/studio/image", icon: "🖼️", title: "Image Studio", text: "Create an image or change a background." },
-  { href: "/dashboard/settings", icon: "⚙️", title: "Settings", text: "Shape your AI, including voices." },
+  { href: "/dashboard/studio", icon: "🎙", title: "Studio", text: "Voice, replies and images in one place." },
 ];
 
 export default function HomePage() {
@@ -36,12 +36,11 @@ export default function HomePage() {
         <p>Welcome back. What would you like to work through today?</p>
         <div className={home.quick}>
           <a href="/dashboard/ai">🤖 Chat with T-Wise</a>
-          <a href="/dashboard/studio/voice">🎙 Voice Studio</a>
-          <a href="/dashboard/studio/image">🖼️ Image Studio</a>
+          <a href="/dashboard/studio">🎙 Studio</a>
         </div>
       </div>
 
-      <DropdownSection icon="🤖" title="Start something" subtitle="AI, Studio and Settings" defaultOpen>
+      <DropdownSection icon="🤖" title="Start something" subtitle="AI and Studio" defaultOpen>
         <div className={styles.linkList}>
           {startLinks.map((link) => (
             <a className={styles.linkRow} href={link.href} key={link.href}>
