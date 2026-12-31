@@ -52,12 +52,55 @@ class LiveTtsRaceTests(unittest.TestCase):
         self.assertEqual(out["tts_provider"], "cloudflare")
         self.assertTrue(out["audio_base64"])
 
+    def test_gemini_primary_fast_win_never_starts_fish(self):
+        fish = mock.Mock(return_value=MP3)
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g-test"}), \
+             mock.patch.object(core, "_fish_tts_one", fish), \
+             mock.patch.object(core, "_gemini_tts", return_value=MP3_B), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               side_effect=core.ApiError(502, "CF.")), \
+             mock.patch.object(core, "_groq_tts",
+                               side_effect=core.ApiError(502, "Groq.")):
+            out = core.voice(self.user, "Hello there.", preview=True,
+                             mode="live")
+        self.assertEqual(out["provider"], "gemini")
+        fish.assert_not_called()
+        fish_attempt = [a for a in core.last_tts_attempts()
+                        if a["provider"] == "fish"][-1]
+        self.assertEqual(fish_attempt["outcome"], "not_started")
+        self.assertEqual(fish_attempt["error_class"],
+                         "FastWinnerBeforeFishGrace")
+
+    def test_fish_starts_after_grace_when_fast_providers_slow(self):
+        def slow_gemini(text, deadline=None):
+            time.sleep(1.0)
+            return MP3_B
+        fish = mock.Mock(return_value=MP3)
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_API_KEY": "g-test",
+                              "PA_LIVE_TTS_FISH_GRACE_S": "0.05"}), \
+             mock.patch.object(core, "_fish_tts_one", fish), \
+             mock.patch.object(core, "_gemini_tts",
+                               side_effect=slow_gemini), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               side_effect=core.ApiError(502, "CF.")), \
+             mock.patch.object(core, "_groq_tts",
+                               side_effect=core.ApiError(502, "Groq.")):
+            start = time.perf_counter()
+            out = core.voice(self.user, "Hello there.", preview=True,
+                             mode="live")
+        self.assertEqual(out["provider"], "fish")
+        fish.assert_called_once()
+        self.assertLess(time.perf_counter() - start, 0.8)
+
     def test_fast_fish_wins_and_keeps_selected_voice(self):
         def slow_cf(text):
             time.sleep(1.0)
             return MP3_B
         fish = mock.Mock(return_value=MP3)
-        with mock.patch.object(core, "_fish_tts_one", fish), \
+        with mock.patch.dict(os.environ,
+                             {"PA_LIVE_TTS_FISH_GRACE_S": "0"}), \
+             mock.patch.object(core, "_fish_tts_one", fish), \
              mock.patch.object(core, "_cloudflare_tts", side_effect=slow_cf):
             out = core.voice(self.user, "Hello there.", preview=True,
                              mode="live", reference_id="ref-selected")
@@ -162,12 +205,10 @@ class LiveTtsRaceTests(unittest.TestCase):
         self.assertEqual(audio, MP3_B)
         self.assertIn("/ai/run/@cf/deepgram/aura-2-en", seen["url"])
         self.assertEqual(seen["body"]["text"], "Hello there.")
-        self.assertEqual(seen["body"]["encoding"], "mp3")
-        self.assertEqual(seen["body"]["container"], "none")
-        # Minimal documented payload: no sample_rate/bit_rate combo
-        # that could reject the request.
-        self.assertNotIn("sample_rate", seen["body"])
-        self.assertNotIn("bit_rate", seen["body"])
+        # Minimal documented payload only. Explicit
+        # encoding="mp3"/container="none" caused production
+        # HTTP 400s; Aura defaults already return MPEG.
+        self.assertEqual(set(seen["body"]), {"text", "speaker"})
         self.assertIn(seen["body"]["speaker"], core._CF_TTS_SPEAKERS)
         self.assertTrue(seen["auth"].startswith("Bearer "))
 
@@ -297,16 +338,25 @@ class LiveTtsRaceTests(unittest.TestCase):
 
     def test_diagnostics_recorded_without_text(self):
         core._tts_attempts.clear()
-        with mock.patch.object(
+        with mock.patch.dict(os.environ,
+                             {"PA_LIVE_TTS_FISH_GRACE_S": "0"}), \
+             mock.patch.object(
                 core, "_fish_tts_one",
                 side_effect=core.ApiError(502, "Fish down.",
                                           http_status=429,
                                           error_class="HTTPError")), \
-             mock.patch.object(core, "_cloudflare_tts",
-                               return_value=MP3_B):
+             mock.patch.object(
+                core, "_cloudflare_tts",
+                side_effect=lambda text, deadline=None: (
+                    time.sleep(0.05), MP3_B)[1]):
             core.voice(self.user, "Secret sentence here.",
                        preview=True, mode="live")
-        attempts = core.last_tts_attempts()
+        # Loser diagnostics may land just after the winner returns.
+        for _ in range(50):
+            attempts = core.last_tts_attempts()
+            if any(a["provider"] == "fish" for a in attempts):
+                break
+            time.sleep(0.01)
         by = {a["provider"]: a for a in attempts}
         self.assertEqual(by["cloudflare"]["outcome"], "success")
         self.assertEqual(by["fish"]["status"], 429)
@@ -328,6 +378,34 @@ class LiveTtsRaceTests(unittest.TestCase):
             for ok in acquired:
                 if ok:
                     core._fish_tts_gate.release()
+
+    def test_cloudflare_400_safe_code_and_category(self):
+        import io, json, urllib.error
+        body = json.dumps({"success": False, "errors": [{
+            "code": 7003,
+            "message": "Invalid encoding/container for secret text"}]}
+        ).encode()
+        def fake_open(req, timeout=None):
+            raise urllib.error.HTTPError(
+                req.full_url, 400, "Bad Request", {}, io.BytesIO(body))
+        with mock.patch.object(core, "open_request",
+                               side_effect=fake_open):
+            with self.assertRaises(core.ApiError) as ctx:
+                core._cloudflare_tts("Secret sentence.")
+        self.assertEqual(ctx.exception.http_status, 400)
+        self.assertEqual(ctx.exception.error_code, 7003)
+        self.assertEqual(ctx.exception.error_category,
+                         "invalid_audio_format")
+        self.assertNotIn("secret", ctx.exception.detail.lower())
+        self.assertNotIn("Secret", str(ctx.exception.__dict__))
+
+    def test_safe_provider_error_categories(self):
+        code, category = core._safe_provider_error(
+            b'{"error":{"code":"bad_speaker","message":"unknown speaker"}}')
+        self.assertEqual((code, category),
+                         ("bad_speaker", "invalid_speaker"))
+        code, category = core._safe_provider_error(b"not json")
+        self.assertEqual((code, category), (None, "http_error"))
 
     def test_bad_mode_rejected(self):
         with self.assertRaises(core.ApiError) as ctx:

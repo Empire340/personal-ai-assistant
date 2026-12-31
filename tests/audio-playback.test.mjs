@@ -32,7 +32,7 @@ assert.match(voices, /new Audio\(\) : shared/);
 
 // Fish bytes preserved for WebAudio buffer playback + decode copy.
 assert.match(page, /function makeAudioBlob\(/);
-assert.match(page, /live\.playReply\(outcome\.url, text, outcome\.blob\)/);
+assert.match(page, /live\.playReply\(outcome\.url, text,\s*outcome\.blob, \{ browserFallback: false \}\)/);
 assert.match(voices, /decodeAudioData\(\s*\(await blob\.arrayBuffer\(\)\)\.slice\(0\)\)/);
 assert.match(voices, /createBufferSource\(\)/);
 assert.match(voices, /fish-webaudio/);
@@ -59,9 +59,13 @@ assert.match(page, /fishWaitMs\(firstSentence, available\)/);
 // Detailed status: Fish reason + browser reason reach the user,
 // generic "couldn't play" alone is gone.
 assert.match(page, /live voice: \$\{outcome\.error\}; browser speech: \$\{spoken\.reason\}/);
+assert.match(page, /Voice reply was partial/);
 assert.match(page, /Live voice took longer than/);
 assert.match(page, /safeVoiceReason/);
-assert.match(voices, /Couldn't play audio — \$\{result\.reason\}/);
+assert.ok(!voices.includes("Couldn't play audio — ${result.reason}"),
+  "queue must not overwrite reply-level partial status");
+assert.match(voices, /browserFallback !== false/);
+assert.match(page, /browserFallback: false/);
 assert.match(voices, /NotAllowedError/);
 assert.ok(!page.includes("neither the selected voice nor browser speech could play here"),
   "generic confirmation failure note removed");

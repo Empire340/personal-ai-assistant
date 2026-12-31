@@ -40,12 +40,14 @@ assert.match(page, /isPureVoiceCommand\(message\)/);
 // Interrupt shown while waiting, cancel aborts Fish immediately.
 assert.match(page, /fishWaitMs\(firstSentence, available\)/);
 assert.match(page, /live\.browserSpeechAvailable\(\)/);
-assert.match(page, /awaitFishOutcome\(fish, true\)/);
-assert.match(page, /awaitFishOutcome\(fish, firstSentence\)/);
+assert.match(page, /awaitFishOutcome\(request, firstSentence\)/);
+assert.match(page, /generateLiveAudio\(text, token, true\)/);
 assert.ok(!page.includes("FISH_FIRST_SENTENCE_WAIT_MS"),
   "no unconditional 3s Fish abort in page");
 assert.match(page, /live\.speakBrowser\(text\)/);
-assert.match(page, /controller\.abort\(\);\s*await speakBrowser\(outcome\.error\);/);
+assert.match(page, /speechState\.serverSucceeded/);
+assert.match(page, /browserFallback: false/);
+assert.match(page, /Voice reply was partial/);
 assert.match(voices, /speechSynthesis/);
 assert.match(voices, /function speakBrowser/);
 assert.match(voices, /async function browserSpeechAvailable/);
@@ -57,7 +59,7 @@ assert.match(page, /\(speaking \|\| voiceGenerating\) && <button[^>]*aria-label=
 assert.match(page, /fishControllersRef\.current\.forEach\(controller => controller\.abort\(\)\)/);
 assert.match(page, /cancelVoiceGeneration\(\); live\.stopSpeaking\(\);/);
 assert.match(page, /cancelVoiceGeneration\(\);\s*live\.stopLive\(\);/);
-assert.match(page, /live\.playReply\(outcome\.url, text, outcome\.blob\)/);
+assert.match(page, /live\.playReply\(outcome\.url, text,\s*outcome\.blob, \{ browserFallback: false \}\)/);
 assert.match(voices, /onSend: \(text: string, mode: "live" \| "dictation"\) => void;/);
 assert.match(page, /aria-label="Start live voice"/);
 assert.match(page, /aria-label="End live voice"/);
@@ -99,7 +101,10 @@ assert.match(css, /\.premium-history-button[,\{]/);
 assert.ok(!page.includes('api<VoiceResponse>("/voice-chat"'),
   "blocking voice-chat await removed");
 assert.match(page, /extractSentences\(speechTail \+ fresh, final\)/);
-assert.match(page, /ttsChain = ttsChain\.then/);
+assert.match(page, /let generationSlots = 3;/);
+assert.match(page, /acquireGenerationSlot/);
+assert.match(page, /playbackChain = playbackChain\.then/);
+assert.ok(!page.includes("ttsChain"), "serial TTS chain removed");
 assert.match(page, /Done the moment text is done/);
 assert.match(voices, /playQueueRef/);
 assert.match(voices, /pumpPlayQueue/);
@@ -110,3 +115,9 @@ assert.match(admin, /provider_attempts/);
 assert.match(admin, /Live voice \(TTS\) attempts/);
 assert.match(admin, /tts_attempts/);
 console.log("composer-voice-ui: all assertions passed");
+
+// Short confirmations only.
+assert.match(page, /"Voice on\."/);
+assert.match(page, /"Voice off\."/);
+assert.match(page, /"Live ended\."/);
+assert.ok(!page.includes("I'll speak my replies from now on"));
