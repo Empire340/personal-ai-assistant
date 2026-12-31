@@ -2233,6 +2233,7 @@ def user_decide_approval(user, *a, **k):
 
 
 _SETTING_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,79}$")
+_RESERVED_SETTING_KEYS = frozenset({"user_id", "is_admin"})
 
 def user_get_settings(user) -> dict:
     uid = _verified_uid(user)
@@ -2242,6 +2243,8 @@ def user_get_settings(user) -> dict:
     finally:
         assistant.store.close()
     items.pop(ADMIN_CONFIG_SETTING_KEY, None)
+    for reserved in _RESERVED_SETTING_KEYS:
+        items.pop(reserved, None)
     return {"settings": items}
 
 def user_update_settings(user, settings: dict) -> dict:
@@ -2249,7 +2252,7 @@ def user_update_settings(user, settings: dict) -> dict:
     if not isinstance(settings, dict) or not settings:
         raise ApiError(422, "Provide at least one setting to update.")
     for key, value in settings.items():
-        if not _SETTING_KEY_RE.match(str(key)) or key == ADMIN_CONFIG_SETTING_KEY:
+        if not _SETTING_KEY_RE.match(str(key)) or key == ADMIN_CONFIG_SETTING_KEY or key in _RESERVED_SETTING_KEYS:
             raise ApiError(422, f"Invalid setting key: {key}")
         if not isinstance(value, (str, int, float, bool)) or len(str(value)) > 4000:
             raise ApiError(422, f"Invalid setting value for {key}.")
@@ -2261,6 +2264,8 @@ def user_update_settings(user, settings: dict) -> dict:
     finally:
         assistant.store.close()
     items.pop(ADMIN_CONFIG_SETTING_KEY, None)
+    for reserved in _RESERVED_SETTING_KEYS:
+        items.pop(reserved, None)
     return {"settings": items}
 
 
