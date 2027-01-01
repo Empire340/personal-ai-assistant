@@ -2464,3 +2464,32 @@ html[data-theme="black"] .landing .home-nav-dropdown a{
 html[data-theme="black"] .landing .home-nav-dropdown{gap:2px!important}
 html[data-theme="black"] .landing .home-nav-dropdown a{text-align:left!important}
 html[data-theme="black"] .landing .home-nav-dropdown{grid-template-columns:1fr!important;justify-items:stretch!important;justify-content:stretch!important}
+
+/* Precision Black advance pass: admin states/cards, selected pills,
+   auth back link — monochrome, white primaries, no invisible text */
+html[data-theme="black"]{--theme-selected-bg:#fff;--theme-selected-fg:#000}
+html[data-theme="black"] .admin-state,html[data-theme="black"] .admin-card{background:linear-gradient(145deg,#141414,#0d0d0d);border-color:#262626;color:#f5f5f5}
+html[data-theme="black"] .admin-state h1,html[data-theme="black"] .admin-card h2,html[data-theme="black"] .admin-card h3{color:#f5f5f5}
+html[data-theme="black"] .admin-state h1 em,html[data-theme="black"] .admin-page .page-heading h1 em{color:#f5f5f5}
+html[data-theme="black"] .admin-state p,html[data-theme="black"] .admin-card header p,html[data-theme="black"] .admin-muted{color:#a3a3a3}
+html[data-theme="black"] .admin-state a{color:#fff;font-weight:800}
+html[data-theme="black"] .admin-status-strip{background:#262626;border-color:#262626}
+html[data-theme="black"] .admin-status-strip>div,html[data-theme="black"] .admin-status-strip p{background:#101010;color:#a3a3a3}
+html[data-theme="black"] .admin-status-strip small{color:#a3a3a3}
+html[data-theme="black"] .admin-status-strip b{color:#f5f5f5}
+html[data-theme="black"] .admin-form label,html[data-theme="black"] .admin-edit{color:#d4d4d4}
+html[data-theme="black"] .admin-form input,html[data-theme="black"] .admin-form textarea,html[data-theme="black"] .admin-edit textarea,html[data-theme="black"] .admin-edit input{background:#0a0a0a;border-color:#2a2a2a;color:#f5f5f5}
+html[data-theme="black"] .admin-list{border-top-color:#262626}
+html[data-theme="black"] .admin-list article{border-bottom-color:#262626}
+html[data-theme="black"] .admin-list b{color:#f5f5f5}
+html[data-theme="black"] .admin-list small{color:#a3a3a3}
+html[data-theme="black"] .admin-retry{background:#171717;border-color:#2e2e2e;color:#f5f5f5;font-weight:700}
+html[data-theme="black"] .admin-delete{background:#171717;border-color:#3a3a3a;color:#ff8a80;font-weight:700}
+html[data-theme="black"] .admin-badge{background:#1f1f1f;color:#d4d4d4}
+html[data-theme="black"] .admin-premium-head,html[data-theme="black"] .admin-premium-option{background:#101010;border-color:#2a2a2a;color:#f5f5f5}
+html[data-theme="black"] .admin-premium-option.selected{background:#1c1c1c}
+html[data-theme="black"] .admin-premium-state{color:#a3a3a3}
+html[data-theme="black"] .admin-premium-option.selected .admin-premium-state{background:#fff;color:#000}
+html[data-theme="black"] .auth-nav a{color:#f5f5f5;font-weight:700}
+html[data-theme="black"] .overlay-switch.on{background:#fff}
+html[data-theme="black"] .overlay-switch.on>span{background:#000}
