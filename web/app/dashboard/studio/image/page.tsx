@@ -16,6 +16,15 @@ const sizes = [
   { id: "landscape", label: "Landscape" },
 ] as const;
 
+/** Premium blended image options in every theme: noticeable
+ *  theme-aware panels with a bold Selected pill — no little arrows,
+ *  no plain native select list, no rings. */
+const backPill: React.CSSProperties = { display: "inline-flex", alignItems: "center", minHeight: 48, padding: "10px 18px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 999, background: "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-soft,#fff1ea))", color: "var(--theme-accent,#e10600)", fontWeight: 800, fontSize: 15, textDecoration: "none", boxShadow: "0 8px 20px var(--theme-shadow,rgba(90,30,20,.12))" };
+const optionPanel: React.CSSProperties = { padding: "14px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 24, background: "linear-gradient(145deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))", boxShadow: "0 14px 36px var(--theme-shadow,rgba(90,30,20,.14))", color: "var(--theme-text,#2a1a16)" };
+const optionRow = (selected: boolean): React.CSSProperties => ({ width: "100%", minHeight: 60, display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: selected ? "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-bg3,#f6eefc))" : "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", boxShadow: "0 8px 22px var(--theme-shadow,rgba(90,30,20,.10))", color: "var(--theme-text,#2a1a16)", cursor: "pointer", textAlign: "left", fontFamily: "inherit", fontSize: 16, fontWeight: selected ? 800 : 650 });
+const selectedPill: React.CSSProperties = { marginLeft: "auto", flex: "0 0 auto", borderRadius: 999, padding: "7px 12px", background: "linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))", color: "var(--theme-on-accent,#fff)", fontSize: 12, fontWeight: 800 };
+const shapeHint: Record<(typeof sizes)[number]["id"], string> = { square: "Equal width and height", portrait: "Taller than wide", landscape: "Wider than tall" };
+
 type ImageResult = {
   image_base64: string;
   content_type?: string;
@@ -34,6 +43,7 @@ export default function ImageStudioPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [upload, setUpload] = useState<UploadState | null>(null);
+  const [elapsed, setElapsed] = useState(0);
 
   function choosePhoto(file: File | undefined) {
     setError("");
@@ -73,7 +83,11 @@ export default function ImageStudioPage() {
     if (mode === "background" && !photo) {
       setError("Choose your photo first."); return;
     }
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setElapsed(0);
+    const startedAt = Date.now();
+    const elapsedTimer = window.setInterval(
+      () => setElapsed(Math.round((Date.now() - startedAt) / 1000)),
+      1000);
     try {
       let data: ImageResult;
       if (mode === "background") {
@@ -93,13 +107,14 @@ export default function ImageStudioPage() {
         data = await api<ImageResult>("/image", {
           method: "POST",
           body: JSON.stringify({ prompt: prompt.trim(), size }),
+          timeoutMs: 120_000,
         }, token);
       }
       setResult(data);
     } catch (e) {
       if (mode === "background") setUpload(current => current ? { ...current, phase: "error" } : current);
       setError(e instanceof Error ? e.message : "Image generation failed. Try again.");
-    } finally { setBusy(false); }
+    } finally { window.clearInterval(elapsedTimer); setBusy(false); }
   }
 
   const contentType = result?.content_type || "image/png";
@@ -114,28 +129,31 @@ export default function ImageStudioPage() {
         <h1>Image Studio</h1>
         <p>Create a new image, or upload your photo and change only its background.</p>
       </div>
-      <a className="studio-back-link" href="/dashboard/studio">← Studio</a>
+      <a className="studio-back-link" style={backPill} href="/dashboard/studio">Studio</a>
     </div>
 
     <section className="studio-form-panel">
-      <div className="studio-field-row" role="tablist" aria-label="Image mode">
-        <button type="button" role="tab" aria-selected={mode === "create"}
-          className="studio-action-button" onClick={() => setMode("create")}
-          style={mode === "create" ? { fontWeight: 700 } : undefined}>
-          Create image
-        </button>
-        <button type="button" role="tab" aria-selected={mode === "background"}
-          className="studio-action-button" onClick={() => setMode("background")}
-          style={mode === "background" ? { fontWeight: 700 } : undefined}>
-          Change background
-        </button>
+      <div style={{ ...optionPanel, marginBottom: 16 }}>
+        <div role="tablist" aria-label="Image mode" style={{ display: "grid", gap: 10 }}>
+          <button type="button" role="tab" aria-selected={mode === "create"}
+            onClick={() => setMode("create")} style={optionRow(mode === "create")}>
+            <span>Create image</span>
+            {mode === "create" && <span style={selectedPill}>Selected</span>}
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "background"}
+            onClick={() => setMode("background")} style={optionRow(mode === "background")}>
+            <span>Change background</span>
+            {mode === "background" && <span style={selectedPill}>Selected</span>}
+          </button>
+        </div>
       </div>
       {mode === "background" && <>
         <label className="studio-field-label" htmlFor="image-photo">YOUR PHOTO</label>
         <input id="image-photo" className="studio-input" type="file"
+          style={{ minHeight: 56, padding: "12px 14px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 16, background: "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", color: "var(--theme-text,#2a1a16)", fontWeight: 700, boxSizing: "border-box" }}
           accept="image/jpeg,image/png,image/webp"
           onChange={e => choosePhoto(e.target.files?.[0])} />
-        <p className="studio-notice">JPG, PNG, or WebP, up to 8 MB. The people, car, and everything in front stay the same — only the background changes.</p>
+        <p style={{ marginTop: 14, padding: "13px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-muted,#6f5a54)", fontSize: 14, fontWeight: 650, lineHeight: 1.55 }}>JPG, PNG, or WebP, up to 8 MB. The people, car, and everything in front stay the same — only the background changes.</p>
         {photo && <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={photo.dataUrl} alt={photo.name}
@@ -151,21 +169,29 @@ export default function ImageStudioPage() {
         placeholder={mode === "background"
           ? "A luxury beachfront villa at sunset, palm trees, ocean behind…"
           : "A red glass orb floating over a city at dawn…"} />
-      {mode === "create" && <div className="studio-field-row">
-        <label className="studio-field-label" htmlFor="image-size">SHAPE</label>
-        <select id="image-size" className="studio-input" value={size}
-          onChange={e => setSize(e.target.value as typeof size)}>
-          {sizes.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
-        </select>
-      </div>}
+      {mode === "create" && <>
+        <span className="studio-field-label" id="image-size-label" style={{ color: "var(--theme-muted,#6f5a54)" }}>SHAPE</span>
+        <div style={{ ...optionPanel, marginTop: 8 }}>
+          <div role="radiogroup" aria-labelledby="image-size-label" style={{ display: "grid", gap: 10 }}>
+            {sizes.map(s => <button key={s.id} type="button" role="radio" aria-checked={size === s.id}
+              style={optionRow(size === s.id)} onClick={() => setSize(s.id)}>
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: "block", fontWeight: 800 }}>{s.label}</span>
+                <small style={{ display: "block", marginTop: 2, color: "var(--theme-muted,#6f5a54)", fontSize: 13, fontWeight: 600 }}>{shapeHint[s.id]}</small>
+              </span>
+              {size === s.id && <span style={selectedPill}>Selected</span>}
+            </button>)}
+          </div>
+        </div>
+      </>}
       <button type="button" className="studio-action-button studio-generate"
         onClick={generate} disabled={busy || !prompt.trim() || (mode === "background" && !photo)}>
         {busy
-          ? (mode === "background" ? `Changing background… ${upload?.percent ?? 0}%` : "Creating your image…")
+          ? (mode === "background" ? `Changing background… ${upload?.percent ?? 0}% · ${elapsed}s` : `Creating your image… ${elapsed}s`)
           : (mode === "background" ? "Change background" : "Create image")}
       </button>
       {error && <p className="studio-error" role="alert">{error}</p>}
-      <p className="studio-notice">Free daily allowance shared across Musk AI — a few images per person per day. Repeat descriptions are instant and do not use your allowance.</p>
+      <p style={{ marginTop: 14, padding: "13px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-muted,#6f5a54)", fontSize: 14, fontWeight: 650, lineHeight: 1.55 }}>Free daily allowance shared across Musk AI — a few images per person per day. Repeat descriptions are instant and do not use your allowance.</p>
     </section>
 
     {result && <section className="studio-form-panel result-panel">
@@ -177,12 +203,12 @@ export default function ImageStudioPage() {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt={prompt} style={{ width: "100%", height: "auto" }} />
       {result.provider.includes("pollinations") && <>
-        <p className="studio-notice">Made in slow free mode.</p>
+        <p style={{ marginTop: 14, padding: "13px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-muted,#6f5a54)", fontSize: 14, fontWeight: 650, lineHeight: 1.55 }}>Made in slow free mode.</p>
         {result.primary_diagnostic &&
-          <p className="studio-notice">{result.primary_diagnostic}</p>}
+          <p style={{ marginTop: 14, padding: "13px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-muted,#6f5a54)", fontSize: 14, fontWeight: 650, lineHeight: 1.55 }}>{result.primary_diagnostic}</p>}
       </>}
       {result.cached &&
-        <p className="studio-notice">Same description as before — shown instantly, no allowance used.</p>}
+        <p style={{ marginTop: 14, padding: "13px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-muted,#6f5a54)", fontSize: 14, fontWeight: 650, lineHeight: 1.55 }}>Same description as before — shown instantly, no allowance used.</p>}
     </section>}
   </>;
 }
