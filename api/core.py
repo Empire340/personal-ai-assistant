@@ -36,7 +36,7 @@ from personal_ai.config import Config  # noqa: E402
 from personal_ai.permissions import PermissionManager  # noqa: E402
 from personal_ai.supabase_permissions import SupabasePermissionManager  # noqa: E402
 from personal_ai.providers import (get_provider, last_provider_attempts,  # noqa: E402
-                                   open_request)
+                                   open_request, prewarm_connection)
 from personal_ai.store import Store  # noqa: E402
 from personal_ai.supabase_store import (  # noqa: E402
     SupabaseStore, SupabaseStoreError)
@@ -957,8 +957,10 @@ def _fish_payload(text: str, ref: str, adj: dict,
         return payload
     if adj["latency"] != VOICE_ADJUSTMENT_DEFAULTS["latency"]:
         payload["latency"] = adj["latency"]
-    if adj["mp3_bitrate"] != VOICE_ADJUSTMENT_DEFAULTS["mp3_bitrate"]:
-        payload["mp3_bitrate"] = adj["mp3_bitrate"]
+    # Always explicit: Fish's own default bitrate is higher than our
+    # 64 kbps voice-note default, so omitting it silently shipped
+    # bigger/slower audio than the UI promised.
+    payload["mp3_bitrate"] = adj["mp3_bitrate"]
     if adj["sample_rate"] != VOICE_ADJUSTMENT_DEFAULTS["sample_rate"]:
         payload["sample_rate"] = adj["sample_rate"]
     if adj["normalize"] != VOICE_ADJUSTMENT_DEFAULTS["normalize"]:
@@ -1171,6 +1173,135 @@ def _fish_tts_one(text: str, reference_id: str | None = None,
             _fish_inflight.pop(fail_key, None)
         entry["event"].set()
 
+
+def _prewarm_fish() -> None:
+    """Warm the Fish TLS connection in the background (best effort).
+
+    Started while auth/permission checks run so generation skips the
+    handshake; sends no request and never blocks the caller."""
+    try:
+        threading.Thread(
+            target=prewarm_connection,
+            args=("https://api.fish.audio/v1/tts",),
+            daemon=True).start()
+    except Exception:
+        pass
+
+
+def _fish_tts_stream(text: str, reference_id: str | None = None,
+                     adjustments: dict | None = None):
+    """Yield MP3 bytes as Fish sends them (first audio sooner).
+
+    Same single attempt / exact voice / inflight dedup / failure
+    cache as _fish_tts_one, but the preview no longer waits for the
+    whole chunk to download before playback can start. A duplicate
+    arriving mid-stream waits for the leader's complete audio."""
+    text = _anchor_steady(text)
+    ref = reference_id or os.environ.get("FISH_REFERENCE_ID",
+                                         DEFAULT_REFERENCE_ID)
+    adj = _validate_voice_adjustments(adjustments)
+    fail_key = hashlib.sha256(json.dumps(
+        [text[:1000], ref, adj], sort_keys=True).encode()).hexdigest()
+    with _fish_failures_lock:
+        entry = _fish_inflight.get(fail_key)
+        if entry is None:
+            entry = {"event": threading.Event(), "audio": None,
+                     "error": None}
+            _fish_inflight[fail_key] = entry
+            leader = True
+        else:
+            leader = False
+    if not leader:
+        if not entry["event"].wait(_fish_timeout() + 15):
+            raise ApiError(502, "Fish Audio took too long to answer. "
+                                "Wait a few seconds and try again.")
+        if entry["error"] is not None:
+            raise entry["error"]
+        yield entry["audio"]
+        return
+    key = _fish_api_key()
+    timeout = _fish_timeout()
+    now = time.monotonic()
+    with _fish_failures_lock:
+        cached = _fish_failures.get(fail_key)
+        if cached and cached[0] > now:
+            entry["error"] = ApiError(cached[1], cached[2])
+            _fish_inflight.pop(fail_key, None)
+            entry["event"].set()
+            raise entry["error"]
+        _fish_failures.pop(fail_key, None)
+
+    def remember(err: ApiError) -> ApiError:
+        with _fish_failures_lock:
+            _fish_failures[fail_key] = (time.monotonic() + 20,
+                                        err.status, err.detail)
+        return err
+
+    payload = _fish_payload(text, ref, adj)
+    req = urllib.request.Request(
+        "https://api.fish.audio/v1/tts",
+        data=json.dumps(payload).encode(),
+        headers={"Authorization": f"Bearer {key}",
+                 "Content-Type": "application/json",
+                 "model": "s3-pro-free"})
+    started = time.monotonic()
+    parts: list[bytes] = []
+    total = 0
+    try:
+        with open_request(req, timeout=timeout) as resp:
+            read1 = getattr(resp, "read1", None)
+            while True:
+                if time.monotonic() >= started + timeout:
+                    raise TimeoutError("fish stream deadline")
+                chunk = read1(16384) if read1 else resp.read(16384)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 8 * 1024 * 1024:
+                    raise ApiError(502, "Voice provider returned "
+                                        "too much audio.",
+                                   error_class="ResponseTooLarge")
+                parts.append(chunk)
+                yield chunk
+            if not parts:
+                raise ApiError(502, "Fish Audio returned no audio. "
+                                     "Try again.")
+    except urllib.error.HTTPError as exc:
+        err = _fish_http_error(exc.code)
+        err.http_status = exc.code
+        err.error_class = "HTTPError"
+        entry["error"] = err if exc.code in (401, 402, 403, 429) \
+            else remember(err)
+        raise entry["error"]
+    except BaseException as exc:
+        if isinstance(exc, GeneratorExit):
+            entry["error"] = ApiError(502, "Voice generation was "
+                                           "cancelled.")
+            raise
+        if isinstance(exc, ApiError):
+            entry["error"] = remember(exc)
+            raise entry["error"]
+        timed_out = isinstance(exc, TimeoutError) or \
+            "timed out" in str(exc).lower()
+        entry["error"] = remember(ApiError(
+            502,
+            f"Fish Audio took too long to answer (no reply within "
+            f"{timeout:.0f} seconds). Wait a few seconds and try again."
+            if timed_out else
+            "Could not reach Fish Audio (connection failed). "
+            "Try again in a minute.",
+            error_class=type(exc).__name__))
+        raise entry["error"]
+    finally:
+        if entry["error"] is None and parts:
+            entry["audio"] = b"".join(parts)
+        with _fish_failures_lock:
+            _fish_inflight.pop(fail_key, None)
+        entry["event"].set()
+    _fish_log.info("fish tts stream ok elapsed=%.1fs bytes=%d",
+                   time.monotonic() - started, total)
+
+
 def _split_voice_chunks(text: str, limit: int = 160) -> list[str]:
     """Sentence chunks for parallel synthesis of long notes.
 
@@ -1227,7 +1358,30 @@ def _split_voice_chunks(text: str, limit: int = 160) -> list[str]:
         return limit
 
     chunks, current = [], ""
-    if (len(parts) > 1 and plain_len(stripped) > 110
+    if plain_len(stripped) > 110 and plain_len(parts[0]) > 70:
+        # First preview chunk: cut the opening sentence at a natural
+        # clause break (comma/semicolon/dash/conjunction) around
+        # 20-70 plain chars so first audio lands sooner; the rest of
+        # the sentence follows as its own chunk, order preserved.
+        first = parts[0]
+        best = None
+        depth = 0
+        plain_seen = 0
+        for i, char in enumerate(first):
+            if char == "[":
+                depth += 1
+            elif char == "]":
+                depth = max(0, depth - 1)
+            elif depth == 0:
+                plain_seen += 1
+                if 20 <= plain_seen <= 70 and char in ",;:—–":
+                    best = i + 1
+                elif plain_seen > 70:
+                    break
+        if best and first[best:].strip():
+            chunks.append(first[:best].strip())
+            parts = [first[best:].strip()] + parts[1:]
+    if (not chunks and len(parts) > 1 and plain_len(stripped) > 110
             and 0 < plain_len(parts[0]) <= 100):
         chunks.append(parts[0])
         parts = parts[1:]
@@ -2239,6 +2393,8 @@ def voice(user_id: str, text: str,
     if mode not in ("studio", "live"):
         raise ApiError(422, "mode must be studio or live.")
     provider = "fish"
+    if mode == "studio":
+        _prewarm_fish()
     assistant = assistant_for(user_id)
     try:
         if mode == "live":
@@ -2299,6 +2455,7 @@ def voice_preview_stream(user_id: str, text: str,
     pitch = _validate_voice_pitch(pitch)
     adjustments = _validate_voice_adjustments(adjustments)
     ref = (reference_id or "").strip() or None
+    _prewarm_fish()
     key = _voice_cache_key(user_id, text, ref, speed, pitch, adjustments, pace=pace)
     assistant = assistant_for(user_id)
     try:
@@ -2329,17 +2486,21 @@ def voice_preview_stream(user_id: str, text: str,
         # sentence yields as soon as Fish returns it.
         chunks = _anchored_chunks(
             _fish_pace_direction(text.strip(), pace))
-        if len(chunks) == 1:
-            audio = _fish_tts_one(chunks[0], ref, adjustments)
-            _voice_cache_put(key, audio, user_id)
-            yield audio
-            return
         from concurrent.futures import ThreadPoolExecutor
         parts: list[bytes] = []
-        with ThreadPoolExecutor(max_workers=min(6, len(chunks))) as pool:
+        # Later chunks synthesize in parallel (bounded 6) while the
+        # first chunk streams byte-by-byte as Fish sends it, so
+        # playback starts at first audio, not first complete chunk.
+        with ThreadPoolExecutor(
+                max_workers=min(6, max(1, len(chunks) - 1))) as pool:
             futures = [pool.submit(_fish_tts_one, c, ref, adjustments)
-                       for c in chunks]
-            for future in futures:  # in order; first chunk lands first
+                       for c in chunks[1:]]
+            first_parts: list[bytes] = []
+            for piece in _fish_tts_stream(chunks[0], ref, adjustments):
+                first_parts.append(piece)
+                yield piece
+            parts.append(b"".join(first_parts))
+            for future in futures:  # in order
                 part = future.result()
                 parts.append(part)
                 yield part
