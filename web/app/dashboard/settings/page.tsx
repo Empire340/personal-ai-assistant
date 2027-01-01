@@ -7,6 +7,15 @@ import ThemePicker from "@/components/ThemePicker";
 import { api, Memory, savedToken } from "@/lib/api";
 import { loadSelectedVoice, saveSelectedVoice } from "@/lib/voices";
 import home from "../home.module.css";
+const lineIcon = (paths: React.ReactNode) => (
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths}</svg>
+);
+const profileIcon = lineIcon(<><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6" /></>);
+const memoryIcon = lineIcon(<><path d="M12 3v18" /><path d="M12 7c-2-2.5-6-2.5-7.5 0C3 9.5 4 13 6 14c-1 3 1.5 6 6 5" /><path d="M12 7c2-2.5 6-2.5 7.5 0C21 9.5 20 13 18 14c1 3-1.5 6-6 5" /></>);
+const overlayIcon = lineIcon(<><rect x="3" y="5" width="18" height="14" rx="3" /><rect x="12" y="12" width="6" height="4" rx="1" /></>);
+const voicesIcon = lineIcon(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0" /><path d="M12 18v3" /></>);
+const appearanceIcon = lineIcon(<><circle cx="12" cy="12" r="9" /><circle cx="8.5" cy="10" r="1" fill="currentColor" /><circle cx="12" cy="7.5" r="1" fill="currentColor" /><circle cx="15.5" cy="10" r="1" fill="currentColor" /><path d="M12 21c-1 0-1.5-1-1-2 .4-.8 1.6-1 3-1" /></>);
+
 
 export default function SettingsPage() {
   const [email, setEmail] = useState("Your account");
@@ -60,13 +69,13 @@ export default function SettingsPage() {
         <h1>Your <em>settings.</em></h1>
         <p>Tap a setting to open it. Themes, voices and your account — all in one premium space.</p>
         <div className={home.quick}>
-          <a href="#appearance">🎨 Appearance</a>
-          <a href="#voices">🎙 Voices</a>
-          <a href="#profile">👤 Profile</a>
+          <a href="#appearance">Appearance</a>
+          <a href="#voices">Voices</a>
+          <a href="#profile">Profile</a>
         </div>
       </div>
 
-      <DropdownSection id="profile" icon="👤" title="Personal Profile" subtitle="Your account details" badge="CONNECTED" defaultOpen>
+      <DropdownSection id="profile" icon={profileIcon} title="Personal Profile" subtitle="Your account details" badge="CONNECTED" defaultOpen>
         <div className="profile-detail">
           <span className="detail-avatar">{email[0]?.toUpperCase()}</span>
           <div><small>EMAIL ADDRESS</small><b>{email}</b></div>
@@ -76,7 +85,7 @@ export default function SettingsPage() {
 
       <DropdownSection
         id="memory"
-        icon="🧠"
+        icon={memoryIcon}
         title="Memory"
         subtitle="Information available to your assistant"
         badge={memoryState === "ready" ? `${memories.length} ITEMS` : memoryState === "loading" ? "LOADING" : "UNAVAILABLE"}
@@ -107,7 +116,7 @@ export default function SettingsPage() {
 
       <DropdownSection
         id="overlay"
-        icon="🪟"
+        icon={overlayIcon}
         title="Overlay / Picture-in-Picture"
         subtitle="Quick replies across your dashboard"
         badge={overlayEnabled ? "ON" : "OFF"}
@@ -137,7 +146,7 @@ export default function SettingsPage() {
 
       <DropdownSection
         id="voices"
-        icon="🎙"
+        icon={voicesIcon}
         title="Voices"
         subtitle="Pick, search, clone — used in AI chat and Voice Studio"
         badge="FISH AUDIO"
@@ -156,7 +165,7 @@ export default function SettingsPage() {
         </p>
       </DropdownSection>
 
-      <DropdownSection id="appearance" icon="🎨" title="Appearance" subtitle="Five premium looks — pick your best" badge="5 THEMES">
+      <DropdownSection id="appearance" icon={appearanceIcon} title="Appearance" subtitle="Five premium looks — pick your best" badge="5 THEMES">
         <ThemePicker />
       </DropdownSection>
 
