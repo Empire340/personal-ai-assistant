@@ -11,7 +11,11 @@ export function isThemeId(value: string | null): value is ThemeId {
   return THEMES.some((theme) => theme.id === value);
 }
 export function themeStorageKey(email?: string | null) {
-  return `pa_theme_v2:${(email || "guest").trim().toLowerCase()}`;
+  // v3 (2027-01-01): a theme saved under v2 (e.g. light Premium picked
+  // while testing) kept overriding the approved Precision Black main
+  // look on Musk's device. New key = every device lands on Precision
+  // Black once; a theme picked in Settings after that still persists.
+  return `pa_theme_v3:${(email || "guest").trim().toLowerCase()}`;
 }
 export function loadTheme(email?: string | null): ThemeId {
   if (typeof window === "undefined") return DEFAULT_THEME;
