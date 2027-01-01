@@ -70,7 +70,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   colorScheme: "light dark",
-  themeColor: "#e10600",
+  themeColor: "#050505",
 };
 
 // Skip-link styling lives here so the link works on every route without
@@ -81,10 +81,10 @@ const skipLinkCss = `
 #main-content:focus{outline:none}
 `;
 
-const themeBoot = `(function(){try{var e=(localStorage.getItem("pa_email")||"guest").trim().toLowerCase();var t=localStorage.getItem("pa_theme:"+e);if(["premium","black","orange","champagne","sapphire"].indexOf(t)<0)t="premium";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=(t==="black"||t==="sapphire")?"dark":"light";}catch(_){document.documentElement.dataset.theme="premium";}})();`;
+const themeBoot = `(function(){try{var e=(localStorage.getItem("pa_email")||"guest").trim().toLowerCase();var t=localStorage.getItem("pa_theme_v2:"+e);if(["premium","black","orange","champagne","sapphire"].indexOf(t)<0)t="black";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=(t==="black"||t==="sapphire")?"dark":"light";}catch(_){document.documentElement.dataset.theme="black";}})();`;
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" data-theme="premium" suppressHydrationWarning>
+    <html lang="en" data-theme="black" suppressHydrationWarning>
       <body>
         <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
         <style>{skipLinkCss}</style>

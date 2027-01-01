@@ -2287,3 +2287,124 @@ html:not([data-theme="premium"]) .home-preview-section,html:not([data-theme="pre
 .admin-attempts .attempt-error{background:#fff0ef;color:#b3261e}
 .admin-attempts .attempt-abandoned{background:#fff5e5;color:#9b5b00}
 .admin-attempts .attempt-not_started{background:#eee;color:#666}
+
+/* Precision Black (approved 2026-12-31): Musk's picked main look.
+   Neutral near-black monochrome, layered dark glass, hairline borders,
+   white primary buttons, red orb as the only strong accent. No warm
+   brown/violet/pink aurora, no rings, subtle glow only, CSS only.
+   Scoped to data-theme="black" so the other four themes are untouched. */
+html[data-theme="black"]{
+  --theme-bg:#050505;--theme-bg2:#0a0a0a;--theme-bg3:#101010;
+  --theme-surface:#111111;--theme-surface2:#171717;
+  --theme-text:#f5f5f5;--theme-muted:#a3a3a3;--theme-border:#262626;
+  --theme-accent:#ff3b30;--theme-accent2:#ff3b30;--theme-on-accent:#ffffff;
+  --theme-soft:#1c1c1c;--theme-shadow:rgba(0,0,0,.55);
+  background:#050505;color-scheme:dark;
+}
+html[data-theme="black"] body{
+  background:linear-gradient(180deg,#050505,#0a0a0a 55%,#050505)!important;
+  color:#f5f5f5;
+}
+/* Landing: pure near-black, one subtle red glow behind the hero only. */
+html[data-theme="black"] .landing.home-neat{
+  background:
+    radial-gradient(760px 480px at 50% 18%,rgba(255,59,48,.10),transparent 64%),
+    linear-gradient(180deg,#050505 0%,#0a0a0a 46%,#050505 100%)!important;
+  color:#f5f5f5!important;
+}
+html[data-theme="black"] .home-aurora{opacity:.35}
+html[data-theme="black"] .home-aurora-a{background:radial-gradient(circle,rgba(255,59,48,.16),transparent 68%)}
+html[data-theme="black"] .home-aurora-b{background:radial-gradient(circle,rgba(255,255,255,.05),transparent 68%)}
+html[data-theme="black"] .home-aurora-c{background:radial-gradient(circle,rgba(255,59,48,.08),transparent 68%)}
+/* App surfaces: neutral layered glass, hairline borders. */
+html[data-theme="black"] .dashboard-app,html[data-theme="black"] .dash-main,
+html[data-theme="black"] .dash-content,html[data-theme="black"] .plain-chat,
+html[data-theme="black"] .auth-page,html[data-theme="black"] .chat-page,
+html[data-theme="black"] .muse-chat{
+  background:linear-gradient(180deg,#050505,#0a0a0a 55%,#050505)!important;
+  color:#f5f5f5!important;
+}
+html[data-theme="black"] .sidebar,html[data-theme="black"] .muse-sidebar,
+html[data-theme="black"] .dash-top,html[data-theme="black"] .mobile-nav,
+html[data-theme="black"] .auth-card,html[data-theme="black"] .home-auth-card,
+html[data-theme="black"] .studio-form-panel,html[data-theme="black"] .feature-card,
+html[data-theme="black"] .chat-composer,html[data-theme="black"] .plain-composer,
+html[data-theme="black"] .muse-composer,html[data-theme="black"] .result-panel,
+html[data-theme="black"] .admin-card,html[data-theme="black"] .share-router,
+html[data-theme="black"] .reply-overlay-panel,html[data-theme="black"] .home-section,
+html[data-theme="black"] .home-preview-section,html[data-theme="black"] .home-nav-dropdown,
+html[data-theme="black"] .settings-bar-list,html[data-theme="black"] .history-dropdown-list,
+html[data-theme="black"] .premium-history-panel,html[data-theme="black"] .premium-studio-panel{
+  background:linear-gradient(165deg,#111111,#171717)!important;
+  color:#f5f5f5!important;border:1px solid #262626!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 16px 40px rgba(0,0,0,.55)!important;
+}
+html[data-theme="black"] input,html[data-theme="black"] textarea,html[data-theme="black"] select{
+  background:#111111!important;color:#f5f5f5!important;border-color:#262626!important;
+}
+html[data-theme="black"] input::placeholder,html[data-theme="black"] textarea::placeholder{color:#a3a3a3}
+/* White primary buttons, black text: Generate, Get started, send, auth. */
+html[data-theme="black"] .studio-generate,html[data-theme="black"] .auth-submit,
+html[data-theme="black"] .button-gold,html[data-theme="black"] .plain-send,
+html[data-theme="black"] .send-button,html[data-theme="black"] .premium-send,
+html[data-theme="black"] .reply-overlay-generate,html[data-theme="black"] .admin-primary,
+html[data-theme="black"] .premium-history-pill,html[data-theme="black"] .premium-studio-pill,
+html[data-theme="black"] .admin-premium-open{
+  background:#ffffff!important;color:#050505!important;border-color:transparent!important;
+  box-shadow:0 8px 24px rgba(0,0,0,.5),0 0 10px rgba(255,255,255,.10)!important;
+}
+html[data-theme="black"] .studio-generate:disabled,html[data-theme="black"] .auth-submit:disabled,
+html[data-theme="black"] .premium-send:disabled{opacity:.45}
+/* User chat bubble: white with black text, like the approved mockup. */
+html[data-theme="black"] .plain-message.user p{
+  background:#ffffff!important;color:#050505!important;border:0!important;
+}
+html[data-theme="black"] .plain-message.assistant p{color:#f5f5f5}
+html[data-theme="black"] .chat-message.user{
+  background:#ffffff!important;color:#050505!important;border-color:transparent!important;
+}
+/* Theme picker: selected card gets a white border, no ring. */
+html[data-theme="black"] .theme-card.selected{
+  border-color:#ffffff!important;
+  background:linear-gradient(160deg,#1c1c1c,#111111)!important;
+}
+html[data-theme="black"] .theme-state{color:#ffffff}
+/* Accent stays small: live state and eyebrow keep the red orb colour. */
+html[data-theme="black"] .premium-voice-action.live-on{
+  background:#ff3b30!important;color:#ffffff!important;border-color:transparent!important;
+}
+html[data-theme="black"] h1 em,html[data-theme="black"] h2 em{color:#f5f5f5}
+html[data-theme="black"] .eyebrow{color:#a3a3a3}
+/* Precision Black fixes from screenshot review: no pink/gold leftovers,
+   no dim text on black. */
+html[data-theme="black"] .home-demo-label,html[data-theme="black"] .home-text-link,
+html[data-theme="black"] .home-rows span,html[data-theme="black"] .home-rows a,
+html[data-theme="black"] .home-auth-switch a{color:#a3a3a3!important}
+html[data-theme="black"] .home-hero h1 em,html[data-theme="black"] .home-section h2 em,
+html[data-theme="black"] .home-scene h2 em,html[data-theme="black"] .home-scene h3 em{color:#f5f5f5!important}
+html[data-theme="black"] .home-progress{background:#262626!important}
+html[data-theme="black"] .home-progress span{background:#ffffff!important}
+html[data-theme="black"] .home-play{background:#ffffff!important;color:#050505!important;box-shadow:0 10px 24px rgba(0,0,0,.5)!important}
+html[data-theme="black"] .home-wave-bars span{background:linear-gradient(180deg,#ffffff,#a3a3a3)!important}
+html[data-theme="black"] .home-caret{background:#ffffff}
+html[data-theme="black"] .auth-switch{color:#a3a3a3!important}
+html[data-theme="black"] .auth-switch button{color:#ffffff!important;text-decoration:underline}
+html[data-theme="black"] .auth-kicker,html[data-theme="black"] .auth-security,
+html[data-theme="black"] .auth-divider,html[data-theme="black"] .auth-foot{color:#a3a3a3!important}
+html[data-theme="black"] .auth-security{border-top-color:#262626}
+html[data-theme="black"] .auth-google{
+  background:#ffffff!important;color:#050505!important;border-color:#262626!important;
+  box-shadow:0 10px 26px rgba(0,0,0,.5)!important;
+}
+html[data-theme="black"] .auth-divider::before,html[data-theme="black"] .auth-divider::after{
+  background:linear-gradient(90deg,transparent,#262626,transparent);
+}
+html[data-theme="black"] .eyebrow,html[data-theme="black"] .home-neat .eyebrow,
+html[data-theme="black"] .home-preview-section .eyebrow{color:#a3a3a3!important}
+/* Intro overlay (CSS-module class): kill the warm brown/violet/pink
+   gradient in Precision Black, keep one subtle red glow. */
+html[data-theme="black"] [class*="home-preview_intro__"]{
+  background:
+    radial-gradient(640px 420px at 50% 38%,rgba(255,59,48,.10),transparent 64%),
+    linear-gradient(180deg,#050505,#0a0a0a 55%,#050505)!important;
+}
