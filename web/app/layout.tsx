@@ -81,7 +81,7 @@ const skipLinkCss = `
 #main-content:focus{outline:none}
 `;
 
-const themeBoot = `(function(){try{var e=(localStorage.getItem("pa_email")||"guest").trim().toLowerCase();var t=localStorage.getItem("pa_theme_v2:"+e);if(["premium","black","orange","champagne","sapphire"].indexOf(t)<0)t="black";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=(t==="black"||t==="sapphire")?"dark":"light";}catch(_){document.documentElement.dataset.theme="black";}})();`;
+const themeBoot = `(function(){try{var e=(localStorage.getItem("pa_email")||"guest").trim().toLowerCase();var t=localStorage.getItem("pa_theme_v3:"+e);if(["premium","black","orange","champagne","sapphire"].indexOf(t)<0)t="black";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=(t==="black"||t==="sapphire")?"dark":"light";}catch(_){document.documentElement.dataset.theme="black";}})();`;
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" data-theme="black" suppressHydrationWarning>
