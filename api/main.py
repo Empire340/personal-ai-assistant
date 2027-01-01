@@ -40,8 +40,10 @@ app.add_middleware(
 
 @app.exception_handler(core.ApiError)
 async def api_error_handler(_, exc: core.ApiError):
-    return JSONResponse(status_code=exc.status,
-                        content={"detail": exc.detail})
+    content = {"detail": exc.detail}
+    if getattr(exc, "public_code", None):
+        content["code"] = exc.public_code
+    return JSONResponse(status_code=exc.status, content=content)
 
 
 @app.exception_handler(core.SupabaseStoreError)
@@ -57,6 +59,16 @@ class Credentials(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+class EmailOriginRequest(BaseModel):
+    email: str
+    origin: str = ""
+
+
+class ResetPasswordRequest(BaseModel):
+    access_token: str
+    password: str
 
 
 class ChatRequest(BaseModel):
@@ -111,6 +123,21 @@ def sign_up(body: Credentials):
 @app.post("/auth/refresh")
 def refresh(body: RefreshRequest):
     return core.refresh(body.refresh_token)
+
+
+@app.post("/auth/forgot-password")
+def forgot_password(body: EmailOriginRequest):
+    return core.forgot_password(body.email, body.origin)
+
+
+@app.post("/auth/resend-confirmation")
+def resend_confirmation(body: EmailOriginRequest):
+    return core.resend_confirmation(body.email, body.origin)
+
+
+@app.post("/auth/reset-password")
+def reset_password(body: ResetPasswordRequest):
+    return core.reset_password(body.access_token, body.password)
 
 
 @app.get("/me")

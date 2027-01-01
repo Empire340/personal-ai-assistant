@@ -65,7 +65,8 @@ class ApiError(Exception):
                  http_status: int | None = None,
                  error_class: str | None = None,
                  error_code: str | int | None = None,
-                 error_category: str | None = None):
+                 error_category: str | None = None,
+                 public_code: str | None = None):
         super().__init__(detail)
         self.status = status
         self.detail = detail
@@ -76,6 +77,9 @@ class ApiError(Exception):
         self.error_class = error_class
         self.error_code = error_code
         self.error_category = error_category
+        # Stable machine-readable code safe to return to the client
+        # (e.g. email_not_confirmed) so the UI can offer the right fix.
+        self.public_code = public_code
 
 
 # --- Emotion/tone tag stripping for message replies -----------------------
@@ -269,6 +273,106 @@ def _allowed_origins() -> list[str]:
     return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
 
 
+def _validated_origin(origin: str) -> str:
+    candidate = (origin or "").strip().rstrip("/")
+    parsed = urllib.parse.urlparse(candidate)
+    if (parsed.scheme not in ("http", "https") or not parsed.netloc
+            or parsed.path or parsed.query or parsed.fragment
+            or parsed.username or parsed.password
+            or candidate not in _allowed_origins()):
+        raise ApiError(
+            400,
+            "This site address is not approved for sign-in. Open "
+            "https://musk-ai.pages.dev/sign-in and try again.",
+            public_code="origin_not_allowed")
+    return candidate
+
+
+def _auth_failure(exc: urllib.error.HTTPError, context: str) -> ApiError:
+    """Map a Supabase auth error to a specific, safe client message.
+
+    Only the upstream error *code* is read; upstream bodies/messages are
+    never echoed. Invalid-credential wording is identical whether the
+    email exists or not (no account enumeration).
+    """
+    code = ""
+    try:
+        body = json.loads(exc.read() or b"{}")
+        if isinstance(body, dict):
+            code = str(body.get("error_code") or body.get("code")
+                       or body.get("error") or "").lower()
+            message = str(body.get("msg") or body.get("message")
+                          or body.get("error_description") or "").lower()
+        else:
+            message = ""
+    except Exception:
+        message = ""
+    status = getattr(exc, "code", 0) or 0
+    if status == 429 or "rate_limit" in code or "rate limit" in message:
+        return ApiError(
+            429,
+            "Too many attempts. Wait a few minutes, then try again.",
+            public_code="rate_limited")
+    if code == "email_not_confirmed" or "email not confirmed" in message:
+        return ApiError(
+            403,
+            "Your email is not confirmed yet. Open the confirmation "
+            "email, or tap Resend confirmation below.",
+            public_code="email_not_confirmed")
+    if code in ("invalid_credentials", "invalid_grant") or \
+            "invalid login credentials" in message:
+        return ApiError(
+            401,
+            "Email or password is incorrect. If you created this "
+            "account with Google, use Continue with Google — or tap "
+            "Forgot password to set a password.",
+            public_code="invalid_credentials")
+    if code in ("weak_password", "password_too_short") or \
+            "password should be" in message:
+        return ApiError(
+            422,
+            "That password is too weak. Use at least 8 characters "
+            "with a mix of letters and numbers.",
+            public_code="weak_password")
+    if code in ("validation_failed", "email_address_invalid") or \
+            "invalid email" in message or "unable to validate" in message:
+        return ApiError(
+            422, "That email address does not look valid.",
+            public_code="invalid_email")
+    if code in ("user_already_exists", "email_exists") or \
+            "already registered" in message:
+        return ApiError(
+            409,
+            "An account with this email may already exist. Sign in, "
+            "or tap Forgot password to set a new password.",
+            public_code="account_may_exist")
+    if code in ("same_password",) or "different from the old" in message:
+        return ApiError(
+            422, "Choose a password different from your current one.",
+            public_code="same_password")
+    if code in ("session_expired", "bad_jwt", "invalid_jwt") or status == 401:
+        if context == "reset":
+            return ApiError(
+                401,
+                "This password-reset link has expired or was already "
+                "used. Request a new one from Forgot password.",
+                public_code="reset_link_expired")
+        return ApiError(
+            401,
+            "Email or password is incorrect. If you created this "
+            "account with Google, use Continue with Google — or tap "
+            "Forgot password to set a password.",
+            public_code="invalid_credentials")
+    if context == "sign_up":
+        return ApiError(
+            400, "Sign-up could not be completed. Check your email "
+                 "and password, then try again.",
+            public_code="sign_up_failed")
+    return ApiError(
+        502, "The sign-in service could not complete that. Try again.",
+        public_code="auth_unavailable")
+
+
 def google_auth_url(origin: str) -> dict:
     """Supabase Google OAuth authorize URL for an allowed frontend.
 
@@ -280,14 +384,7 @@ def google_auth_url(origin: str) -> dict:
     the account.
     """
     _require_auth_configured()
-    candidate = (origin or "").strip().rstrip("/")
-    parsed = urllib.parse.urlparse(candidate)
-    if (parsed.scheme not in ("http", "https") or not parsed.netloc
-            or parsed.path or parsed.query or parsed.fragment
-            or parsed.username or parsed.password
-            or candidate not in _allowed_origins()):
-        raise ApiError(400, "This site is not allowed for Google "
-                            "sign-in.")
+    candidate = _validated_origin(origin)
     supabase_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     query = urllib.parse.urlencode({
         "provider": "google",
@@ -299,46 +396,116 @@ def google_auth_url(origin: str) -> dict:
 def sign_in(email: str, password: str) -> dict:
     _require_auth_configured()
     if not email.strip() or not password:
-        raise ApiError(422, "Email and password are required.")
+        raise ApiError(422, "Email and password are required.",
+                       public_code="missing_credentials")
     try:
-        res = pa_auth.sign_in(email.strip(), password)
-    except urllib.error.HTTPError:
-        raise ApiError(401, "Sign-in failed. Check your email and password.")
+        res = pa_auth.sign_in(email.strip().lower(), password)
+    except urllib.error.HTTPError as exc:
+        raise _auth_failure(exc, "sign_in")
     except Exception:
-        raise ApiError(502, "Could not reach the auth service. Try again.")
+        raise ApiError(502, "Could not reach the auth service. Try again.",
+                       public_code="auth_unavailable")
     return _session_payload(res)
 
 
 def refresh(refresh_token: str) -> dict:
     _require_auth_configured()
     if not refresh_token.strip():
-        raise ApiError(401, "Session expired or invalid. Sign in again.")
+        raise ApiError(401, "Session expired or invalid. Sign in again.",
+                       public_code="session_expired")
     try:
         res = pa_auth.refresh_token_grant(refresh_token.strip())
     except urllib.error.HTTPError:
-        raise ApiError(401, "Session expired or invalid. Sign in again.")
+        raise ApiError(401, "Session expired or invalid. Sign in again.",
+                       public_code="session_expired")
     except Exception:
-        raise ApiError(502, "Could not reach the auth service. Try again.")
+        raise ApiError(502, "Could not reach the auth service. Try again.",
+                       public_code="auth_unavailable")
     return _session_payload(res)
 
 
 def sign_up(email: str, password: str) -> dict:
     _require_auth_configured()
     if not email.strip() or not password:
-        raise ApiError(422, "Email and password are required.")
+        raise ApiError(422, "Email and password are required.",
+                       public_code="missing_credentials")
     try:
-        res = pa_auth.sign_up(email.strip(), password)
+        res = pa_auth.sign_up(email.strip().lower(), password)
     except urllib.error.HTTPError as exc:
-        detail = "Sign-up failed."
+        raise _auth_failure(exc, "sign_up")
+    except Exception:
+        raise ApiError(502, "Could not reach the auth service. Try again.",
+                       public_code="auth_unavailable")
+    return _session_payload(res)
+
+
+_GENERIC_EMAIL_NOTICE = (
+    "If an account exists for that email, we sent the email. "
+    "Check your inbox and spam folder.")
+
+
+def forgot_password(email: str, origin: str) -> dict:
+    """Send a Supabase recovery email. Always the same response,
+    whether or not the account exists (no enumeration). The link
+    lands on /reset-password on an allowlisted origin only."""
+    _require_auth_configured()
+    candidate = _validated_origin(origin)
+    if email.strip():
         try:
-            body = json.loads(exc.read() or b"{}")
-            detail = body.get("msg") or body.get("message") or detail
+            pa_auth.recover_password(
+                email.strip().lower(), candidate + "/reset-password")
+        except urllib.error.HTTPError as exc:
+            failure = _auth_failure(exc, "recover")
+            if failure.public_code == "rate_limited":
+                raise failure
+            # Any other upstream refusal stays generic.
+        except Exception:
+            pass  # generic response either way
+    return {"detail": _GENERIC_EMAIL_NOTICE}
+
+
+def resend_confirmation(email: str, origin: str) -> dict:
+    """Resend the sign-up confirmation email, generically."""
+    _require_auth_configured()
+    candidate = _validated_origin(origin)
+    if email.strip():
+        try:
+            pa_auth.resend_confirmation(
+                email.strip().lower(), candidate + "/sign-in")
+        except urllib.error.HTTPError as exc:
+            failure = _auth_failure(exc, "resend")
+            if failure.public_code == "rate_limited":
+                raise failure
         except Exception:
             pass
-        raise ApiError(400, detail)
+    return {"detail": _GENERIC_EMAIL_NOTICE}
+
+
+def reset_password(access_token: str, password: str) -> dict:
+    """Set a new password using the recovery session from the email
+    link (also how a Google-created account gains a password)."""
+    _require_auth_configured()
+    if not access_token.strip():
+        raise ApiError(
+            401,
+            "This password-reset link has expired or was already "
+            "used. Request a new one from Forgot password.",
+            public_code="reset_link_expired")
+    if len(password or "") < 8:
+        raise ApiError(
+            422,
+            "That password is too weak. Use at least 8 characters "
+            "with a mix of letters and numbers.",
+            public_code="weak_password")
+    verify_token(access_token.strip())  # 401/502 if not a live session
+    try:
+        pa_auth.update_password(access_token.strip(), password)
+    except urllib.error.HTTPError as exc:
+        raise _auth_failure(exc, "reset")
     except Exception:
-        raise ApiError(502, "Could not reach the auth service. Try again.")
-    return _session_payload(res)
+        raise ApiError(502, "Could not reach the auth service. Try again.",
+                       public_code="auth_unavailable")
+    return {"detail": "Password updated. Sign in with your new password."}
 
 
 # Verified-token cache: Supabase /auth/v1/user was a network round trip
