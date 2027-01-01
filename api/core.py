@@ -3099,7 +3099,7 @@ def _multipart_body(fields: list[tuple[str, str]], file_field: str,
         chunks.append(
             f"--{boundary}\r\nContent-Disposition: form-data; "
             f'name="{name}"\r\n\r\n{value}\r\n'.encode())
-    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", filename) or "voice.mp3"
+    safe_name = re.sub(r"[^A-Za-z0-9 ._-]", "_", filename) or "voice.mp3"
     chunks.append(
         f"--{boundary}\r\nContent-Disposition: form-data; "
         f'name="{file_field}"; filename="{safe_name}"\r\n'
@@ -3152,6 +3152,182 @@ def parse_multipart_form(body: bytes,
         else:
             fields[name] = data.decode("utf-8", "replace")
     return fields, files
+
+
+DISCORD_API_BASE = "https://discord.com/api/v10"
+DISCORD_VOICE_MAX_BYTES = 25 * 1024 * 1024
+DISCORD_CHANNEL_ID_RE = re.compile(r"^\d{17,20}$")
+
+
+def _discord_bot_token() -> str:
+    """Bot token from the server environment only. It is never
+    accepted from, returned to, or logged for the client."""
+    token = (os.environ.get("DISCORD_BOT_TOKEN") or "").strip()
+    if not token:
+        raise ApiError(
+            503, "Discord direct sending is not set up on the server "
+                 "yet (DISCORD_BOT_TOKEN is missing). Add the bot "
+                 "token to the server environment, then try again.")
+    return token
+
+
+def _discord_error(status: int, body: bytes) -> ApiError:
+    """Map a Discord failure to a clear, safe message. Only the
+    numeric Discord error code is read; the response body and the
+    bot token are never echoed or logged."""
+    code = None
+    try:
+        parsed = json.loads(body.decode("utf-8", "replace"))
+        if isinstance(parsed, dict) and isinstance(
+                parsed.get("code"), int):
+            code = parsed["code"]
+    except Exception:
+        code = None
+    if status == 401:
+        return ApiError(
+            502, "Discord rejected the bot token. Check that "
+                 "DISCORD_BOT_TOKEN on the server is the current "
+                 "bot token, then try again.", http_status=status,
+            error_code=code)
+    if code == 10003 or status == 404:
+        return ApiError(
+            404, "Discord could not find that channel. Check the "
+                 "channel ID, and make sure the bot is in that "
+                 "server.", http_status=status, error_code=code)
+    if code in (50001, 50013) or status == 403:
+        return ApiError(
+            403, "The Discord bot cannot post in that channel. "
+                 "Add the bot to the server and give it View "
+                 "Channel, Send Messages and Attach Files "
+                 "permission in that channel, then try again.",
+            http_status=status, error_code=code)
+    if status == 413:
+        return ApiError(
+            413, "Discord rejected the voice note as too large "
+                 "for that server.", http_status=status,
+            error_code=code)
+    if status == 429:
+        return ApiError(
+            429, "Discord is rate-limiting sends right now. "
+                 "Wait a moment, then try again.",
+            http_status=status, error_code=code)
+    if status == 400:
+        return ApiError(
+            422, "Discord rejected the voice message. Check the "
+                 "channel ID and generate the voice note again.",
+            http_status=status, error_code=code)
+    return ApiError(
+        502, "Discord could not post the voice message. "
+             "Try again in a moment.", http_status=status,
+        error_code=code)
+
+
+def discord_send_voice(user_id: str, channel_id: str, audio: bytes,
+                       filename: str = "", content_type: str = "",
+                       duration_secs=None, waveform: str = "") -> dict:
+    """POST /voice/discord — send a generated Ogg/Opus note as a
+    native Discord voice message (flags 8192 + waveform +
+    duration_secs, no text content) to a channel ID, using the
+    server-side DISCORD_BOT_TOKEN. Signed-in (route auth) and
+    gated tool.voice_generate like /voice."""
+    channel = str(channel_id or "").strip()
+    if not DISCORD_CHANNEL_ID_RE.fullmatch(channel):
+        raise ApiError(422, "Enter a valid Discord channel ID "
+                            "(17-20 digits).")
+    if not audio:
+        raise ApiError(422, "Generate a voice note first.")
+    if len(audio) > DISCORD_VOICE_MAX_BYTES:
+        raise ApiError(413, "That voice note is too large for "
+                            "Discord (25 MB maximum).")
+    # Discord voice messages are Ogg/Opus; the generated .ogg (and
+    # the identical .opus bytes) both start OggS with an OpusHead.
+    if audio[:4] != b"OggS" or b"OpusHead" not in audio[:128]:
+        raise ApiError(422, "Discord voice messages need the "
+                            "generated Ogg/Opus voice note. "
+                            "Generate it again, then send.")
+    try:
+        duration = float(duration_secs)
+    except (TypeError, ValueError):
+        duration = 0.0
+    if not (0 < duration <= 1200):
+        raise ApiError(422, "The voice note duration is missing "
+                            "or invalid. Generate it again, "
+                            "then send.")
+    try:
+        bars = _base64.b64decode(str(waveform or ""), validate=True)
+    except Exception:
+        bars = b""
+    if not (1 <= len(bars) <= 256):
+        raise ApiError(422, "The voice note waveform is missing "
+                            "or invalid. Generate it again, "
+                            "then send.")
+    token = _discord_bot_token()
+    payload = {"flags": 8192, "attachments": [{
+        "id": 0, "filename": "voice message.ogg",
+        "duration_secs": duration,
+        "waveform": _base64.b64encode(bars).decode()}]}
+    body, multipart_type = _multipart_body(
+        [("payload_json", json.dumps(payload))], "files[0]",
+        "voice message.ogg", "audio/ogg", audio)
+    req = urllib.request.Request(
+        f"{DISCORD_API_BASE}/channels/{channel}/messages",
+        data=body, method="POST",
+        headers={"Authorization": f"Bot {token}",
+                 "Content-Type": multipart_type,
+                 "Accept": "application/json",
+                 "User-Agent": "MuskAI (https://musk-ai.pages.dev, 1.0)"})
+
+    def _send():
+        try:
+            with open_request(req, timeout=60) as resp:
+                raw = resp.read()
+        except urllib.error.HTTPError as exc:
+            raise _discord_error(exc.code, exc.read())
+        except Exception:
+            raise ApiError(502, "Could not reach Discord. "
+                                "Check the connection and "
+                                "try again.")
+        try:
+            posted = json.loads(raw.decode("utf-8", "replace"))
+        except Exception:
+            posted = {}
+        if not isinstance(posted, dict) or not posted.get("id"):
+            raise ApiError(502, "Discord did not confirm the "
+                                "voice message. Check the "
+                                "channel before sending again.")
+        flags = posted.get("flags")
+        if not isinstance(flags, int) or not flags & 8192:
+            raise ApiError(502, "Discord accepted the upload but "
+                                "did not mark it as a native "
+                                "voice message. Check the "
+                                "channel — it may show as an "
+                                "audio attachment.")
+        return {"sent": True, "channel_id": channel,
+                "message_id": str(posted["id"]), "flags": flags}
+
+    assistant = assistant_for(user_id)
+    try:
+        return _run_voice_gated(assistant, _send)
+    finally:
+        assistant.store.close()
+
+
+def discord_send_voice_multipart(user_id: str, body: bytes,
+                                 content_type: str) -> dict:
+    """discord_send_voice() from a raw multipart request body:
+    fields channel_id, duration_secs, waveform; file field audio."""
+    fields, files = parse_multipart_form(body, content_type)
+    upload = next((files[name] for name in ("audio", "file", "files[0]")
+                   if name in files), None)
+    if upload is None:
+        raise ApiError(422, "Upload the generated voice note "
+                            "(field name: audio).")
+    filename, file_type, audio = upload
+    return discord_send_voice(
+        user_id, fields.get("channel_id", ""), audio,
+        filename=filename, content_type=file_type,
+        duration_secs=fields.get("duration_secs"),
+        waveform=fields.get("waveform", ""))
 
 
 def _clone_extension(filename: str, content_type: str) -> str:

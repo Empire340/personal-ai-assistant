@@ -306,6 +306,33 @@ def voice_tags(body: VoiceRequest, user: dict = Depends(current_user)):
     return core.voice_tags(user["id"], body.text, pace=body.pace)
 
 
+@app.post("/voice/discord")
+async def voice_discord(request: Request,
+                        user: dict = Depends(current_user)):
+    """Send a generated voice note directly to a Discord channel
+    ID as a native voice message, via the server-side
+    DISCORD_BOT_TOKEN (never sent to the client). Multipart:
+    channel_id, duration_secs, waveform, audio file. Signed-in
+    only; core also gates tool.voice_generate."""
+    cap = core.DISCORD_VOICE_MAX_BYTES + 1024 * 1024
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > cap:
+        raise core.ApiError(413, "That voice note is too large "
+                                 "for Discord (25 MB maximum).")
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > cap:
+            raise core.ApiError(413, "That voice note is too "
+                                     "large for Discord "
+                                     "(25 MB maximum).")
+        chunks.append(chunk)
+    return core.discord_send_voice_multipart(
+        user["id"], b"".join(chunks),
+        request.headers.get("content-type", ""))
+
+
 @app.post("/image")
 def image(body: ImageRequest, user: dict = Depends(current_user)):
     """Image Studio: signed-in, gated tool.image_generate in core.
