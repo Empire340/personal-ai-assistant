@@ -1005,13 +1005,68 @@ def _fish_tts_one(text: str, reference_id: str | None = None,
         entry["event"].set()
 
 def _split_voice_chunks(text: str, limit: int = 160) -> list[str]:
-    """Sentence chunks for parallel synthesis of long notes."""
+    """Sentence chunks for parallel synthesis of long notes.
+
+    The first sentence is kept separate when it is short enough to
+    land quickly: preview playback can start on it while the rest
+    synthesizes in parallel, instead of waiting for a merged
+    160-character first chunk. Splits stay on sentence boundaries
+    (never mid-sentence, never inside a [direction] tag — a pace
+    direction plus its first sentence can exceed the limit, and
+    cutting inside the tag would send Fish a broken direction).
+    """
     import re as _re
-    parts = _re.split(r"(?<=[.!?…])\s+", text.strip())
+    stripped = text.strip()
+    # Sentence split outside [tags]: a period inside a direction
+    # must not end a "sentence".
+    parts, depth, start_at = [], 0, 0
+    for i, char in enumerate(stripped):
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth = max(0, depth - 1)
+        elif (depth == 0 and char in ".!?…"
+              and i + 1 < len(stripped) and stripped[i + 1].isspace()):
+            parts.append(stripped[start_at:i + 1].strip())
+            start_at = i + 1
+            while start_at < len(stripped) and stripped[start_at].isspace():
+                start_at += 1
+    if start_at < len(stripped):
+        parts.append(stripped[start_at:].strip())
+    parts = [part for part in parts if part] or [stripped]
+
+    def plain_len(part: str) -> int:
+        return len(_re.sub(r"\[[^\]]*\]", "", part).strip())
+
+    def safe_cut(part: str) -> int:
+        """Last space at/before limit outside any [tag]."""
+        depth, cut = 0, 0
+        for i, char in enumerate(part[:limit]):
+            if char == "[":
+                depth += 1
+            elif char == "]":
+                depth = max(0, depth - 1)
+            elif char.isspace() and depth == 0:
+                cut = i
+        if cut:
+            return cut
+        # Leading tag longer than the limit: cut at the first space
+        # after it closes instead of slicing the tag in half.
+        close = part.find("]")
+        if close != -1:
+            space = part.find(" ", close)
+            if space != -1:
+                return space
+        return limit
+
     chunks, current = [], ""
+    if (len(parts) > 1 and plain_len(stripped) > 110
+            and 0 < plain_len(parts[0]) <= 100):
+        chunks.append(parts[0])
+        parts = parts[1:]
     for part in parts:
         while len(part) > limit:
-            cut = part.rfind(" ", 0, limit) or limit
+            cut = safe_cut(part)
             if current:
                 chunks.append(current); current = ""
             chunks.append(part[:cut].strip()); part = part[cut:].strip()
@@ -1021,8 +1076,7 @@ def _split_voice_chunks(text: str, limit: int = 160) -> list[str]:
             current = f"{current} {part}".strip()
     if current:
         chunks.append(current)
-    return [c for c in chunks if c] or [text.strip()]
-
+    return [c for c in chunks if c] or [stripped]
 
 def _anchored_chunks(text: str) -> list[str]:
     """Sentence chunks that each keep the note's steady tuning.
@@ -2068,8 +2122,8 @@ def voice_preview_stream(user_id: str, text: str,
     playback can start long before a long note finishes. The full
     audio is cached under voice_id when the stream completes, so
     download/share formats work exactly as with /voice. Pitch/speed
-    adjustments need the complete audio, so those yield after the
-    (parallel) synthesis + one ffmpeg pass. Permission gate is
+    volume adjustment needs the complete audio, so that yields after
+    the (parallel) synthesis + one ffmpeg pass. Permission gate is
     checked before streaming starts."""
     if not text.strip():
         raise ApiError(422, "Enter text first.")
@@ -2092,14 +2146,22 @@ def voice_preview_stream(user_id: str, text: str,
             for i in range(0, len(audio), 32768):
                 yield audio[i:i + 32768]
             return
-        if pace != 0 or adjustments["volume_db"]:
+        if adjustments["volume_db"]:
+            # Volume is a whole-file ffmpeg pass, so it cannot stream
+            # chunk-by-chunk; everything else (including Pace & Tone,
+            # which is generation-time direction) streams below.
             _, done = _tts_cached(user_id, text, ref, speed, pitch,
                                   adjustments, pace=pace)
             audio = done["audio"]
             for i in range(0, len(audio), 32768):
                 yield audio[i:i + 32768]
             return
-        chunks = _anchored_chunks(text.strip())
+        # Pace & Tone direction is applied before chunking exactly as
+        # _tts_cached does, so streamed and non-streamed notes sound
+        # the same; chunks then synthesize in parallel and the first
+        # sentence yields as soon as Fish returns it.
+        chunks = _anchored_chunks(
+            _fish_pace_direction(text.strip(), pace))
         if len(chunks) == 1:
             audio = _fish_tts_one(chunks[0], ref, adjustments)
             _voice_cache_put(key, audio, user_id)
