@@ -1,86 +1,37 @@
-"use client";
-
-import { useEffect, useState } from "react";
-import DropdownSection from "@/components/DropdownSection";
-import styles from "@/components/DropdownSection.module.css";
 import home from "./home.module.css";
-import { api, Message, savedToken } from "@/lib/api";
 
-// Start something has exactly two entries: AI and Studio. The Studio
-// tools live inside Studio, and Settings lives only in the navigation
-// settings bar — no duplicates here.
-const startLinks = [
-  { href: "/dashboard/ai", icon: "🤖", title: "AI", text: "Ask anything. Think it through." },
-  { href: "/dashboard/studio", icon: "🎙", title: "Studio", text: "Voice, replies and images in one place." },
+/* Precision Black dashboard (approved mockup 2026-12-31, applied
+   exactly 2027-01-01): red orb + Musk AI sits top-left in the shell,
+   then one big "Start something" and ONE dark glass list — AI with
+   indented History, Studio with its three indented tools. Every row
+   is a full working link with bold Open on the right, no little
+   arrows, full labels never truncated. Settings lives only in the
+   bottom navigation. */
+const rows: { href: string; title: string; indent?: boolean; main?: boolean }[] = [
+  { href: "/dashboard/ai", title: "AI", main: true },
+  { href: "/dashboard/ai?history=1", title: "History", indent: true },
+  { href: "/dashboard/studio", title: "Studio", main: true },
+  { href: "/dashboard/studio/voice", title: "Voice Studio", indent: true },
+  { href: "/dashboard/studio/reply", title: "Smart Reply", indent: true },
+  { href: "/dashboard/studio/image", title: "Image Studio", indent: true },
 ];
 
 export default function HomePage() {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [problem, setProblem] = useState("");
-
-  useEffect(() => {
-    const token = savedToken();
-    if (!token) return;
-    api<{ messages: Message[] }>("/conversations", {}, token)
-      .then((result) => setMessages(result.messages || []))
-      .catch((error) => setProblem(error.message));
-  }, []);
-
-  const latest = messages.slice(-5).reverse();
-
   return (
     <div className={home.home}>
-      <div className={home.hero}>
-        <div className={home.eyebrow}>YOUR PERSONAL SPACE</div>
-        <h1>A little room<br />to <em>think.</em></h1>
-        <p>Welcome back. What would you like to work through today?</p>
-        <div className={home.quick}>
-          <a href="/dashboard/ai">🤖 Chat with T-Wise</a>
-          <a href="/dashboard/studio">🎙 Studio</a>
-        </div>
-      </div>
-
-      <DropdownSection icon="🤖" title="Start something" subtitle="AI and Studio" defaultOpen>
-        <div className={styles.linkList}>
-          {startLinks.map((link) => (
-            <a className={styles.linkRow} href={link.href} key={link.href}>
-              <span className={styles.linkIcon} aria-hidden="true">{link.icon}</span>
-              <span className={styles.linkText}><b>{link.title}</b><small>{link.text}</small></span>
-              <span className={styles.openPill}>Open</span>
-            </a>
-          ))}
-        </div>
-      </DropdownSection>
-
-      <DropdownSection
-        icon="🕘"
-        title="Recent conversations"
-        subtitle="Pick up the thread"
-        badge={latest.length ? `${latest.length} RECENT` : undefined}
-      >
-        {problem ? (
-          <p className={styles.note}>Couldn’t load conversations. {problem}</p>
-        ) : latest.length ? (
-          <div className={styles.linkList}>
-            {latest.map((message, index) => (
-              <div className={styles.linkRow} key={`${message.created_at || index}-${index}`}>
-                <span className={styles.linkIcon} aria-hidden="true">{message.role === "assistant" ? "🤖" : "💬"}</span>
-                <span className={styles.linkText}>
-                  <b>{message.role === "assistant" ? "Personal AI" : "You"}</b>
-                  <small>{message.content}</small>
-                </span>
-              </div>
-            ))}
-            <a className={styles.openLink} href="/dashboard/ai?history=1">View history</a>
-          </div>
-        ) : (
-          <>
-            <p>Your conversations will find a home here. Start with whatever’s on your mind.</p>
-            <a className={styles.openLink} href="/dashboard/ai">Start a conversation</a>
-          </>
-        )}
-      </DropdownSection>
-
+      <h1 className={home.title}>Start something</h1>
+      <nav className={home.list} aria-label="Start something">
+        {rows.map((row) => (
+          <a
+            key={row.title}
+            href={row.href}
+            className={`${home.row}${row.indent ? ` ${home.indent}` : ""}${row.main ? ` ${home.main}` : ""}`}
+          >
+            <span className={home.label}>{row.title}</span>
+            <span className={home.open}>Open</span>
+          </a>
+        ))}
+      </nav>
     </div>
   );
 }
