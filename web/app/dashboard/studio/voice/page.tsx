@@ -319,6 +319,7 @@ export default function VoiceStudioPage() {
   const generation = useRef(0);
   const inflight = useRef(new Map<AudioFormat, Promise<string>>());
   const previewRef = useRef("");
+  const previewStartedRef = useRef(false);
   useEffect(() => {
     const selected = loadSelectedVoice();
     setVoiceId(selected);
@@ -423,7 +424,7 @@ export default function VoiceStudioPage() {
     if (signal.aborted) linked.abort(signal.reason);
     else signal.addEventListener("abort", onAbort, { once: true });
     const timer = window.setTimeout(() => linked.abort(new Error("stream-timeout")), 120_000);
-    let voiceId: string | undefined; const parts: Uint8Array[] = []; let total = 0; let playing = false;
+    let voiceId: string | undefined; const parts: Uint8Array[] = []; let total = 0; let playing = false; let previewStarted = false;
     try {
     const response = await fetch(`${API_URL}/voice/preview-stream`, {
       method: "POST", cache: "no-store", signal: linked.signal,
@@ -435,19 +436,23 @@ export default function VoiceStudioPage() {
     const reader = response.body.getReader();
     // MediaSource lets the preview start on the first chunk (desktop
     // Chrome/Edge/Firefox); elsewhere we still skip base64 overhead.
-    let sourceBuffer: SourceBuffer | null = null; const queue: Uint8Array[] = [];
+    let sourceBuffer: SourceBuffer | null = null; let mediaSource: MediaSource | null = null; const queue: Uint8Array[] = [];
     const pump = () => { if (sourceBuffer && !sourceBuffer.updating && queue.length) { try { sourceBuffer.appendBuffer(queue.shift()! as BufferSource); } catch { /* full note still collected */ } } };
-    const MediaSourceCtor = (window as unknown as { MediaSource?: typeof MediaSource }).MediaSource;
+    // ManagedMediaSource is Safari/iOS's MediaSource: without it the
+    // iPhone waited for the whole note before any preview could play.
+    const MediaSourceCtor = (window as unknown as { MediaSource?: typeof MediaSource; ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource
+      || (window as unknown as { MediaSource?: typeof MediaSource }).MediaSource;
     if (MediaSourceCtor && MediaSourceCtor.isTypeSupported("audio/mpeg")) {
-      const mediaSource = new MediaSourceCtor();
-      const url = URL.createObjectURL(mediaSource);
+      mediaSource = new MediaSourceCtor();
+      const source = mediaSource;
+      const url = URL.createObjectURL(source);
       if (previewRef.current) URL.revokeObjectURL(previewRef.current);
       previewRef.current = url; setPreviewUrl(url);
-      mediaSource.addEventListener("sourceopen", () => {
-        try { sourceBuffer = mediaSource.addSourceBuffer("audio/mpeg"); } catch { sourceBuffer = null; }
+      source.addEventListener("sourceopen", () => {
+        try { sourceBuffer = source.addSourceBuffer("audio/mpeg"); } catch { sourceBuffer = null; }
         sourceBuffer?.addEventListener("updateend", pump); pump();
       }, { once: true });
-      playing = true;
+      playing = true; previewStarted = true; previewStartedRef.current = true;
       setResult({ ...snapshot, voiceId, formats: {} });
       setNotice("Playing as it generates…");
     }
@@ -457,8 +462,26 @@ export default function VoiceStudioPage() {
       if (!value?.length) continue;
       parts.push(value); total += value.length;
       if (playing && generation.current === id) { queue.push(value); pump(); }
+      else if (!previewStarted && generation.current === id) {
+        // No MediaSource in this browser: the first complete chunk
+        // (first sentence) is playable now — preview it while the
+        // rest still generates instead of waiting for the whole note.
+        // Send stays disabled until generation finishes.
+        previewStarted = true; previewStartedRef.current = true;
+        const url = URL.createObjectURL(new Blob(parts as BlobPart[], { type: "audio/mpeg" }));
+        if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+        previewRef.current = url; setPreviewUrl(url);
+        setResult({ ...snapshot, voiceId, formats: {} });
+        setNotice("Preview playing — the rest is still generating…");
+      }
     }
     if (!total) throw new Error("The service returned no playable audio. Please try again.");
+    if (mediaSource && mediaSource.readyState === "open") {
+      const finish = () => { try { mediaSource?.endOfStream(); } catch { /* already ended */ } };
+      const buffer = sourceBuffer as SourceBuffer | null;
+      if (buffer?.updating) buffer.addEventListener("updateend", finish, { once: true });
+      else finish();
+    }
     } catch (caught) {
       if (!signal.aborted && linked.signal.aborted) throw new ApiError("Voice streaming took too long.", "timeout");
       throw caught;
@@ -467,7 +490,7 @@ export default function VoiceStudioPage() {
     for (const part of parts) { bytes.set(part, offset); offset += part.length; }
     let binary = ""; const STEP = 0x8000;
     for (let i = 0; i < bytes.length; i += STEP) binary += String.fromCharCode(...bytes.subarray(i, i + STEP));
-    return { voiceId, base64: btoa(binary), playing };
+    return { voiceId, base64: btoa(binary), playing, previewStarted };
   }
 
   async function generate() {
@@ -479,6 +502,15 @@ export default function VoiceStudioPage() {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     setBusy("generate"); setError(""); setNotice("Generating voice — Fish free can take up to about 90 seconds. Please wait…"); setFallbackTarget(null); setChosenTarget(null);
+    previewStartedRef.current = false;
+    const startedAt = Date.now();
+    const elapsedTimer = window.setInterval(() => {
+      if (generation.current !== id) return;
+      const seconds = Math.round((Date.now() - startedAt) / 1000);
+      setNotice(previewStartedRef.current
+        ? `Preview playing — finishing the rest… ${seconds}s`
+        : `Generating voice… ${seconds}s — Fish free queue can take up to about 90 seconds.`);
+    }, 1000);
     try {
       // Streaming preview: first chunk plays while the rest generates.
       // Fall back to the JSON preview ONLY when the stream never got
@@ -499,7 +531,15 @@ export default function VoiceStudioPage() {
       if (streamed) {
         if (generation.current !== id) return;
         setResult({ ...snapshot, voiceId: streamed.voiceId, formats: { mp3: streamed.base64 } });
-        if (!streamed.playing) showPreview(streamed.base64, "mp3");
+        if (!streamed.playing && !streamed.previewStarted) showPreview(streamed.base64, "mp3");
+        else if (!streamed.playing && streamed.previewStarted) {
+          // First-chunk preview is playing: swap in the complete note
+          // when it ends (or now if it already finished) so replay
+          // plays the whole note without restarting mid-listen.
+          const player = document.getElementById("voice-preview-audio") as HTMLAudioElement | null;
+          if (!player || player.ended || player.paused) showPreview(streamed.base64, "mp3");
+          else player.addEventListener("ended", () => { if (generation.current === id) showPreview(streamed.base64, "mp3"); }, { once: true });
+        }
         setNotice("Preview ready — listen first. If it sounds good, download or share below; only the format you pick will be converted.");
         return;
       }
@@ -515,6 +555,7 @@ export default function VoiceStudioPage() {
       if (isAbortError(caught)) setNotice("Generation cancelled.");
       else setError(friendlyVoiceError(caught));
     } finally {
+      window.clearInterval(elapsedTimer);
       if (request.current === controller) request.current = null;
       if (generation.current === id) setBusy(null);
     }
@@ -720,7 +761,7 @@ function VoicePreview({ result, previewUrl }: { result: VoiceResult; previewUrl:
   return <div style={{ marginTop: 18 }}><h2>Generated voice <small>· {result.pace === 0 ? "natural pace" : result.pace < 0 ? "calm & gentle" : "fast & fluent"}</small></h2>
     {/* key remounts the player per generation so the new preview autoplays;
         lazy format merges keep the same URL and never interrupt playback. */}
-    <audio key={previewUrl} controls autoPlay src={previewUrl} style={{ width: "100%" }} />
+    <audio id="voice-preview-audio" key={previewUrl} controls autoPlay ref={element => { if (element) (element as HTMLAudioElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true; }} src={previewUrl} style={{ width: "100%" }} />
   </div>;
 }
 
