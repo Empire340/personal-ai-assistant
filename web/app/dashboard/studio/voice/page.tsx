@@ -7,6 +7,7 @@ import UploadProgress from "@/components/UploadProgress";
 import { apiUpload } from "@/lib/upload";
 import type { UploadState } from "@/lib/uploadLogic";
 import { loadSelectedVoice, referenceIdFor, saveSelectedVoice } from "@/lib/voices";
+import styles from "./page.module.css";
 
 /** Fish Audio bracket tags, grouped for the Tags dropdown. Tap a tag to
  *  drop it into the message where the voice should do it. */
@@ -779,26 +780,36 @@ export default function VoiceStudioPage() {
       setError(caught instanceof Error ? caught.message : "Could not send the Discord voice note.");
     }
   }
-  return <><div className="page-heading"><div><div className="eyebrow">VOICE STUDIO</div><h1>Make it <em>sound like you.</em></h1><p>Shape a message, add emotion, and generate a voice note.</p></div><a className="studio-back-link" style={backPill} href="/dashboard/studio">Studio</a></div>
-    <section className="studio-form-panel voice-studio">
+  return <div className={styles.root}><div className={styles.header}>
+      <a className={styles.back} href="/dashboard/studio">Studio</a>
+      <img className={styles.orb} src="/musk-ai-orb.webp" alt="" width={547} height={485} />
+      <p className={styles.brand}>Musk AI</p>
+      <h1 className={styles.title}>Voice Studio</h1>
+    </div>
+    <section className={`studio-form-panel voice-studio ${styles.panel}`}>
+      {/* Mockup order: Select Voice first (Search/Clone inside the
+          same picker), then message, Tags + Generate, generated
+          voice message, Voice adjustments, app tiles. */}
+      <VoicePicker value={voiceId} onChange={id => { setVoiceId(id); saveSelectedVoice(id); setReferenceId(referenceIdFor(id) || ""); }} />
       {/* Musk order: message (+ dictation) first, then Tags + Generate,
           Add/Remove tags, generated preview, Voice adjustments,
           Select/Search/Clone voice, then send apps. */}
-      <label className="studio-field-label" htmlFor="voice-text" style={{ color: "var(--theme-muted,#6f5a54)" }}>YOUR MESSAGE <span>{count} characters</span></label><textarea ref={messageBox} id="voice-text" className="studio-textarea" style={{ marginBottom: 10, boxSizing: "border-box", padding: 14, border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(145deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", color: "var(--theme-text,#2a1a16)", boxShadow: "0 10px 26px var(--theme-shadow,rgba(90,30,20,.10))" }} value={text} onChange={event => setText(event.target.value)} rows={5} placeholder="Write what you want to say, or tap Dictate and speak…" />
+      <div className={styles.messageWrap}><label className="studio-field-label" htmlFor="voice-text" style={{ color: "var(--theme-muted,#6f5a54)" }}>YOUR MESSAGE <span>{count} characters</span></label><textarea ref={messageBox} id="voice-text" className="studio-textarea" style={{ marginBottom: 10, boxSizing: "border-box", padding: 14, border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(145deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", color: "var(--theme-text,#2a1a16)", boxShadow: "0 10px 26px var(--theme-shadow,rgba(90,30,20,.10))" }} value={text} onChange={event => setText(event.target.value)} rows={5} placeholder="Write what you want to say, or tap Dictate and speak…" />
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
         <button type="button" aria-pressed={dictating} aria-label={dictating ? "Stop dictation" : "Dictate your message with the microphone"}
-          disabled={dictationSupported === false} onClick={startDictation}
+          disabled={dictationSupported === false} onClick={startDictation} className={styles.dictate}
           style={{ minHeight: 56, display: "inline-flex", alignItems: "center", gap: 10, padding: "11px 20px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 999, background: dictating ? "linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))" : "linear-gradient(145deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))", color: dictating ? "var(--theme-on-accent,#fff)" : "var(--theme-text,#2a1a16)", fontSize: 16, fontWeight: 800, cursor: dictationSupported === false ? "not-allowed" : "pointer", opacity: dictationSupported === false ? 0.65 : 1, boxShadow: "0 10px 26px var(--theme-shadow,rgba(90,30,20,.14))" }}>
-          <span aria-hidden="true">{dictating ? "●" : "🎙"}</span>{dictating ? "Stop dictation" : "Dictate"}
+          <svg className={styles.micIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></svg>{dictating ? "Stop dictation" : "Dictate"}
         </button>
         {dictationStatus && !dictationError && <span role="status" aria-live="polite" style={{ flex: "1 1 200px", color: "var(--theme-muted,#6f5a54)", fontSize: 14, fontWeight: 650, lineHeight: 1.5 }}>{dictationStatus}</span>}
         {dictationSupported === false && !dictationError && <span style={{ flex: "1 1 200px", color: "var(--theme-muted,#6f5a54)", fontSize: 14, fontWeight: 650, lineHeight: 1.5 }}>Dictation is not supported in this browser. Type your message instead, or open Musk AI in Chrome or Safari to dictate.</span>}
       </div>
+      </div>
       {dictationError && <p role="alert" style={{ margin: "0 0 12px", padding: "13px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 18, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-text,#2a1a16)", fontSize: 14.5, fontWeight: 650, lineHeight: 1.55 }}>{dictationError}</p>}
       {/* Tags + Generate sit directly below the message box. */}
       <div style={{ display: "flex", gap: 8, alignItems: "stretch", flexWrap: "wrap" }}>
-        <button type="button" className="studio-action-button tags-toggle" style={{ minHeight: 64, display: "inline-flex", alignItems: "center", gap: 10, padding: "10px 12px 10px 20px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 20, background: tagsOpen ? "linear-gradient(145deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb) 60%,var(--theme-bg3,#f6eefc))" : "linear-gradient(145deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 60%,var(--theme-bg3,#f6eefc))", boxShadow: "0 10px 26px var(--theme-shadow,rgba(90,30,20,.12))", color: "var(--theme-text,#2a1a16)", fontSize: 17, fontWeight: 800, cursor: "pointer" }} aria-expanded={tagsOpen} aria-controls="voice-tags-dropdown" onClick={() => setTagsOpen(open => !open)}>Tags <small style={{ color: "var(--theme-accent,#e10600)", fontSize: 13, fontWeight: 800 }}>{tagCount}</small><span style={{ ...togglePill, marginLeft: 2 }}>{tagsOpen ? "Close" : "Open"}</span></button>
-        <button type="button" className="button button-gold studio-generate" style={{ marginTop: 0, flex: "1 1 180px", minHeight: 60 }} onClick={() => void generate()} disabled={busy === "generate"}>{busy === "generate" ? "Generating…" : "Generate voice"}</button>
+        <button type="button" className="studio-action-button tags-toggle" style={{ minHeight: 64, display: "inline-flex", alignItems: "center", gap: 10, padding: "10px 12px 10px 20px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 20, background: tagsOpen ? "linear-gradient(145deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb) 60%,var(--theme-bg3,#f6eefc))" : "linear-gradient(145deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 60%,var(--theme-bg3,#f6eefc))", boxShadow: "0 10px 26px var(--theme-shadow,rgba(90,30,20,.12))", color: "var(--theme-text,#2a1a16)", fontSize: 17, fontWeight: 800, cursor: "pointer" }} aria-expanded={tagsOpen} aria-controls="voice-tags-dropdown" onClick={() => setTagsOpen(open => !open)}><svg className={styles.micIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 12.5v-9h9L21 12l-8.5 8.5L3.5 12.5Z" /><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none" /></svg>Tags<span className={styles.openWord}>{tagsOpen ? "Close" : "Open"}</span></button>
+        <button type="button" className="button button-gold studio-generate" style={{ marginTop: 0, flex: "1 1 180px", minHeight: 60 }} onClick={() => void generate()} disabled={busy === "generate"}><svg className={styles.micIcon} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 3l1.6 5.4L18 10l-5.4 1.6L11 17l-1.6-5.4L4 10l5.4-1.6L11 3Zm7.5 10 .9 2.6L22 16.5l-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z" /></svg>{busy === "generate" ? "Generating…" : "Generate"}</button>
         {busy === "generate" && <button className="studio-action-button subtle" style={{ minHeight: 54 }} onClick={() => request.current?.abort()}>Cancel</button>}
       </div>
       {tagsOpen && <div className="emotion-picker tags-dropdown" id="voice-tags-dropdown" style={{ ...listPanel(true), marginTop: 12, padding: "16px 14px 6px" }}><p className="tags-dropdown-note" style={{ color: "var(--theme-muted,#6f5a54)", fontSize: 13.5, fontWeight: 600, lineHeight: 1.55 }}>Tap a tag to drop it in where the voice should do it — every tag keeps the same steady, natural voice and tuning.</p>{tagGroups.map(group => <div className="tags-group" key={group.label} style={{ margin: "0 0 12px", padding: "13px 13px 11px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 19, background: "linear-gradient(135deg,var(--theme-surface,#fffdfb),var(--theme-surface2,#fbf3f0))", boxShadow: "0 8px 22px var(--theme-shadow,rgba(90,30,20,.08))" }}><span className="studio-field-label" style={{ color: "var(--theme-accent,#e10600)", fontWeight: 800 }}>{group.label.toUpperCase()}</span><div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>{group.tags.map(tag => <button type="button" key={tag} style={{ minHeight: 44, padding: "9px 15px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 999, background: "linear-gradient(135deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb))", color: "var(--theme-text,#2a1a16)", fontSize: 14, fontWeight: 750, cursor: "pointer", boxShadow: "0 5px 14px var(--theme-shadow,rgba(90,30,20,.08))" }} onClick={() => addTag(tag)}>{tag}</button>)}</div></div>)}</div>}
@@ -811,9 +822,10 @@ export default function VoiceStudioPage() {
         <button type="button" aria-expanded={adjustmentsOpen} aria-controls="voice-adjustments-panel"
           onClick={() => setAdjustmentsOpen(open => !open)}
           style={listHeader}>
+          <span className={styles.rowIcon} aria-hidden="true"><svg className={styles.micIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="17" r="2" /></svg></span>
           <span style={{ minWidth: 0 }}><span style={listTitle}>Voice adjustments</span>
           <span style={listSub}>Pace &amp; tone, volume, quality</span></span>
-          <span style={togglePill}>{adjustmentsOpen ? "Close" : "Open"}</span>
+          <span className={styles.openWord}>{adjustmentsOpen ? "Close" : "Open"}</span>
         </button>
         {adjustmentsOpen && <div id="voice-adjustments-panel" style={{ padding: "2px 14px 16px" }}>
       <div className="voice-speed"><label className="studio-field-label" htmlFor="voice-pace">PACE &amp; TONE <span>{pace === 0 ? "natural" : pace < 0 ? "calm · gentle · slower" : "fast · fluent"}</span></label>
@@ -836,17 +848,48 @@ export default function VoiceStudioPage() {
       </div>
         </div>}
       </div>
-      <VoicePicker value={voiceId} onChange={id => { setVoiceId(id); saveSelectedVoice(id); setReferenceId(referenceIdFor(id) || ""); }} />
       {result && <VoiceSend result={result} preparing={preparing} generating={busy === "generate"} download={download} discordChannelId={discordChannelId} setDiscordChannelId={setDiscordChannelId} sendDiscord={sendDiscord} discordUpload={discordUpload} shareTo={shareTo} fallbackTarget={fallbackTarget} chosenTarget={chosenTarget} setNotice={setNotice} />}
     </section>
-    </>;
+    </div>;
 }
 
 function VoicePreview({ result, previewUrl }: { result: VoiceResult; previewUrl: string }) {
-  return <div style={{ marginTop: 18 }}><h2>Generated voice <small>· {result.pace === 0 ? "natural pace" : result.pace < 0 ? "calm & gentle" : "fast & fluent"}</small></h2>
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const bars = [38, 62, 84, 55, 96, 70, 44, 88, 100, 66, 48, 92, 74, 58, 86, 64, 42, 78, 94, 60, 50, 82, 68, 46, 72, 56, 40, 64, 52, 36, 44, 30, 24, 18];
+  const clock = (value: number) => `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
+  const progress = duration > 0 ? elapsed / duration : 0;
+  return <div className={styles.previewCard}>
+    <button type="button" className={styles.playCircle}
+      aria-label={playing ? "Pause voice message" : "Play voice message"}
+      onClick={() => { const el = audio.current; if (!el) return; if (el.paused) void el.play(); else el.pause(); }}>
+      {playing
+        ? <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+        : <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" /></svg>}
+    </button>
+    <div className={styles.previewMain}>
+      <span className={styles.previewLabel}>voice message
+        <small> · {result.pace === 0 ? "natural pace" : result.pace < 0 ? "calm & gentle" : "fast & fluent"}</small>
+      </span>
+      <span className={styles.waveform} aria-hidden="true">
+        {bars.map((height, index) => (
+          <i key={index} style={{ height: `${height}%` }}
+            className={index / bars.length <= progress ? styles.barPlayed : undefined} />
+        ))}
+      </span>
+    </div>
+    <span className={styles.previewTime}>{duration ? clock(duration) : "0:00"}</span>
     {/* key remounts the player per generation so the new preview autoplays;
         lazy format merges keep the same URL and never interrupt playback. */}
-    <audio id="voice-preview-audio" key={previewUrl} controls autoPlay ref={element => { if (element) (element as HTMLAudioElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true; }} src={previewUrl} style={{ width: "100%" }} />
+    <audio id="voice-preview-audio" key={previewUrl} autoPlay preload="auto"
+      ref={element => { audio.current = element; if (element) (element as HTMLAudioElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true; }}
+      src={previewUrl} style={{ display: "none" }}
+      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+      onEnded={() => { setPlaying(false); setElapsed(0); }}
+      onLoadedMetadata={event => setDuration(event.currentTarget.duration || 0)}
+      onTimeUpdate={event => setElapsed(event.currentTarget.currentTime || 0)} />
   </div>;
 }
 

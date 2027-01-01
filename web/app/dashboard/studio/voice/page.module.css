@@ -1,0 +1,91 @@
+/* Precision Black Voice Studio (mockup exact, 2027-01-01): centered
+   red orb, small Musk AI, big Voice Studio; Select Voice row; big
+   message box with Dictate pill bottom-right inside; Tags dark +
+   Generate white side by side; voice-message card; adjustments row;
+   platform tiles. Theme tokens blend other themes; black = mockup. */
+.root{max-width:760px;margin:0 auto;width:100%;
+  /* Clear the floating bottom nav when scrolled to the end, so
+     Tags/Generate and the app tiles are never permanently covered. */
+  padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+.header{position:relative;text-align:center;padding:8px 0 20px;
+  background:radial-gradient(420px 240px at 50% 0%,rgba(255,59,48,.12),transparent 65%)}
+.back{position:absolute;left:0;top:6px;min-height:44px;display:inline-flex;align-items:center;
+  padding:9px 16px;border-radius:999px;text-decoration:none;font:800 14px Arial,Helvetica,sans-serif;
+  border:1px solid var(--theme-border,#262626);color:var(--theme-text,#f5f5f5);
+  background:linear-gradient(165deg,var(--theme-surface,#111),var(--theme-surface2,#171717))}
+.orb{width:74px;height:74px;object-fit:contain;
+  filter:drop-shadow(0 0 22px rgba(255,59,48,.65))}
+.brand{margin:8px 0 2px;color:var(--theme-muted,#a3a3a3);
+  font:500 17px Arial,Helvetica,sans-serif}
+.title{margin:0;color:var(--theme-text,#f5f5f5);
+  font:700 clamp(40px,10vw,56px)/1.05 Arial,Helvetica,sans-serif;letter-spacing:-.03em}
+.panel{border:0!important;background:transparent!important;box-shadow:none!important;
+  padding:0!important}
+.micIcon{width:22px;height:22px;flex:0 0 22px}
+.openWord{margin-left:auto;flex:0 0 auto;font:800 17px Arial,Helvetica,sans-serif;
+  color:var(--theme-text,#f5f5f5)}
+.rowIcon{flex:0 0 auto;width:52px;height:52px;display:grid;place-items:center;
+  border:1px solid var(--theme-border,#262626);border-radius:16px;
+  background:var(--theme-surface2,#171717);color:var(--theme-text,#f5f5f5)}
+/* Big message box, Dictate pill bottom-right inside it */
+.messageWrap{position:relative;margin-top:16px}
+.messageWrap :global(textarea){
+  width:100%;min-height:190px;padding:20px 20px 76px!important;border-radius:24px!important;
+  font:400 19px/1.5 Arial,Helvetica,sans-serif!important;resize:vertical}
+.messageWrap :global(.studio-field-label){display:flex;justify-content:space-between;
+  margin-bottom:8px;color:var(--theme-muted,#a3a3a3)!important;font-weight:700}
+.dictate{position:absolute!important;right:16px;bottom:16px;z-index:2;
+  min-height:50px!important;padding:11px 20px!important;border-radius:999px!important}
+:global(html[data-theme="black"]) .dictate{
+  background:rgba(28,28,28,.92)!important;color:#f5f5f5!important;
+  border:1px solid #333!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)!important}
+/* Tags dark + Generate white, equal halves, never dim */
+.root :global(.tags-toggle){flex:1 1 0;justify-content:center;border-radius:20px!important;
+  min-height:64px!important;font-size:18px!important}
+.root :global(.studio-generate){flex:1 1 0!important;min-height:64px!important;
+  border-radius:20px!important;display:inline-flex;align-items:center;justify-content:center;
+  gap:10px;font:800 18px Arial,Helvetica,sans-serif!important}
+:global(html[data-theme="black"]) .root :global(.tags-toggle){
+  background:linear-gradient(165deg,#141414,#1a1a1a)!important;color:#f5f5f5!important;
+  border:1px solid #2c2c2c!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)!important}
+:global(html[data-theme="black"]) .root :global(.tags-toggle) .openWord{margin-left:6px}
+:global(html[data-theme="black"]) .root :global(.studio-generate){
+  background:#ffffff!important;color:#050505!important;border:1px solid transparent!important;
+  box-shadow:0 12px 30px rgba(0,0,0,.55),0 0 14px rgba(255,255,255,.12)!important;opacity:1!important}
+:global(html[data-theme="black"]) .root :global(.studio-generate:disabled){opacity:1!important}
+/* Generated voice-message card */
+.previewCard{display:flex;align-items:center;gap:16px;margin-top:18px;padding:20px;
+  border:1px solid var(--theme-border,#262626);border-radius:24px;
+  background:linear-gradient(165deg,var(--theme-surface,#111),var(--theme-surface2,#171717));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 18px 44px var(--theme-shadow,rgba(0,0,0,.5));
+  color:var(--theme-text,#f5f5f5)}
+.playCircle{flex:0 0 62px;width:62px;height:62px;border-radius:50%;border:0;cursor:pointer;
+  display:grid;place-items:center;background:#ffffff;color:#050505;
+  box-shadow:0 10px 26px rgba(0,0,0,.5),0 0 12px rgba(255,255,255,.14)}
+.playCircle svg{width:26px;height:26px}
+.previewMain{flex:1 1 auto;min-width:0;display:grid;gap:10px}
+.previewLabel{color:var(--theme-muted,#a3a3a3);font:500 16px Arial,Helvetica,sans-serif}
+.previewLabel small{font-size:13px}
+.waveform{display:flex;align-items:center;gap:3px;height:44px}
+.waveform i{flex:1 1 0;min-width:2px;border-radius:99px;background:#5c5c5c;display:block}
+.waveform i.barPlayed{background:#ffffff}
+.previewTime{flex:0 0 auto;color:var(--theme-muted,#a3a3a3);
+  font:600 16px Arial,Helvetica,sans-serif}
+/* App tiles: dark glass, platform logo in its colour circle */
+:global(html[data-theme="black"]) .root :global(.share-app-button){
+  background:linear-gradient(165deg,#111,#171717)!important;color:#f5f5f5!important;
+  border:1px solid #2c2c2c!important;border-radius:22px!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06)!important;opacity:1!important}
+:global(html[data-theme="black"]) .root :global(.share-app-button[aria-pressed="true"]){
+  border-color:#ffffff!important;background:#1c1c1c!important}
+:global(html[data-theme="black"]) .root :global(.share-app-name){color:#f5f5f5!important}
+:global(html[data-theme="black"]) .root :global(.share-app-status){color:#a3a3a3!important}
+@media(max-width:430px){
+  .orb{width:64px;height:64px}
+  .previewCard{gap:12px;padding:16px}
+  .playCircle{flex-basis:54px;width:54px;height:54px}
+}
+/* Screenshot review: no double panel frame, no duplicate shell
+   brand above the centered orb header on Voice Studio. */
+:global(html[data-theme="black"]) .root .panel{
+  border:0!important;background:transparent!important;box-shadow:none!important}
