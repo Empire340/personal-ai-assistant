@@ -2424,3 +2424,43 @@ html[data-theme="black"] .auth-security a{color:#ffffff!important}
 .privacy-layout li{margin:8px 0}
 html[data-theme="black"] .privacy-layout{color:#f5f5f5}
 html[data-theme="black"] .privacy-layout a{color:#ffffff}
+
+/* Precision Black landing buttons (approved mockups, 2026-12-31):
+   primary = noticeable white pill, black bold text, very little glow;
+   secondary = dark glass, hairline border, white bold text. Black only. */
+html[data-theme="black"] .landing .button-gold{
+  background:#ffffff!important;color:#050505!important;font-weight:800;
+  border:1px solid transparent!important;border-radius:999px!important;
+  box-shadow:0 10px 28px rgba(0,0,0,.55),0 0 12px rgba(255,255,255,.12)!important;
+}
+html[data-theme="black"] .landing .button-gold:hover{background:#f2f2f2!important}
+html[data-theme="black"] .landing .home-nav-button{
+  background:rgba(23,23,23,.82)!important;color:#ffffff!important;font-weight:800;
+  border:1px solid rgba(255,255,255,.16)!important;border-radius:999px!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 12px 30px rgba(0,0,0,.5)!important;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+}
+html[data-theme="black"] .landing .home-nav-button:hover{
+  background:rgba(38,38,38,.9)!important;color:#ffffff!important;
+  border-color:rgba(255,255,255,.3)!important;
+}
+html[data-theme="black"] .landing .home-nav-dropdown a{color:#f5f5f5!important;font-weight:700}
+html[data-theme="black"] .landing .home-nav-dropdown a:hover,
+html[data-theme="black"] .landing .home-nav-dropdown a:focus-visible{
+  background:rgba(255,255,255,.08)!important;color:#ffffff!important;
+}
+html[data-theme="black"] .landing .home-prompt button{
+  background:#ffffff!important;color:#050505!important;
+  box-shadow:0 8px 22px rgba(0,0,0,.5),0 0 10px rgba(255,255,255,.10)!important;
+  display:grid;place-items:center;
+}
+html[data-theme="black"] .landing .home-footer nav a{color:#d4d4d4!important;font-weight:700}
+html[data-theme="black"] .landing .home-footer nav a:hover{color:#ffffff!important}
+html[data-theme="black"] .landing .home-faq summary{color:#f5f5f5!important;font-weight:700}
+html[data-theme="black"] .landing .home-nav-dropdown{min-width:212px;padding:8px!important}
+html[data-theme="black"] .landing .home-nav-dropdown a{
+  padding:12px 14px!important;font-size:15px;line-height:1.35;text-align:left;border-radius:12px;
+}
+html[data-theme="black"] .landing .home-nav-dropdown{gap:2px!important}
+html[data-theme="black"] .landing .home-nav-dropdown a{text-align:left!important}
+html[data-theme="black"] .landing .home-nav-dropdown{grid-template-columns:1fr!important;justify-items:stretch!important;justify-content:stretch!important}

@@ -12,39 +12,6 @@ const faqs = [
   ["How do voice notes work?", "Write, listen, send."],
   ["Is my history private?", "Yes — only yours, until deleted."],
 ];
-const chatQA = [
-  ["Plan my morning.", "Gym 7. Work 9. Call Mum 12."],
-  ["Write a kind no.", "Thanks — I can't this time."],
-  ["Remind me Friday.", "Done. Friday, 9am. ✓"],
-];
-const chatSteps = [
-  ["Ask", "Type or talk."],
-  ["T-Wise answers", "Fast, streaming."],
-  ["History", "Kept. Only yours."],
-];
-const demoSteps = [
-  ["Write", "Type it."],
-  ["Voice + tags", "Pick voice. Add feeling."],
-  ["Generate", "One natural tone."],
-  ["Listen / send", "WhatsApp, Telegram, Discord."],
-];
-
-/* The holding hand's own thumb (Musk correction 2026-12-30): photoreal
-   frames of the SAME right hand — rest (base asset), thumb bent tapping
-   mid-screen, thumb flexed tapping low/send. No illustrated finger, no
-   second hand. Frames crossfade in sync with the controls being pressed;
-   clip-path traces the thumb silhouette (no white wedge). Chat variant
-   layers the thumb behind the screen so composer mic/send stay readable
-   at the tap moment. */
-function FingerTap({ variant }: { variant: "voice" | "chat" }) {
-  return (
-    <>
-      <img className={`${pv.thumbFrame} ${pv.thumbMid} ${variant === "voice" ? pv.thumbMidVoice : pv.thumbMidHidden}`} src="/hand-iphone-thumb-mid.webp" alt="" width={900} height={2000} decoding="async" aria-hidden="true" />
-      <img className={`${pv.thumbFrame} ${pv.thumbLow} ${variant === "voice" ? pv.thumbLowVoice : pv.thumbLowChat}`} src="/hand-iphone-thumb-low.webp" alt="" width={900} height={2000} decoding="async" aria-hidden="true" />
-      <span className={`${pv.ripple} ${variant === "voice" ? pv.rippleVoice : pv.rippleChat}`} aria-hidden="true" />
-    </>
-  );
-}
 
 export default function Landing() {
   return (
@@ -75,7 +42,7 @@ export default function Landing() {
             <img className="home-orb" src="/musk-ai-orb.webp" alt="" width={547} height={485} decoding="async" fetchPriority="high" />
             <img className="home-name" src="/musk-ai-name.webp" alt="Musk AI" width={1305} height={255} decoding="async" fetchPriority="high" />
           </a>
-          <HomeNavMenu />
+          <HomeNavMenu items={[["#watch", "How it works"], ["#features", "Features"], ["#faq", "FAQ"], ["/sign-in", "Sign in"]]} />
         </div>
       </header>
 
@@ -91,24 +58,7 @@ export default function Landing() {
         <div className={pv.grid}>
           <div className={pv.phoneWrap}>
             <div className={pv.phone} role="img" aria-label="A hand holding a real iPhone showing a chat with T-Wise answering questions">
-              <img className={pv.phoneImg} src="/hand-iphone-voice-preview.webp" alt="" width={900} height={2000} decoding="async" />
-              <div className={pv.screen} aria-hidden="true">
-                <div className={pv.status}><span>9:41</span><span>▰▰▰ ▭</span></div>
-                <p className={pv.chatTop}><span>✎ New chat</span><b>🤖 T-Wise</b><span>History</span></p>
-                <div className={`${pv.progress} ${pv.progressChat}`}><span /></div>
-                <div className={pv.scenes}>
-                  {chatQA.map(([q, a]) => (
-                    <div className={pv.qa} key={q}>
-                      <p className={pv.question}>{q}</p>
-                      <p className={pv.thinking}><span /><span /><span /></p>
-                      <p className={pv.answer}><b>T-Wise</b><br />{a}<span className={pv.caret} /></p>
-                    </div>
-                  ))}
-                </div>
-                <p className={pv.composer}><span className={pv.plus}>＋</span><span className={pv.ask}>Ask T-Wise…</span><span className={pv.mic}>🎙</span><span className={pv.send}>↑</span></p>
-              </div>
-              <FingerTap variant="chat" />
-              <span className={pv.glare} aria-hidden="true" />
+              <img className={pv.phoneImg} src="/precision-black-chat-phone.webp" alt="" width={864} height={1536} decoding="async" />
             </div>
             <div className={`${pv.dots} ${pv.dotsChat}`} aria-hidden="true"><span /><span /><span /></div>
           </div>
@@ -120,12 +70,12 @@ export default function Landing() {
               <li>Answers stream in as they are written</li>
               <li>Your history is kept — only yours</li>
             </ul>
-            <a className={pv.textLink} href="/sign-in">Start chatting ↗</a>
+            <a className={pv.textLink} href="/sign-in">Start chatting</a>
           </div>
         </div>
       </section>
 
-      {/* Voice-note preview SECOND, different design: phone right, steps left. */}
+      {/* Voice-note SECOND, different design: phone right, steps left. */}
       <section id="watch" className={`home-section home-preview-section wrap ${pv.section} ${pv.voiceSecond}`} aria-labelledby="watch-heading">
         <div className={pv.head}>
           <div>
@@ -137,48 +87,7 @@ export default function Landing() {
         <div className={`${pv.grid} ${pv.gridFlip}`}>
           <div className={pv.phoneWrap}>
             <div className={pv.phone} role="img" aria-label="A hand holding a real iPhone showing a Musk AI voice tutorial: write, choose voice and tags, generate, then listen and send">
-              <img className={pv.phoneImg} src="/hand-iphone-voice-preview.webp" alt="" width={900} height={2000} decoding="async" fetchPriority="high" />
-              <div className={pv.screen} aria-hidden="true">
-                <div className={pv.status}><span>9:41</span><span>▰▰▰ ▭</span></div>
-                <p className={pv.appTitle}><i />🎙 Voice Studio</p>
-                <div className={pv.progress}><span /></div>
-                <div className={pv.scenes}>
-                  <div className={pv.scene}>
-                    <p className={pv.label}>1 · Write</p>
-                    <p className={pv.bubble}>Running 10 minutes late — start without me<span className={pv.caret} /></p>
-                    <p className={pv.sceneFoot}>Generate →</p>
-                  </div>
-                  <div className={pv.scene}>
-                    <p className={pv.label}>2 · Voice / tags</p>
-                    <p className={pv.voiceChoice}><b>Elon Musk</b><small>Select voice</small></p>
-                    <p className={pv.tags}><span>[soft]</span><span>[smiling]</span><span>[chuckling]</span></p>
-                    <p className={pv.sceneFoot}>One steady tone</p>
-                  </div>
-                  <div className={pv.scene}>
-                    <p className={pv.label}>3 · Generate</p>
-                    <div className={pv.wave}>
-                      {Array.from({ length: 18 }).map((_, i) => <span key={i} style={{ animationDelay: `${(i % 8) * 0.09}s` }} />)}
-                    </div>
-                    <div className={pv.genBar}><span /></div>
-                    <p className={pv.genButton}>Generate voice</p>
-                    <p className={pv.sceneFoot}>Making your voice…</p>
-                  </div>
-                  <div className={pv.scene}>
-                    <p className={pv.label}>4 · Listen / send</p>
-                    <p className={pv.playRow}><span className={pv.play}>▶</span>
-                      <span className={`${pv.wave} ${pv.waveSmall}`}>
-                        {Array.from({ length: 12 }).map((_, i) => <span key={i} style={{ animationDelay: `${(i % 6) * 0.11}s` }} />)}
-                      </span>
-                      <small>0:12</small>
-                    </p>
-                    <p className={pv.sendRow}><span>WhatsApp</span><span>Telegram</span><span>Discord</span></p>
-                    <p className={pv.sent}><b>✓</b>Sent</p>
-                    <p className={pv.sceneFoot}>Listen first, then send</p>
-                  </div>
-                </div>
-              </div>
-              <FingerTap variant="voice" />
-              <span className={pv.glare} aria-hidden="true" />
+              <img className={pv.phoneImg} src="/precision-black-voice-phone.webp" alt="" width={864} height={1536} decoding="async" />
             </div>
             <div className={pv.dots} aria-hidden="true"><span /><span /><span /><span /></div>
           </div>
@@ -190,7 +99,7 @@ export default function Landing() {
               <li>Pause, laugh, sigh — every tag matches the wording</li>
               <li>Send to WhatsApp, Telegram, Signal or Discord</li>
             </ul>
-            <a className={pv.textLink} href="/sign-in">Try Voice Studio ↗</a>
+            <a className={pv.textLink} href="/sign-in">Try Voice Studio</a>
           </div>
         </div>
       </section>
@@ -202,7 +111,7 @@ export default function Landing() {
         <form className="home-prompt" action="/sign-in" method="get">
           <label className="sr-only" htmlFor="landing-prompt">Ask anything</label>
           <input id="landing-prompt" name="prompt" placeholder="Ask anything…" />
-          <button type="submit" aria-label="Continue to sign in">↗</button>
+          <button type="submit" aria-label="Continue to sign in"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87z"/></svg></button>
         </form>
       </section>
 
@@ -211,7 +120,7 @@ export default function Landing() {
         <div className="home-auth-card">
           <h2 id="join-heading">Welcome.</h2>
           <p>Sign in, or join.</p>
-          <a className="button button-gold" href="/sign-in">Sign in or create account ↗</a>
+          <a className="button button-gold" href="/sign-in">Sign in or create account</a>
         </div>
       </section>
 
@@ -239,7 +148,7 @@ export default function Landing() {
         <div className={`home-faq ${pv.faqPlain}`}>
           {faqs.map(([q, a]) => <details key={q}><summary>{q}<span aria-hidden="true">＋</span></summary><p>{a}</p></details>)}
         </div>
-        <a className="button button-gold" href="/sign-in">Get started ↗</a>
+        <a className="button button-gold" href="/sign-in">Get started</a>
       </section>
 
       <footer className="home-footer wrap">

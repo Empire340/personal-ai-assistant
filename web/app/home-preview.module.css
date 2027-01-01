@@ -18,12 +18,16 @@
 .gridFlip .side{order:1}
 
 .phoneWrap{position:relative;justify-self:center;width:min(430px,92vw)}
-.phone{position:relative;z-index:2;width:100%;aspect-ratio:9/15;border-radius:34px;overflow:hidden;
-  border:1px solid rgba(255,255,255,.9);background:#fdf6f2 url('/hand-iphone-voice-preview.webp') center 27%/cover no-repeat;
-  box-shadow:0 46px 96px rgba(146,96,180,.30),0 18px 40px rgba(255,150,130,.22),inset 0 0 0 1px rgba(255,255,255,.8);
+/* Precision Black phone panel (approved 2026-12-31): the dark hand+phone
+   image carries its own UI and tapping thumb, so no overlay sits on it.
+   Panel aspect matches the 864x1536 image (9/16) — full hand, thumb and
+   screen text show with no crop, in every theme. */
+.phone{position:relative;z-index:2;width:100%;aspect-ratio:9/16;border-radius:34px;overflow:hidden;
+  border:1px solid rgba(255,255,255,.14);background:#050505;
+  box-shadow:0 46px 96px rgba(0,0,0,.62),0 18px 40px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.06);
   animation:float 7s ease-in-out infinite}
 @keyframes float{0%,100%{transform:translateY(0) rotate(-.35deg)}50%{transform:translateY(-7px) rotate(.35deg)}}
-.phoneImg{position:absolute;inset:0;display:block;width:100%!important;height:100%!important;max-width:none!important;object-fit:cover;object-position:50% 27%}
+.phoneImg{position:absolute;inset:0;display:block;width:100%!important;height:100%!important;max-width:none!important;object-fit:cover;object-position:50% 50%}
 .phoneImgFlip{transform:scaleX(-1)}
 /* Screen area of the photoreal asset (measured 2026-12-30): white screen
    x 117–738/900 = 13–82%, y 195–1814/2000. Panel aspect 9/15 with
@@ -457,3 +461,25 @@
   radial-gradient(640px 420px at 82% 22%,rgba(167,139,250,.22),transparent 65%),
   radial-gradient(520px 380px at 55% 88%,rgba(242,120,159,.18),transparent 65%),
   linear-gradient(165deg,#1d1411,#16100e 55%,#241713)}
+
+/* Precision Black section buttons/pills (approved mockups): textLinks
+   become noticeable white primary pills; live pill dark glass. */
+:global(html[data-theme="black"]) .textLink{
+  display:inline-flex;align-items:center;min-height:48px;padding:12px 22px;
+  border-radius:999px;background:#ffffff;color:#050505!important;
+  font-size:14px;font-weight:800;text-decoration:none;
+  box-shadow:0 10px 28px rgba(0,0,0,.55),0 0 12px rgba(255,255,255,.12);
+}
+:global(html[data-theme="black"]) .textLink:hover{background:#f2f2f2}
+:global(html[data-theme="black"]) .live{
+  background:rgba(23,23,23,.82);border:1px solid rgba(255,255,255,.16);
+  color:#ffffff;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 12px 30px rgba(0,0,0,.5);
+}
+:global(html[data-theme="black"]) .section.voiceSecond{
+  background:linear-gradient(165deg,#111111,#171717)!important;
+  border:1px solid rgba(255,255,255,.12)!important;
+}
+:global(html[data-theme="black"]) .dots span{background:rgba(255,255,255,.22)}
+:global(html[data-theme="black"]) .checks li::before{color:#ffffff}
+:global(html[data-theme="black"]) .howGrid>div{border-top:1px solid rgba(255,255,255,.28)}
+:global(html[data-theme="black"]) .infoRow span{color:#a3a3a3}
