@@ -5,7 +5,7 @@ import styles from "./DropdownSection.module.css";
 
 type DropdownSectionProps = {
   id?: string;
-  icon: string;
+  icon: ReactNode;
   title: string;
   subtitle?: string;
   badge?: string;
