@@ -4,12 +4,18 @@ from .providers import open_request
 from uuid import UUID
 def _cfg(): return os.environ.get("SUPABASE_URL","").rstrip("/"), os.environ.get("SUPABASE_ANON_KEY","")
 def configured(): u,k=_cfg(); return bool(u and k)
-def _post(path,payload):
-    u,k=_cfg(); req=urllib.request.Request(u+path,data=json.dumps(payload).encode(),headers={"apikey":k,"Content-Type":"application/json"})
+def _request(path,payload,method="POST",access_token=""):
+    u,k=_cfg(); headers={"apikey":k,"Content-Type":"application/json"}
+    if access_token: headers["Authorization"]="Bearer "+access_token
+    req=urllib.request.Request(u+path,data=json.dumps(payload).encode(),headers=headers,method=method)
     with open_request(req,timeout=15) as r: return json.loads(r.read() or b"{}")
+def _post(path,payload): return _request(path,payload)
 def sign_up(email,password): return _post("/auth/v1/signup",{"email":email,"password":password})
 def sign_in(email,password): return _post("/auth/v1/token?grant_type=password",{"email":email,"password":password})
 def refresh_token_grant(refresh_token): return _post("/auth/v1/token?grant_type=refresh_token",{"refresh_token":refresh_token})
+def recover_password(email,redirect_to): return _post("/auth/v1/recover",{"email":email,"redirect_to":redirect_to})
+def resend_confirmation(email,redirect_to): return _post("/auth/v1/resend",{"type":"signup","email":email,"redirect_to":redirect_to})
+def update_password(access_token,password): return _request("/auth/v1/user",{"password":password},method="PUT",access_token=access_token)
 
 def refresh_session(session):
     """Refresh a mutable in-memory Supabase session after an expired JWT."""
