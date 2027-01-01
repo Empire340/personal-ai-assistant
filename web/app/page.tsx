@@ -243,7 +243,7 @@ export default function Landing() {
       </section>
 
       <footer className="home-footer wrap">
-        <nav aria-label="Footer"><a href="#watch">Watch</a><a href="#features">Features</a><a href="#faq">FAQ</a><a href="/sign-in">Sign in</a></nav>
+        <nav aria-label="Footer"><a href="#watch">Watch</a><a href="#features">Features</a><a href="#faq">FAQ</a><a href="/sign-in">Sign in</a><a href="/privacy">Privacy</a></nav>
         <small>© 2026 Musk AI</small>
       </footer>
     </main>
