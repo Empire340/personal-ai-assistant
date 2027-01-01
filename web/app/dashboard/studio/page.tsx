@@ -1,36 +1,25 @@
-import DropdownSection from "@/components/DropdownSection";
-import styles from "@/components/DropdownSection.module.css";
+import home from "../home.module.css";
 
+/* Studio (Precision Black mockup list): one dark glass list, bold
+   Open right, no emoji icons, no little arrows. */
 const tools = [
-  { icon: "🎙", title: "Voice Studio", text: "Find a voice that sounds like you, and bring your words to life.", state: "AVAILABLE", href: "/dashboard/studio/voice" },
-  { icon: "💬", title: "Smart Reply", text: "Get a thoughtful first draft for the message you need to send.", state: "AVAILABLE", href: "/dashboard/studio/reply" },
-  { icon: "▧", title: "Image Studio", text: "Create an image, or upload a photo and change its background.", state: "AVAILABLE", href: "/dashboard/studio/image" },
+  { title: "Voice Studio", href: "/dashboard/studio/voice" },
+  { title: "Smart Reply", href: "/dashboard/studio/reply" },
+  { title: "Image Studio", href: "/dashboard/studio/image" },
 ];
 
 export default function StudioPage() {
-
   return (
-    <>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">🎙 YOUR STUDIO</div>
-          <h1>Your ideas,<br /><em>in good company.</em></h1>
-          <p>Tap a tool to open it.</p>
-        </div>
-      </div>
-
-      {tools.map((tool, index) => (
-        <DropdownSection
-          key={tool.title}
-          icon={tool.icon}
-          title={tool.title}
-          subtitle={tool.text}
-          badge={tool.state}
-          defaultOpen={index === 0}
-        >
-          <a className={styles.openLink} href={tool.href}>Open {tool.title}</a>
-        </DropdownSection>
-      ))}
-    </>
+    <div className={home.home}>
+      <h1 className={home.title}>Studio</h1>
+      <nav className={home.list} aria-label="Studio tools">
+        {tools.map((tool) => (
+          <a key={tool.title} href={tool.href} className={home.row}>
+            <span className={home.label}>{tool.title}</span>
+            <span className={home.open}>Open</span>
+          </a>
+        ))}
+      </nav>
+    </div>
   );
 }
