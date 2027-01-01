@@ -20,3 +20,8 @@ console.log("steady-tags ok");
 assert.match(page, /function enhancePunctuation/);
 assert.match(page, /function distributeTags/);
 assert.match(page, /never clustered/);
+// A little natural stuttering in the local fallback, mirroring backend.
+assert.match(page, /function addHesitations/);
+assert.match(page, /addHesitations\(distributeTags/);
+assert.match(page, /never inside\s*\n?\s*\*?\s*names, numbers, quotations or code/);
+assert.match(page, /\[calm and sincere\]/);

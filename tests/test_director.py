@@ -2,7 +2,9 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from personal_ai.director import apply_pace, anchor_steady, preserves, direct, rule_tag
+from personal_ai.director import (add_hesitations, apply_pace,
+                                  anchor_steady, preserves, direct,
+                                  rule_tag)
 
 
 class SlowProvider:
@@ -120,6 +122,73 @@ class PunctuationDistributionTests(unittest.TestCase):
             r"\[(?:short pause|pause|soft sigh)\]", out)]
         self.assertGreaterEqual(len(positions), 2)
         self.assertGreater(positions[-1] - positions[0], 40)
+
+
+class HesitationTests(unittest.TestCase):
+    PATRICIA = (
+        "Patricia, I think we’ve reached a point where I need to be "
+        "honest about how I feel. I’ve tried repeatedly to explain "
+        "things, establish understanding, and work through the "
+        "difficulties between us, but it feels like we’re going "
+        "around in circles.\n\n"
+        "A relationship cannot survive on affection alone. It also "
+        "requires understanding, communication, patience, and mutual "
+        "respect. I’m tired of having the same conversations without "
+        "feeling that we’re making any progress.\n\n"
+        "I never wanted things to reach this point, but I cannot "
+        "keep forcing something that seems to be causing us more "
+        "frustration than happiness.\n\n"
+        "I think it’s best that we go our separate ways. I genuinely "
+        "wish you well, and I hope you find the happiness and peace "
+        "you deserve. But for my own peace, I need to step away now. "
+        "Please respect my decision.")
+
+    def test_patricia_distributed_light_stutter(self):
+        import re
+        out = rule_tag(self.PATRICIA)
+        hesitations = re.findall(
+            r"\b(?:Um|Uh)\b|\bI-I\b|\bWell\.\.\.", out)
+        self.assertEqual(len(hesitations), 4)
+        positions = [m.start() for m in re.finditer(
+            r"\b(?:Um|Uh)\b|\bI-I\b|\bWell\.\.\.", out)]
+        # Spread through the message, none clustered at the start.
+        self.assertGreater(positions[0], len(out) // 5)
+        self.assertGreater(positions[-1] - positions[0],
+                           len(out) // 2)
+        for a, b in zip(positions, positions[1:]):
+            self.assertGreater(b - a, 60)
+        # Paragraphs, emotion cues and every original word kept.
+        self.assertEqual(out.count("\n\n"), 3)
+        self.assertIn("[calm and sincere", out)
+        self.assertIn("[soft sigh]", out)
+        self.assertTrue(preserves(self.PATRICIA, out))
+        self.assertIn("Patricia, I think", out)
+        self.assertNotIn("Patricia-Patricia", out)
+
+    def test_short_message_no_stutter_and_idempotent(self):
+        self.assertEqual(add_hesitations("Hello there, see you soon."),
+                         "Hello there, see you soon.")
+        once = rule_tag(self.PATRICIA)
+        twice = rule_tag(once)
+        import re
+        count = lambda s: len(re.findall(
+            r"\b(?:Um|Uh)\b|\bI-I\b|\bWell\.\.\.", s))
+        self.assertEqual(count(twice), count(once))
+
+    def test_no_stutter_in_quotes_numbers_or_code(self):
+        text = ("I need to tell you something important today because "
+                "we have talked about this many times before and "
+                "nothing has really changed at all. She said \"I will "
+                "pay 5000 tomorrow morning without any delay at all\" "
+                "and then we waited for the answer to come back to us "
+                "again. The code `run_fast()` stayed exactly the same "
+                "while we checked every single result one more time "
+                "together before deciding what to do next about it.")
+        out = add_hesitations(text)
+        self.assertIn('"I will pay 5000 tomorrow', out)
+        self.assertIn("`run_fast()`", out)
+        self.assertNotIn("5000-5000", out)
+        self.assertTrue(preserves(text, out))
 
 
 class PaceTests(unittest.TestCase):
