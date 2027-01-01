@@ -48,3 +48,8 @@
   .indent{margin-left:14px}
 }
 @media(prefers-reduced-motion:reduce){.row{transition:none}}
+
+:global(html[data-theme="black"]) .hero:after{opacity:.10}
+:global(html[data-theme="black"]) .eyebrow{color:#a3a3a3}
+:global(html[data-theme="black"]) .hero h1 em{color:#f5f5f5}
+:global(html[data-theme="black"]) .quick a:first-child{background:#fff;color:#000}
