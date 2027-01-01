@@ -41,6 +41,7 @@ ENV = {"PA_IMAGE_ENABLED": "1", "CLOUDFLARE_ACCOUNT_ID": "acct",
 class ImageGenTests(unittest.TestCase):
     def setUp(self):
         image_gen._cache.clear()
+        image_gen._flights.clear()
         image_gen._quota.__init__()
 
     def test_flag_off_refuses(self):
@@ -281,6 +282,77 @@ class ImageGenTests(unittest.TestCase):
             ok = image_gen.edit_image_background(
                 "u1", "beach", photo_bytes(), http=bg_ok)
         self.assertEqual(ok["provider"], "cutout+cloudflare")
+
+    def test_slow_cloudflare_races_pollinations_after_stagger(self):
+        import time as _t
+        calls = []
+        def http(method, url, headers=None, body=None, timeout=60):
+            if "cloudflare" in url:
+                calls.append("cf"); _t.sleep(1.2)
+                return cf_ok(method, url, headers, body, timeout)
+            calls.append("pollinations")
+            return 200, "image/jpeg", PNG
+        env = {**ENV, "PA_IMAGE_FALLBACK_STAGGER_S": "0.2"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            start = _t.time()
+            result = image_gen.generate_image("u1", "slow orb",
+                                              http=http)
+            elapsed = _t.time() - start
+        # Pollinations joined at 0.2s and won; no 1.2s CF wait.
+        self.assertEqual(result["provider"], "pollinations-slow-free")
+        self.assertLess(elapsed, 0.9)
+        self.assertEqual(calls, ["cf", "pollinations"])
+
+    def test_fast_cloudflare_never_starts_pollinations(self):
+        calls = []
+        def http(method, url, headers=None, body=None, timeout=60):
+            calls.append(url)
+            return cf_ok(method, url, headers, body, timeout)
+        env = {**ENV, "PA_IMAGE_FALLBACK_STAGGER_S": "0.2"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            result = image_gen.generate_image("u1", "fast orb",
+                                              http=http)
+        self.assertEqual(result["provider"], "cloudflare")
+        self.assertEqual(len(calls), 1)
+
+    def test_concurrent_identical_images_share_one_generation(self):
+        import threading, time as _t
+        calls = []
+        def http(method, url, headers=None, body=None, timeout=60):
+            calls.append(1); _t.sleep(0.3)
+            return cf_ok(method, url, headers, body, timeout)
+        results = []
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            threads = [threading.Thread(
+                target=lambda: results.append(
+                    image_gen.generate_image("u1", "same orb",
+                                             http=http)))
+                for _ in range(3)]
+            for t in threads: t.start()
+            for t in threads: t.join()
+        self.assertEqual(len(calls), 1)  # one provider call, one quota
+        self.assertEqual(len(results), 3)
+        self.assertEqual(
+            sum(1 for r in results if r["cached"]), 2)
+
+    def test_background_cutout_and_generation_run_in_parallel(self):
+        import time as _t
+        def slow_mask(img):
+            _t.sleep(0.4); return self._mask(img)
+        def http(method, url, headers=None, body=None, timeout=60):
+            _t.sleep(0.4)
+            return 200, "application/json", json.dumps({"result": {
+                "image": base64.b64encode(
+                    photo_bytes(1024, 1024)).decode()}}).encode()
+        with mock.patch.dict(os.environ, ENV, clear=True), \
+             mock.patch.object(image_gen, "_cutout_mask",
+                               side_effect=slow_mask):
+            start = _t.time()
+            result = image_gen.edit_image_background(
+                "u1", "beach", photo_bytes(), http=http)
+            elapsed = _t.time() - start
+        self.assertEqual(result["provider"], "cutout+cloudflare")
+        self.assertLess(elapsed, 0.7)  # parallel, not 0.4 + 0.4
 
 
 if __name__ == "__main__":

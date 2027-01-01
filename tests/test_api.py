@@ -1567,6 +1567,49 @@ class VoiceSpeedTests(unittest.TestCase):
         self.assertIsNotNone(entry)
         self.assertEqual(entry["user_id"], "stream-user")
 
+    def test_first_sentence_chunk_lands_first(self):
+        text = ("Hello there friend. This is a second sentence that "
+                "keeps going with more words to say today. And a "
+                "third sentence follows here now.")
+        chunks = core._split_voice_chunks(text)
+        self.assertEqual(chunks[0], "Hello there friend.")
+        self.assertGreater(len(chunks), 1)
+        # Pace direction tags are never sliced in half by chunking.
+        for pace in (-2, 2):
+            directed = core._fish_pace_direction(text, pace)
+            for chunk in core._anchored_chunks(directed):
+                self.assertEqual(chunk.count("["), chunk.count("]"),
+                                 chunk)
+                self.assertTrue(
+                    chunk.split("]")[-1].strip(), chunk)
+
+    def test_pace_preview_streams_first_chunk(self):
+        import time as _t
+        text = ("Hello there friend. This is a second sentence that "
+                "keeps going with more words to say today. And a "
+                "third sentence follows here now.")
+        seen = []
+        def fake(chunk, ref=None, adjustments=None):
+            seen.append(chunk); _t.sleep(0.25)
+            return b"mp3:" + chunk[-12:].encode()
+        with mock.patch.object(core, "_fish_tts_one",
+                               side_effect=fake), \
+             mock.patch.object(core, "_concat_mp3",
+                               side_effect=lambda parts:
+                               b"|".join(parts)):
+            voice_id, stream = core.voice_preview_stream(
+                "pace-stream-user", text, pace=-2)
+            start = _t.time(); first = next(stream)
+            first_at = _t.time() - start
+            rest = b"".join(stream)
+        # Pace no longer waits for the whole note: first chunk at
+        # ~one Fish call, chunks ran in parallel.
+        self.assertLess(first_at, 0.45)
+        self.assertTrue(first.startswith(b"mp3:"))
+        self.assertIn(b"mp3:", rest)
+        self.assertTrue(any("calm and gentle" in c for c in seen))
+        self.assertIsNotNone(core._voice_cache_get(voice_id))
+
 
 
 if __name__ == "__main__":
