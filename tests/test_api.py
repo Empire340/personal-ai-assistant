@@ -1457,7 +1457,11 @@ class VoiceSpeedTests(unittest.TestCase):
         # direct s3-pro-free succeeded in 44s on 2026-12-30 while the
         # old 25s cap always failed a >25s free-tier queue.
         self.assertEqual(set(seen) - {"timeout"},
-                         {"text", "reference_id", "format"})
+                         {"text", "reference_id", "format",
+                          "mp3_bitrate"})
+        # Explicit 64 kbps: omitting it let Fish use its higher
+        # default bitrate (bigger, slower audio than UI promised).
+        self.assertEqual(seen["mp3_bitrate"], 64)
         self.assertEqual(seen["timeout"], 90.0)
 
     def test_fish_timeout_single_attempt_then_fails_fast_on_duplicate(self):
@@ -1554,6 +1558,9 @@ class VoiceSpeedTests(unittest.TestCase):
         def fake(chunk, ref=None, adjustments=None):
             _t.sleep(0.2); return b"mp3:" + chunk[:4].encode()
         with mock.patch.object(core, "_fish_tts_one", side_effect=fake), \
+             mock.patch.object(core, "_fish_tts_stream",
+                               side_effect=lambda c, r=None, a=None:
+                               iter([fake(c)])), \
              mock.patch.object(core, "_concat_mp3",
                                side_effect=lambda parts: b"|".join(parts)):
             voice_id, stream = core.voice_preview_stream("stream-user", text)
@@ -1594,6 +1601,9 @@ class VoiceSpeedTests(unittest.TestCase):
             return b"mp3:" + chunk[-12:].encode()
         with mock.patch.object(core, "_fish_tts_one",
                                side_effect=fake), \
+             mock.patch.object(core, "_fish_tts_stream",
+                               side_effect=lambda c, r=None, a=None:
+                               iter([fake(c)])), \
              mock.patch.object(core, "_concat_mp3",
                                side_effect=lambda parts:
                                b"|".join(parts)):
@@ -1610,6 +1620,52 @@ class VoiceSpeedTests(unittest.TestCase):
         self.assertTrue(any("calm and gentle" in c for c in seen))
         self.assertIsNotNone(core._voice_cache_get(voice_id))
 
+    def test_first_chunk_clause_split_lands_sooner(self):
+        text = ("Hello there my friend, this opening sentence keeps "
+                "going with many more words to say today. Then a "
+                "second sentence follows here with more words.")
+        chunks = core._split_voice_chunks(text)
+        self.assertLessEqual(len(chunks[0]), 75)
+        self.assertTrue(chunks[0].endswith(","))
+        self.assertIn("second sentence", " ".join(chunks))
+
+    def test_fish_stream_yields_bytes_before_complete(self):
+        import time as _t
+        pieces = [b"aaa", b"bbb", b"ccc"]
+        class Resp:
+            def __init__(self): self.i = 0
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read1(self, n=-1):
+                if self.i >= len(pieces): return b""
+                _t.sleep(0.15)
+                piece = pieces[self.i]; self.i += 1; return piece
+        with mock.patch.dict(os.environ, {"FISH_API_KEY": "test"}), \
+             mock.patch.object(core, "open_request",
+                               return_value=Resp()):
+            stream = core._fish_tts_stream("Stream speed test unique")
+            start = _t.time(); first = next(stream)
+            first_at = _t.time() - start
+            rest = b"".join(stream)
+        self.assertEqual(first, b"aaa")
+        self.assertLess(first_at, 0.3)  # first bytes, not whole chunk
+        self.assertEqual(first + rest, b"aaabbbccc")
+
+    def test_prewarm_pools_connection(self):
+        from personal_ai import providers
+        fake_conn = mock.Mock()
+        with mock.patch.object(providers, "_proxy_configured",
+                               return_value=False), \
+             mock.patch.object(providers.http.client,
+                               "HTTPSConnection",
+                               return_value=fake_conn), \
+             mock.patch.dict(providers._pool, {}, clear=True):
+            self.assertTrue(providers.prewarm_connection(
+                "https://api.fish.audio/v1/tts"))
+            fake_conn.connect.assert_called_once()
+            self.assertEqual(
+                providers._pool[("https", "api.fish.audio", 443)],
+                [fake_conn])
 
 
 if __name__ == "__main__":
