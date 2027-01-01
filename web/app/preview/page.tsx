@@ -74,14 +74,14 @@ function PhoneMockup() {
         <div className={styles.phoneHead}>
           <span className={styles.liveDot} aria-hidden="true" />
           <b>Live voice</b>
-          <span className={styles.phoneVoice}>🎙 Voice</span>
+          <span className={styles.phoneVoice}>Voice</span>
         </div>
         <div className={styles.bubbleUser}>Help me reply to this — warm, but short.</div>
         <div className={styles.bubbleAi}>
           Here is a version in your voice. Want it softer, or more direct?
         </div>
         <div className={styles.waveCard}>
-          <span className={styles.playBtn} aria-hidden="true">▶</span>
+          <span className={styles.playBtn} aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" /></svg></span>
           <span className={styles.wave} aria-hidden="true">
             {Array.from({ length: 18 }).map((_, i) => (
               <i key={i} style={{ height: `${8 + ((i * 7) % 22)}px` }} />
@@ -96,7 +96,7 @@ function PhoneMockup() {
         </div>
         <div className={styles.phoneFoot}>
           <span>Ask anything…</span>
-          <span className={styles.micBtn} aria-hidden="true">🎙</span>
+          <span className={styles.micBtn} aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0" /><path d="M12 18v3" /></svg></span>
         </div>
         <div className={styles.homeIndicator} aria-hidden="true" />
         <div className={styles.screenGlass} aria-hidden="true" />
@@ -127,8 +127,8 @@ export default function PreviewLanding() {
             reply, write and create — out loud or in text, exactly how you like it.
           </p>
           <div className={styles.heroActions}>
-            <a className={styles.cta} href="/sign-in">Get started ↗</a>
-            <a className={styles.ctaGhost} href="#voice">See how it works ↓</a>
+            <a className={styles.cta} href="/sign-in">Get started</a>
+            <a className={styles.ctaGhost} href="#voice">See how it works</a>
           </div>
           <ul className={styles.heroChips} aria-label="Highlights">
             <li>Live voice chat</li>
@@ -166,7 +166,7 @@ export default function PreviewLanding() {
             <p className={styles.featureTag}>AI CHAT MODEL</p>
             <h3>Talk to it like a person.</h3>
             <ol className={styles.reviewSteps}>
-              <li><b>Open AI.</b> Voices live in Settings — History dropdown sits under 🤖 AI.</li>
+              <li><b>Open AI.</b> Voices live in Settings — History dropdown sits under  AI.</li>
               <li><b>Talk or type.</b> Live voice listens continuously, or type and the keyboard is ready.</li>
               <li><b>Hear the answer.</b> Replies play out loud automatically. Interrupt anytime.</li>
               <li><b>Come back anytime.</b> Every conversation is saved until you delete it.</li>
@@ -219,7 +219,7 @@ export default function PreviewLanding() {
               <div className={styles.miniCard}>
                 <b>Voice note preview</b>
                 <div className={styles.waveCard}>
-                  <span className={styles.playBtn}>▶</span>
+                  <span className={styles.playBtn}><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" /></svg></span>
                   <span className={styles.wave}>
                     {Array.from({ length: 16 }).map((_, j) => (
                       <i key={j} style={{ height: `${8 + ((j * 9) % 24)}px` }} />
@@ -244,7 +244,7 @@ export default function PreviewLanding() {
             )}
             {i === 3 && (
               <div className={styles.miniCard}>
-                <b>◷ History</b>
+                <b>History</b>
                 <div className={styles.historyRow}><span>Planning the launch</span><small>Today</small></div>
                 <div className={styles.historyRow}><span>Voice note for the team</span><small>Yesterday</small></div>
                 <div className={styles.historyRow}><span>Reply in my tone</span><small>Mon</small></div>
@@ -265,7 +265,7 @@ export default function PreviewLanding() {
             like you on your best day — and pick every conversation back up where
             you left it.
           </p>
-          <a className={styles.cta} href="/sign-in">Get started ↗</a>
+          <a className={styles.cta} href="/sign-in">Get started</a>
         </article>
         <article className={styles.audienceCard}>
           <p className={styles.featureTag}>FOR BUSINESS</p>
@@ -295,7 +295,7 @@ export default function PreviewLanding() {
         <Logo className={styles.finalLogo} />
         <h2 id="preview-final">YOUR WAY<br /><em>STARTS HERE.</em></h2>
         <p>Talk to it. Hear yourself in it. Keep every word.</p>
-        <a className={styles.ctaBig} href="/sign-in">Get started ↗</a>
+        <a className={styles.ctaBig} href="/sign-in">Get started</a>
       </section>
 
       <footer className={styles.footer}>
