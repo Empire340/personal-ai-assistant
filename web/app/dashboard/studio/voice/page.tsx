@@ -151,7 +151,7 @@ function distributeTags(value: string) {
   const candidates: Array<[number, number, string]> = [];
   for (const m of value.matchAll(/,\s+(?=(?:but|yet|however|because|so)\b)/gi)) candidates.push([0, m.index + m[0].length, "[short pause]"]);
   for (const m of value.matchAll(/[.!?]\s+(?=[A-Z])/g)) candidates.push([2, m.index + m[0].length, "[pause]"]);
-  for (const [words, tag] of [[/sorry|sad|miss|hurt|lost/i, "[soft sigh]"], [/funny|laugh|joke|hilarious/i, "[soft chuckle]"], [/wow|amazing|wonderful|great news/i, "[warmly]"]] as const) {
+  for (const [words, tag] of [[/sorry|sad|miss|hurt|lost|tired|frustration|difficult|circles/i, "[soft sigh]"], [/funny|laugh|joke|hilarious/i, "[soft chuckle]"], [/wow|amazing|wonderful|great news|wish you well|happiness and peace/i, "[warmly]"]] as const) {
     for (const m of value.matchAll(new RegExp(`\\b(?:${words.source})\\b`, "gi"))) {
       let pos = Math.max(...[".", "!", "?", ",", ";"].map(c => value.lastIndexOf(c, m.index))) + 1;
       while (value[pos] === " ") pos++;
@@ -171,6 +171,72 @@ function distributeTags(value: string) {
   }
   let result = value;
   for (const [pos, tag] of chosen.sort((a, b) => b[0] - a[0])) result = `${result.slice(0, pos)}${tag} ${result.slice(pos)}`;
+  return result.replace(/[ \t]{2,}/g, " ").trim();
+}
+
+/** A little natural stuttering, mirroring backend add_hesitations:
+ *  occasional um/uh, a brief repeated start (I-I) or "well...",
+ *  spread at clause/sentence/paragraph boundaries through longer
+ *  messages. Never clustered, never every sentence, never inside
+ *  names, numbers, quotations or code; original words preserved. */
+function addHesitations(value: string) {
+  const plainWords = (s: string) => clauseWords(s.replace(/\[[^\]]+\]/g, " "));
+  const total = plainWords(value);
+  const limit = total < 20 ? 0 : total < 40 ? 1 : total < 80 ? 2 : total < 120 ? 3 : 4;
+  if (!limit) return value;
+  const hesitationRe = /\b(?:um+|uh+|erm)\b|\b([A-Za-z]+)-\1\b|\bwell\.\.\.|(?:^|[.!?]\s+)well,/gi;
+  const existing = [...value.replace(/\[[^\]]+\]/g, " ").matchAll(hesitationRe)]
+    .map(m => plainWords(value.slice(0, m.index)));
+  const needed = limit - existing.length;
+  if (needed <= 0) return value;
+  const protectedSpans = [...value.matchAll(/```[\s\S]*?```|`[^`]*`|"[^"]*"|“[^”]*”|(?<=\s)'[^']*'(?=[\s.,!?;:]|$)/g)]
+    .map(m => [m.index, m.index + m[0].length] as const);
+  const tagWords = [...value.matchAll(/\[[^\]]+\]/g)].map(m => plainWords(value.slice(0, m.index)));
+  const candidates: Array<{ pos: number; wordAt: number; word: string; sentence: boolean }> = [];
+  const seen = new Set<number>();
+  for (const [pattern, sentence] of [
+    [/\n[ \t]*\n[ \t]*(?=[A-Za-z])/g, true],
+    [/[.!?]["')\]]*[ \t]+(?=[A-Z])/g, true],
+    [/,?[ \t]+(?:but|because|so|however|although|yet)[ \t]+(?=[A-Za-z])/gi, false],
+    [/;[ \t]+(?=[A-Za-z])/g, false],
+  ] as const) {
+    for (const m of value.matchAll(pattern)) {
+      const pos = m.index + m[0].length;
+      if (seen.has(pos) || protectedSpans.some(([a, b]) => a <= pos && pos < b)) continue;
+      seen.add(pos);
+      const token = value.slice(pos).match(/^[A-Za-z]+(?:['’][A-Za-z]+)?/);
+      if (!token) continue;
+      const wordAt = plainWords(value.slice(0, pos));
+      if (wordAt < 10 || total - wordAt < 6) continue;
+      if (tagWords.some(w => Math.abs(wordAt - w) < 5)) continue;
+      candidates.push({ pos, wordAt, word: token[0], sentence });
+    }
+  }
+  const repeatable = new Set(["i", "we", "it", "you", "he", "she", "they", "this", "that", "there", "really", "actually"]);
+  const chosen: Array<{ pos: number; skip: number; insert: string }> = [];
+  const chosenWords = [...existing];
+  for (let index = 0; index < needed; index++) {
+    const target = (index + 1) * total / (needed + 1);
+    let pool: typeof candidates = [];
+    for (const spacing of [18, 14, 10]) {
+      pool = candidates.filter(c => chosenWords.every(w => Math.abs(c.wordAt - w) >= spacing)
+        && !chosen.some(p => p.pos === c.pos));
+      if (pool.length) break;
+    }
+    if (!pool.length) break;
+    const pick = pool.reduce((best, c) => Math.abs(c.wordAt - target) < Math.abs(best.wordAt - target) ? c : best);
+    let kind = ["um", "repeat", "well", "uh"][index % 4];
+    if (kind === "well" && ["but", "so", "and", "yet"].includes(pick.word.toLowerCase())) kind = "uh";
+    if (kind === "repeat" && repeatable.has(pick.word.toLowerCase())) {
+      chosen.push({ pos: pick.pos, skip: pick.word.length, insert: `${pick.word}-${pick.word === "I" ? "I" : pick.word.toLowerCase()}` });
+    } else if (kind === "well") chosen.push({ pos: pick.pos, skip: 0, insert: pick.sentence ? "Well... " : "well... " });
+    else if (kind === "uh") chosen.push({ pos: pick.pos, skip: 0, insert: pick.sentence ? "Uh, " : "uh, " });
+    else chosen.push({ pos: pick.pos, skip: 0, insert: pick.sentence ? "Um... " : "um, " });
+    chosenWords.push(pick.wordAt);
+  }
+  let result = value;
+  for (const c of chosen.sort((a, b) => b.pos - a.pos))
+    result = result.slice(0, c.pos) + c.insert + result.slice(c.pos + c.skip);
   return result.replace(/[ \t]{2,}/g, " ").trim();
 }
 
@@ -218,11 +284,12 @@ function applyPaceLocal(value: string, pace: number) {
 function localEmotionTags(value: string, pace = 0) {
   const plain = value.replace(/\[[^\]]+\]/g, " ").replace(/<\/?[a-z]+>/g, "").replace(/\s+/g, " ").trim();
   if (!plain) return value;
-  const body = distributeTags(enhancePunctuation(value.replace(/<\/?[a-z]+>/g, "").replace(/\s+/g, " ").trim()));
+  const body = addHesitations(distributeTags(enhancePunctuation(value.replace(/<\/?[a-z]+>/g, "").replace(/[ \t]+/g, " ").trim())));
   const first = body.match(/^\[([^\]]+)\]/);
   if (first && !steadyCues[first[1].trim().toLowerCase()]) return applyPaceLocal(anchorSteadyTags(body), pace);
   const low = plain.toLowerCase();
-  const tag = ["sorry", "sad", "lost", "miss", "hurt"].some(word => low.includes(word)) ? "[quietly emotional]"
+  const tag = ["honest", "difficult", "tired", "frustrat", "separate ways", "peace"].some(word => low.includes(word)) ? "[calm and sincere]"
+    : ["sorry", "sad", "lost", "miss", "hurt"].some(word => low.includes(word)) ? "[quietly emotional]"
     : ["wow", "amazing", "great", "celebrat", "congratulations", "love"].some(word => low.includes(word)) ? "[warm and happy]"
     : plain.includes("!") ? "[warm and upbeat]" : "[warm and natural]";
   return applyPaceLocal(anchorSteadyTags(`${tag} ${body}`), pace);
