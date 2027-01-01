@@ -7,16 +7,16 @@ const shellCss = read("../web/components/DashboardShell.module.css");
 const ai = read("../web/app/dashboard/ai/page.tsx");
 const css = read("../web/app/globals.css");
 
-// Home: Start something + quick links are AI and Studio only.
-const start = home.slice(home.indexOf("const startLinks"), home.indexOf("];", home.indexOf("const startLinks")));
-assert.equal((start.match(/href:/g) || []).length, 2, "two start links");
-assert.ok(start.indexOf('"/dashboard/ai"') < start.indexOf('"/dashboard/studio"'), "AI then Studio");
-for (const dup of ["Voice Studio", "Smart Reply", "Reply " + "Studio", "Image Studio", 'title: "Settings"',
-  "/dashboard/studio/voice", "/dashboard/studio/reply", "/dashboard/studio/image", "/dashboard/settings"])
-  assert.ok(!home.includes(dup), `home duplicate absent: ${dup}`);
-assert.match(home, /subtitle="AI and Studio"/);
-assert.match(home, /Chat with T-Wise/);
-assert.match(home, /href="\/dashboard\/studio">🎙 Studio<\/a>/);
+// Home: Precision Black mockup list exactly (2027-01-01 supersedes
+// the old AI/Studio-only home): AI, indented History, Studio,
+// indented Voice Studio / Smart Reply / Image Studio. Settings nav-only.
+for (const label of ['title: "AI"', 'title: "History"', 'title: "Studio"',
+  'title: "Voice Studio"', 'title: "Smart Reply"', 'title: "Image Studio"'])
+  assert.ok(home.includes(label), `home row ${label}`);
+assert.ok(home.indexOf('title: "AI"') < home.indexOf('title: "History"'), "History under AI");
+assert.ok(home.indexOf('title: "Studio"') < home.indexOf('title: "Voice Studio"'), "tools under Studio");
+assert.ok(!home.includes("/dashboard/settings"), "Settings only in nav");
+assert.match(home, /Start something/);
 
 // DashboardShell: AI visible in TABS, History dropdown directly under it,
 // collapsed by default, before MORE; Studio is the only MORE entry.
@@ -43,7 +43,7 @@ for (const route of ["/dashboard/studio/voice", "/dashboard/studio/reply", "/das
 // Settings only in the settings bar (plus mobile nav + route checks);
 // Memory + Admin preserved inside the Settings dropdown.
 assert.match(shell, /className="settings-bar"/);
-assert.match(shell, /\["memory","✦","Memory"\]/);
+assert.match(shell, /\["memory","memory","Memory"\]/);
 assert.match(shell, /Admin \/ Owner Control/);
 assert.ok(!tabs.includes("Settings"), "no Settings in TABS/MORE");
 assert.ok(!tabs.includes("⌄") && !tabs.includes("›") && !tabs.includes("▾"), "no little arrows");

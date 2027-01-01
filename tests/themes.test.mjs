@@ -9,7 +9,7 @@ for(const id of ["premium","black","orange","champagne","sapphire"]){
  assert.match(theme,new RegExp(`id: "${id}"`)); assert.match(globals,new RegExp(`data-theme="${id}"`));
  assert.match(layout,new RegExp(`"${id}"`));
 }
-assert.match(theme,/pa_theme_v2:/); assert.match(layout,/pa_theme_v2:/); assert.match(theme,/pa_email|email/);
+assert.match(theme,/pa_theme_v3:/); assert.match(layout,/pa_theme_v3:/); assert.match(theme,/pa_email|email/);
 assert.match(picker,/role="radiogroup"/); assert.match(picker,/saveTheme/);
 assert.match(settings,/<ThemePicker \/>/); assert.doesNotMatch(settings,/Theme controls coming soon/);
 assert.match(globals,/\.theme-grid/); assert.match(globals,/studio-generate/);
