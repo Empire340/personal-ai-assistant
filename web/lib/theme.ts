@@ -1,17 +1,17 @@
 export const THEMES = [
   { id: "premium", name: "Premium Blended", note: "Peach, rose and lavender glass", swatch: "linear-gradient(135deg,#fff1ea,#f6eefc 55%,#dff7ec)", accent: "#e10600", scheme: "light" },
-  { id: "black", name: "Black", note: "True black with red-orb warmth", swatch: "linear-gradient(135deg,#050505,#1b1512 60%,#5c100c)", accent: "#ff3b30", scheme: "dark" },
+  { id: "black", name: "Precision Black", note: "Near-black monochrome, red orb accent", swatch: "linear-gradient(135deg,#050505,#171717 60%,#2a2a2a)", accent: "#ff3b30", scheme: "dark" },
   { id: "orange", name: "Orange", note: "Warm amber and tangerine luxury", swatch: "linear-gradient(135deg,#fff3e2,#ffd9ae 55%,#ff8a3d)", accent: "#e85d04", scheme: "light" },
   { id: "champagne", name: "Champagne Gold", note: "Ivory, champagne and soft gold", swatch: "linear-gradient(135deg,#fffaf0,#f3e3c2 55%,#c9a45c)", accent: "#9a741f", scheme: "light" },
   { id: "sapphire", name: "Midnight Sapphire", note: "Deep sapphire with silver light", swatch: "linear-gradient(135deg,#071426,#12325e 60%,#7dd3fc)", accent: "#38bdf8", scheme: "dark" },
 ] as const;
 export type ThemeId = typeof THEMES[number]["id"];
-export const DEFAULT_THEME: ThemeId = "premium";
+export const DEFAULT_THEME: ThemeId = "black";
 export function isThemeId(value: string | null): value is ThemeId {
   return THEMES.some((theme) => theme.id === value);
 }
 export function themeStorageKey(email?: string | null) {
-  return `pa_theme:${(email || "guest").trim().toLowerCase()}`;
+  return `pa_theme_v2:${(email || "guest").trim().toLowerCase()}`;
 }
 export function loadTheme(email?: string | null): ThemeId {
   if (typeof window === "undefined") return DEFAULT_THEME;
