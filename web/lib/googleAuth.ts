@@ -2,9 +2,34 @@ import type { Session } from "./api";
 
 /** Result of parsing a Supabase OAuth callback (hash or query). */
 export type GoogleCallback =
-  | { kind: "session"; session: Session }
+  | { kind: "session"; session: Session; callbackType: string }
   | { kind: "error"; message: string }
   | { kind: "none" };
+
+/** Specific, safe wording for OAuth callback failures. */
+export function googleErrorMessage(error: string, description = ""): string {
+  const text = `${error} ${description}`.toLowerCase();
+  if (text.includes("cancel")) {
+    return "Google sign-in was cancelled. Tap Continue with Google "
+      + "to try again, or sign in with email below.";
+  }
+  if (text.includes("access_denied") || text.includes("not authorized")
+      || text.includes("test user") || text.includes("developer")
+      || text.includes("403")) {
+    return "Google blocked this account. While Google sign-in is in "
+      + "testing, only approved test accounts can use it. Try the "
+      + "approved Google account, or sign in with email below.";
+  }
+  if (text.includes("redirect") || text.includes("origin")) {
+    return "Google sign-in is not approved for this site address. "
+      + "Open https://musk-ai.pages.dev/sign-in and try again.";
+  }
+  if (text.includes("expired") || text.includes("otp_expired")) {
+    return "That sign-in link has expired. Request a new one below.";
+  }
+  return "Google sign-in did not finish. Try again, or sign in "
+    + "with email below.";
+}
 
 function jwtClaims(token: string): { sub?: string; email?: string } {
   try {
@@ -32,11 +57,13 @@ export function parseGoogleCallback(hash: string, search = ""): GoogleCallback {
   const fromQuery = new URLSearchParams((search || "").replace(/^\?/, ""));
   const get = (key: string) => fromHash.get(key) || fromQuery.get(key) || "";
 
-  const error = get("error_description") || get("error");
-  if (error) {
+  const errorCode = get("error_code") || get("error");
+  const errorDescription = get("error_description");
+  if (errorCode || errorDescription) {
     return {
       kind: "error",
-      message: `Google sign-in did not finish: ${error.replace(/\+/g, " ")}`,
+      message: googleErrorMessage(
+        errorCode, errorDescription.replace(/\+/g, " ")),
     };
   }
 
@@ -48,6 +75,7 @@ export function parseGoogleCallback(hash: string, search = ""): GoogleCallback {
   const expiresAt = Number(get("expires_at"));
   return {
     kind: "session",
+    callbackType: get("type"),
     session: {
       access_token: accessToken,
       refresh_token: get("refresh_token"),

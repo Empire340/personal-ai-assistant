@@ -18,11 +18,14 @@ export type ApiOptions = RequestInit & { timeoutMs?: number };
 export class ApiError extends Error {
   readonly status?: number;
   readonly code: "http" | "network" | "timeout" | "aborted" | "stream";
-  constructor(message: string, code: ApiError["code"] = "http", status?: number) {
+  /** Stable server error code (e.g. email_not_confirmed), if sent. */
+  readonly errorCode?: string;
+  constructor(message: string, code: ApiError["code"] = "http", status?: number, errorCode?: string) {
     super(message);
     this.name = code === "aborted" ? "AbortError" : code === "timeout" ? "TimeoutError" : "ApiError";
     this.code = code;
     this.status = status;
+    this.errorCode = errorCode;
   }
 }
 
@@ -36,6 +39,9 @@ export function isAbortError(error: unknown): boolean {
 /* --- Supabase session: access + refresh token, auto-refresh --- */
 export function storeSession(session: Session) {
   if (typeof window === "undefined") return;
+  // Clear every stale field first: a new session without a refresh
+  // token/email must never inherit the previous account's.
+  clearSession();
   localStorage.setItem("pa_token", session.access_token);
   if (session.refresh_token) localStorage.setItem("pa_refresh_token", session.refresh_token);
   const exp = session.expires_at || (session.expires_in ? Math.floor(Date.now()/1000)+session.expires_in : tokenExpiry(session.access_token));
@@ -107,10 +113,10 @@ function deadline(signal: AbortSignal | null | undefined, timeoutMs?: number) {
 
 function detailMessage(data: unknown, status: number): string {
   const detail = (data as { detail?: unknown } | null)?.detail;
-  if (typeof detail === "string" && detail) return `${detail} (HTTP ${status})`;
+  if (typeof detail === "string" && detail) return detail;
   if (Array.isArray(detail)) {
     const first = detail.find(item => item && typeof item === "object" && "msg" in item) as { msg?: unknown } | undefined;
-    if (typeof first?.msg === "string") return `${first.msg} (HTTP ${status})`;
+    if (typeof first?.msg === "string") return first.msg;
   }
   return `Request failed (${status}).`;
 }
@@ -140,7 +146,11 @@ async function apiOnce<T>(path: string, options: ApiOptions = {}, token?: string
     const data = await readJson(response);
     if (limit.userAborted) throw new ApiError("Request cancelled.", "aborted");
     if (limit.timedOut) throw new ApiError("The service took too long to respond. Please try again.", "timeout");
-    if (!response.ok) throw new ApiError(detailMessage(data, response.status), "http", response.status);
+    if (!response.ok) {
+      const serverCode = (data as { code?: unknown } | null)?.code;
+      throw new ApiError(detailMessage(data, response.status), "http", response.status,
+        typeof serverCode === "string" ? serverCode : undefined);
+    }
     return data as T;
   } finally {
     limit.cleanup();
