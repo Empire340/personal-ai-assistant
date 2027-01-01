@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, API_URL, ApiError, freshToken, isAbortError, savedToken } from "@/lib/api";
 import VoicePicker from "@/components/VoicePicker";
 import UploadProgress from "@/components/UploadProgress";
-import { xhrPostJson } from "@/lib/upload";
+import { apiUpload } from "@/lib/upload";
 import type { UploadState } from "@/lib/uploadLogic";
 import { loadSelectedVoice, referenceIdFor, saveSelectedVoice } from "@/lib/voices";
 
@@ -70,7 +70,7 @@ function friendlyVoiceError(caught: unknown): string {
 type ShareTarget = "WhatsApp" | "Telegram" | "Signal" | "Discord";
 type ShareSpec = { format: "ogg" | "m4a"; filename: string; mime: string; title: string; url?: string };
 /** Every generated voice note file is named exactly "voice message"
- *  plus its format extension, in every app, download and webhook. */
+ *  plus its format extension, in every app, download and send. */
 const voiceMessageFilename = { opus: "voice message.opus", ogg: "voice message.ogg", m4a: "voice message.m4a", mp3: "voice message.mp3" } as const;
 const shareSpecs: Record<ShareTarget, ShareSpec> = {
   WhatsApp: { format: "ogg", filename: voiceMessageFilename.opus, mime: "audio/ogg", title: "Voice message for WhatsApp", url: "https://wa.me/" },
@@ -79,6 +79,12 @@ const shareSpecs: Record<ShareTarget, ShareSpec> = {
   Discord: { format: "ogg", filename: voiceMessageFilename.ogg, mime: "audio/ogg", title: "Voice message for Discord", url: "https://discord.com/channels/@me" },
 };
 const mimeFor: Record<AudioFormat, string> = { mp3: "audio/mpeg", ogg: "audio/ogg", m4a: "audio/mp4" };
+/** Discord direct send: channel ID only — the bot token stays on
+ *  the server (DISCORD_BOT_TOKEN), never in this page. The test
+ *  channel is the default; Musk's last channel is remembered in
+ *  this browser only. */
+const discordDefaultChannelId = "1473474881285787917";
+const discordChannelStorageKey = "musk-ai-discord-channel-id";
 
 /** Instant local emotion tags, mirroring the backend director: one
  *  very steady realistic tone matched to the wording, same voice and
@@ -370,7 +376,7 @@ export default function VoiceStudioPage() {
   const [tagsOpen, setTagsOpen] = useState(false);
   const [preparing, setPreparing] = useState<AudioFormat | null>(null);
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
-  const [webhook, setWebhook] = useState(""); const [discordUpload, setDiscordUpload] = useState<UploadState | null>(null); const [fallbackTarget, setFallbackTarget] = useState<ShareTarget | null>(null);
+  const [discordChannelId, setDiscordChannelId] = useState(discordDefaultChannelId); const [discordUpload, setDiscordUpload] = useState<UploadState | null>(null); const [fallbackTarget, setFallbackTarget] = useState<ShareTarget | null>(null);
   // Download button appears only for the app Musk tapped, in that app's format.
   const [chosenTarget, setChosenTarget] = useState<ShareTarget | null>(null);
   const count = useMemo(() => text.length, [text]);
@@ -394,6 +400,12 @@ export default function VoiceStudioPage() {
     setReferenceId(referenceIdFor(selected) || "");
   }, []);
   useEffect(() => { setDictationSupported(dictationCtor() !== null); }, []);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(discordChannelStorageKey)?.trim();
+      if (saved && /^\d{17,20}$/.test(saved)) setDiscordChannelId(saved);
+    } catch { /* private mode: keep the test channel default */ }
+  }, []);
   useEffect(() => () => {
     recognition.current?.abort();
     request.current?.abort();
@@ -708,10 +720,11 @@ export default function VoiceStudioPage() {
     if (!result) return;
     setChosenTarget(target);
     setError(""); setNotice(""); setFallbackTarget(null);
-    // Discord native voice messages go through the webhook below
-    // (flags 8192 + waveform + duration). A share-sheet/manual attach
-    // would land as a plain audio attachment, so never do that here.
-    if (target === "Discord") { setNotice("Paste your Discord webhook below, then Send — it posts as a native Discord voice message, not an audio attachment."); return; }
+    // Discord native voice messages go through our backend bot
+    // endpoint below (flags 8192 + waveform + duration). A
+    // share-sheet/manual attach would land as a plain audio
+    // attachment, so never do that here.
+    if (target === "Discord") { setNotice("Check the Discord channel ID below, then Send — it posts directly as a native Discord voice message, not an audio attachment."); return; }
     const spec = shareSpecs[target];
     let file: File;
     try {
@@ -737,25 +750,30 @@ export default function VoiceStudioPage() {
     }
   }
   async function sendDiscord() {
-    if (!result) return; if (!webhook.trim()) { setError("Enter a Discord webhook URL first."); return; }
+    if (!result) return;
+    const channelId = discordChannelId.trim();
+    if (!/^\d{17,20}$/.test(channelId)) { setError("Enter a valid Discord channel ID (17-20 digits)."); return; }
+    const token = savedToken(); if (!token) { setError("Please sign in again to send to Discord."); return; }
     setError("");
     try {
+      try { localStorage.setItem(discordChannelStorageKey, channelId); } catch { /* remembered only where storage works */ }
       const encoded = await ensureFormat("ogg");
       const blob = audioBlob(encoded, "audio/ogg"); const { waveform, durationSecs } = await makeWaveform(blob);
       const form = new FormData();
-      form.append("payload_json", JSON.stringify({ flags: 8192, attachments: [{ id: 0, filename: shareSpecs.Discord.filename, duration_secs: durationSecs, waveform }] }));
-      form.append("files[0]", blob, shareSpecs.Discord.filename);
-      setDiscordUpload({ label: "Uploading voice note to Discord", percent: 0, phase: "uploading", fileName: shareSpecs.Discord.filename });
-      const waitUrl = webhook.trim() + (webhook.trim().includes("?") ? "&" : "?") + "wait=true";
-      const posted = await xhrPostJson<{ flags?: number }>(waitUrl, form, {
-        timeoutMs: 60_000, failureLabel: "Discord upload failed",
+      form.append("channel_id", channelId);
+      form.append("duration_secs", String(durationSecs));
+      form.append("waveform", waveform);
+      form.append("audio", blob, shareSpecs.Discord.filename);
+      setDiscordUpload({ label: "Sending voice note to Discord", percent: 0, phase: "uploading", fileName: shareSpecs.Discord.filename });
+      const posted = await apiUpload<{ sent?: boolean; flags?: number }>("/voice/discord", form, token, {
+        timeoutMs: 60_000, failureLabel: "Discord send failed",
         onProgress: progress => setDiscordUpload({
-          label: progress.phase === "processing" ? "Uploaded — Discord is posting it" : "Uploading voice note to Discord",
+          label: progress.phase === "processing" ? "Uploaded — Discord is posting it" : "Sending voice note to Discord",
           percent: progress.percent, phase: progress.phase, fileName: shareSpecs.Discord.filename }),
       });
-      setDiscordUpload({ label: "Voice note uploaded to Discord", percent: 100, phase: "done", fileName: shareSpecs.Discord.filename });
-      if (typeof posted?.flags === "number" && !(posted.flags & 8192)) throw new Error("Discord accepted the upload but did not mark it as a native voice message. Check the channel — it may show as an audio attachment.");
-      setNotice("Sent to Discord as a native voice message in the webhook channel. This did not send a DM."); setError("");
+      if (posted?.sent !== true || typeof posted.flags !== "number" || !(posted.flags & 8192)) throw new Error("Discord did not confirm a native voice message. Check the channel before sending again.");
+      setDiscordUpload({ label: "Voice note sent to Discord", percent: 100, phase: "done", fileName: shareSpecs.Discord.filename });
+      setNotice(`Sent to Discord channel ${channelId} as a native voice message.`); setError("");
     } catch (caught) {
       setDiscordUpload(current => current ? { ...current, phase: "error" } : current);
       setError(caught instanceof Error ? caught.message : "Could not send the Discord voice note.");
@@ -819,7 +837,7 @@ export default function VoiceStudioPage() {
         </div>}
       </div>
       <VoicePicker value={voiceId} onChange={id => { setVoiceId(id); saveSelectedVoice(id); setReferenceId(referenceIdFor(id) || ""); }} />
-      {result && <VoiceSend result={result} preparing={preparing} generating={busy === "generate"} download={download} webhook={webhook} setWebhook={setWebhook} sendDiscord={sendDiscord} discordUpload={discordUpload} shareTo={shareTo} fallbackTarget={fallbackTarget} chosenTarget={chosenTarget} setNotice={setNotice} />}
+      {result && <VoiceSend result={result} preparing={preparing} generating={busy === "generate"} download={download} discordChannelId={discordChannelId} setDiscordChannelId={setDiscordChannelId} sendDiscord={sendDiscord} discordUpload={discordUpload} shareTo={shareTo} fallbackTarget={fallbackTarget} chosenTarget={chosenTarget} setNotice={setNotice} />}
     </section>
     </>;
 }
@@ -832,7 +850,7 @@ function VoicePreview({ result, previewUrl }: { result: VoiceResult; previewUrl:
   </div>;
 }
 
-function VoiceSend({ result, preparing, generating, download, webhook, setWebhook, sendDiscord, discordUpload, shareTo, fallbackTarget, chosenTarget, setNotice }: { result: VoiceResult; preparing: AudioFormat | null; generating: boolean; download: (format: AudioFormat, filename: string) => void; webhook: string; setWebhook: (value: string) => void; sendDiscord: () => void; discordUpload: UploadState | null; shareTo: (target: ShareTarget) => void; fallbackTarget: ShareTarget | null; chosenTarget: ShareTarget | null; setNotice: (value: string) => void }) {
+function VoiceSend({ result, preparing, generating, download, discordChannelId, setDiscordChannelId, sendDiscord, discordUpload, shareTo, fallbackTarget, chosenTarget, setNotice }: { result: VoiceResult; preparing: AudioFormat | null; generating: boolean; download: (format: AudioFormat, filename: string) => void; discordChannelId: string; setDiscordChannelId: (value: string) => void; sendDiscord: () => void; discordUpload: UploadState | null; shareTo: (target: ShareTarget) => void; fallbackTarget: ShareTarget | null; chosenTarget: ShareTarget | null; setNotice: (value: string) => void }) {
   const label = (format: AudioFormat, idle: string) => preparing === format ? `Preparing ${format.toUpperCase()}…` : idle;
   const chosen = chosenTarget ? shareSpecs[chosenTarget] : null;
   return <div style={{ marginTop: 18 }}>
@@ -841,7 +859,7 @@ function VoiceSend({ result, preparing, generating, download, webhook, setWebhoo
     {fallbackTarget && <ShareFallback target={fallbackTarget} />}
     {/* Only the tapped app's native-format download appears — never all formats. */}
     {chosenTarget && chosen && <div className="download-grid" style={{ gridTemplateColumns: "1fr" }}><button disabled={generating || preparing !== null} onClick={() => download(chosen.format, chosen.filename)}>{label(chosen.format, `Download ${chosen.format.toUpperCase()} for ${chosenTarget}`)} <small>{chosen.filename}</small></button></div>}
-    {chosenTarget === "Discord" && <div className="discord-send"><h3>Discord webhook delivery</h3><p>Posts a native Discord voice message (waveform player, no filename showing) in the channel this webhook belongs to. The webhook URL determines the channel; this does not send a DM.</p><input className="studio-input" type="url" value={webhook} onChange={event => setWebhook(event.target.value)} placeholder="Discord webhook URL" aria-label="Discord webhook URL"/><button className="studio-action-button" disabled={generating || preparing !== null} onClick={sendDiscord}>{discordUpload?.phase === "uploading" || discordUpload?.phase === "processing" ? `Uploading… ${discordUpload.percent}%` : label("ogg", "Send native voice message")}</button><UploadProgress state={discordUpload} /></div>}
+    {chosenTarget === "Discord" && <div className="discord-send"><h3>Discord direct delivery</h3><p>Posts a native Discord voice message (waveform player, no filename showing) directly to this channel ID through the Musk AI bot. The bot must be in that server with View Channel, Send Messages and Attach Files permission.</p><input className="studio-input" type="text" inputMode="numeric" autoComplete="off" value={discordChannelId} onChange={event => setDiscordChannelId(event.target.value.replace(/[^0-9]/g, ""))} placeholder="Discord channel ID" aria-label="Discord channel ID"/><button className="studio-action-button" disabled={generating || preparing !== null} onClick={sendDiscord}>{discordUpload?.phase === "uploading" || discordUpload?.phase === "processing" ? `Sending… ${discordUpload.percent}%` : label("ogg", "Send to Discord channel")}</button><UploadProgress state={discordUpload} /></div>}
     <div className="social-caption"><h3>Social caption</h3><p>Use the generated voice note with Instagram, Facebook, or X. These platforms do not accept an imported voice note directly.</p><button className="studio-action-button" onClick={() => { navigator.clipboard.writeText(result.text).then(() => setNotice("Caption copied."), () => setNotice("Caption could not be copied. Select and copy the message text instead.")); }}>Copy caption</button></div>
   </div>;
 }
