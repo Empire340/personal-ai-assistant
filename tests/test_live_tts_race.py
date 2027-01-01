@@ -72,7 +72,7 @@ class LiveTtsRaceTests(unittest.TestCase):
                          "FastWinnerBeforeFishGrace")
 
     def test_fish_starts_after_grace_when_fast_providers_slow(self):
-        def slow_gemini(text, deadline=None):
+        def slow_gemini(text, deadline=None, **k):
             time.sleep(1.0)
             return MP3_B
         fish = mock.Mock(return_value=MP3)
@@ -94,7 +94,7 @@ class LiveTtsRaceTests(unittest.TestCase):
         self.assertLess(time.perf_counter() - start, 0.8)
 
     def test_fast_fish_wins_and_keeps_selected_voice(self):
-        def slow_cf(text):
+        def slow_cf(text, **k):
             time.sleep(1.0)
             return MP3_B
         fish = mock.Mock(return_value=MP3)
@@ -347,7 +347,7 @@ class LiveTtsRaceTests(unittest.TestCase):
                                           error_class="HTTPError")), \
              mock.patch.object(
                 core, "_cloudflare_tts",
-                side_effect=lambda text, deadline=None: (
+                side_effect=lambda text, deadline=None, **k: (
                     time.sleep(0.05), MP3_B)[1]):
             core.voice(self.user, "Secret sentence here.",
                        preview=True, mode="live")
@@ -406,6 +406,93 @@ class LiveTtsRaceTests(unittest.TestCase):
                          ("bad_speaker", "invalid_speaker"))
         code, category = core._safe_provider_error(b"not json")
         self.assertEqual((code, category), (None, "http_error"))
+
+    def test_gemini_aura_groq_start_together_losers_cancelled(self):
+        import threading
+        barrier = threading.Barrier(3)
+        cancelled = []
+
+        def racer(name, delay, audio):
+            def fn(text, deadline=None, cancel_event=None):
+                barrier.wait(timeout=2)  # all three start together
+                if delay:
+                    # Cooperative loser: wakes the moment the
+                    # winner cancels the race.
+                    if cancel_event.wait(timeout=2):
+                        cancelled.append(name)
+                    return audio
+                time.sleep(0.05)
+                return audio
+            return fn
+
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g-test",
+                                          "GROQ_API_KEY": "q-test"}), \
+             mock.patch.object(core, "_gemini_tts",
+                               side_effect=racer("gemini", 0, MP3_B)), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               side_effect=racer("cloudflare", 1, MP3)), \
+             mock.patch.object(core, "_groq_tts",
+                               side_effect=racer("groq", 1, MP3)):
+            start = time.perf_counter()
+            out = core.voice(self.user, "Race together now.",
+                             preview=True, mode="live")
+        self.assertLess(time.perf_counter() - start, 1.0)
+        self.assertEqual(out["provider"], "gemini")
+        self.assertEqual(out["tts_provider"], "gemini")
+        for _ in range(100):
+            if len(cancelled) == 2:
+                break
+            time.sleep(0.01)
+        self.assertEqual(sorted(cancelled), ["cloudflare", "groq"])
+        for _ in range(100):
+            attempts = core.last_tts_attempts()
+            outcomes = {a["provider"]: a["outcome"] for a in attempts}
+            if outcomes.get("cloudflare") == "cancelled" and \
+                    outcomes.get("groq") == "cancelled":
+                break
+            time.sleep(0.01)
+        self.assertEqual(outcomes["gemini"], "success")
+        self.assertEqual(outcomes["cloudflare"], "cancelled")
+        self.assertEqual(outcomes["groq"], "cancelled")
+
+    def test_groq_only_races_when_configured_and_short(self):
+        groq = mock.Mock(return_value=MP3)
+        # Not configured: never started, no diagnostics noise.
+        with mock.patch.object(core, "_groq_tts", groq), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               return_value=MP3_B):
+            out = core.voice(self.user, "No groq key here.",
+                             preview=True, mode="live")
+        self.assertEqual(out["provider"], "cloudflare")
+        groq.assert_not_called()
+        self.assertNotIn("groq", {a["provider"]
+                                  for a in core.last_tts_attempts()})
+        # Configured but over Orpheus 200-char cap: skipped, Aura wins.
+        core._voice_cache.clear()
+        core._tts_attempts.clear()
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "q-test"}), \
+             mock.patch.object(core, "_groq_tts", groq), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               return_value=MP3_B):
+            out = core.voice(self.user, "Long sentence. " * 20,
+                             preview=True, mode="live")
+        self.assertEqual(out["provider"], "cloudflare")
+        groq.assert_not_called()
+
+    def test_invalid_audio_recorded_as_error_not_success(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g-test"}), \
+             mock.patch.object(core, "_gemini_tts",
+                               return_value=b"<html>nope</html>"), \
+             mock.patch.object(core, "_cloudflare_tts",
+                               side_effect=lambda text, **k: (
+                                   time.sleep(0.05), MP3_B)[1]):
+            out = core.voice(self.user, "Invalid first.",
+                             preview=True, mode="live")
+        self.assertEqual(out["provider"], "cloudflare")
+        gemini = [a for a in core.last_tts_attempts()
+                  if a["provider"] == "gemini"][-1]
+        self.assertEqual(gemini["outcome"], "error")
+        self.assertEqual(gemini["error_class"], "InvalidAudio")
 
     def test_bad_mode_rejected(self):
         with self.assertRaises(core.ApiError) as ctx:

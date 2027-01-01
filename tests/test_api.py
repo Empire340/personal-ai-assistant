@@ -493,7 +493,7 @@ class VoiceChatTests(unittest.TestCase):
     def test_voice_chat_reply_and_audio(self):
         fake = _FakeAssistant("[happy] Hey Musk, good to hear you.")
         spoken = {}
-        def fake_tts(text, reference_id=None, adjustments=None, deadline=None):
+        def fake_tts(text, reference_id=None, adjustments=None, deadline=None, **k):
             spoken["text"] = text
             return b"ID3" + b"\x00" * 400
         with mock.patch.object(core, "assistant_for", return_value=fake), \
