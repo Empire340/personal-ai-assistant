@@ -19,7 +19,8 @@ Use exactly ONE square-bracket tone direction at the very start, chosen to match
 One very steady realistic tone, same person and same tuning start to finish: NO mid-text emotion/tone switches, no overacting.
 Keep every tag already in the text (pause, long pause, break, long break, sigh, laugh, chuckle, feelings, delivery) exactly where it is, softened so it matches the wording, pacing and steady tuning (e.g. [short pause], [long pause], [soft sigh], [soft chuckle]); do not add new tags.
 Review the whole message for natural spoken pacing: add commas, full stops, question marks and, sparingly, a [short pause] only where a real speaker would naturally breathe or stop. Do not over-punctuate or over-tag; leave already-natural punctuation alone.
-Preserve every original word and the meaning exactly: do not rewrite, shorten, expand or change wording; punctuation and pause placement are the only additions.
+Add only a little natural hesitation, spread through longer messages at clause or paragraph boundaries: an occasional "um..." or "uh,", a brief repeated start such as "I-I", or "well...". Never cluster hesitations at the start, never in every sentence, and never inside names, numbers, quotations or code.
+Preserve every original word and the meaning exactly: do not rewrite, shorten, expand or change wording; punctuation, pause placement and those few hesitations are the only additions.
 Output ONLY the tagged text, no explanation."""
 
 # Seconds the provider may take before local rule tags take over.
@@ -109,6 +110,9 @@ def _plain(text):
 def _steady_tag(plain):
     """Tone matched to the wording of the conversation."""
     low = plain.lower()
+    if any(w in low for w in ("honest", "difficult", "tired",
+                               "frustrat", "separate ways", "peace")):
+        return "[calm and sincere]"
     if any(w in low for w in ("sorry", "sad", "lost", "miss", "hurt")):
         return "[quietly emotional]"
     if any(w in low for w in ("wow", "amazing", "great", "celebrat",
@@ -222,9 +226,11 @@ def distribute_tags(text):
         candidates.append((0, m.end(), "[short pause]"))
     for m in re.finditer(r"[.!?]\s+(?=[A-Z])", text):
         candidates.append((2, m.end(), "[pause]"))
-    for words, tag in ((r"sorry|sad|miss|hurt|lost", "[soft sigh]"),
+    for words, tag in ((r"sorry|sad|miss|hurt|lost|tired|frustration|"
+                        r"difficult|circles", "[soft sigh]"),
                        (r"funny|laugh|joke|hilarious", "[soft chuckle]"),
-                       (r"wow|amazing|wonderful|great news",
+                       (r"wow|amazing|wonderful|great news|wish you well|"
+                        r"happiness and peace",
                         "[warmly]")):
         for m in re.finditer(rf"\b(?:{words})\b", text, re.I):
             # Start of the clause containing the keyword.
@@ -250,6 +256,110 @@ def distribute_tags(text):
         chosen.append((pos, tag)); chosen_words.append(word_at)
     for pos, tag in sorted(chosen, reverse=True):
         text = f"{text[:pos]}{tag} {text[pos:]}"
+    return re.sub(r"[ \t]{2,}", " ", text).strip()
+
+
+# --- A little natural stuttering (Musk, 2027-01-01) --------------------
+# Elon-style hesitation, kept light: an occasional um/uh, a brief
+# repeated start (I-I) or "well...", spread at clause/sentence/
+# paragraph boundaries through longer messages. Never clustered at
+# the start, never every sentence, never inside names, numbers,
+# quotations or code, and every original word/meaning is preserved.
+_HESITATION_RE = re.compile(
+    r"\b(?:um+|uh+|erm)\b|\b([A-Za-z]+)-\1\b|\bwell\.\.\.|"
+    r"(?:^|[.!?]\s+)well,", re.I)
+_REPEATABLE = {"i", "we", "it", "you", "he", "she", "they", "this",
+               "that", "there", "really", "actually"}
+_PROTECTED_RE = re.compile(
+    r"```.*?```|`[^`]*`|\"[^\"]*\"|“[^”]*”|(?<=\s)'[^']*'(?=[\s.,!?;:]|$)",
+    re.S)
+
+
+def _hesitation_limit(total_words):
+    if total_words < 20:
+        return 0
+    if total_words < 40:
+        return 1
+    if total_words < 80:
+        return 2
+    if total_words < 120:
+        return 3
+    return 4
+
+
+def add_hesitations(text):
+    """Insert a few distributed hesitations; idempotent, words kept."""
+    total = _clause_words(_plain(text))
+    limit = _hesitation_limit(total)
+    if not limit:
+        return text
+    existing = [_clause_words(_plain(text[:m.start()]))
+                for m in _HESITATION_RE.finditer(_TAG_RE.sub(" ", text))]
+    needed = limit - len(existing)
+    if needed <= 0:
+        return text
+    protected = [(m.start(), m.end())
+                 for m in _PROTECTED_RE.finditer(text)]
+    tag_words = [_clause_words(_plain(text[:m.start()]))
+                 for m in _TAG_RE.finditer(text)]
+    candidates = []  # (char_pos, word_at, next_word, sentence_start)
+    patterns = (
+        (r"\n[ \t]*\n[ \t]*(?=[A-Za-z])", True),          # paragraph
+        (r"[.!?][\"')\]]*[ \t]+(?=[A-Z])", True),        # sentence
+        (r",?[ \t]+(?:but|because|so|however|although|yet)[ \t]+"
+         r"(?=[A-Za-z])", False),                          # clause
+        (r";[ \t]+(?=[A-Za-z])", False),
+    )
+    seen_pos = set()
+    for pattern, sentence_start in patterns:
+        for m in re.finditer(pattern, text):
+            pos = m.end()
+            if pos in seen_pos:
+                continue
+            seen_pos.add(pos)
+            if any(start <= pos < end for start, end in protected):
+                continue
+            token = re.match(r"[A-Za-z]+(?:['’][A-Za-z]+)?", text[pos:])
+            if not token:  # number, quote, code, punctuation: skip
+                continue
+            word_at = _clause_words(_plain(text[:pos]))
+            if word_at < 10 or total - word_at < 6:
+                continue
+            if any(abs(word_at - w) < 5 for w in tag_words):
+                continue
+            candidates.append((pos, word_at, token.group(0),
+                               sentence_start))
+    chosen, chosen_words = [], list(existing)
+    for index in range(needed):
+        target = (index + 1) * total / (needed + 1)
+        pool = []
+        for spacing in (18, 14, 10):
+            pool = [c for c in candidates
+                    if all(abs(c[1] - w) >= spacing for w in chosen_words)
+                    and c[0] not in {p for p, _ in chosen}]
+            if pool:
+                break
+        if not pool:
+            break
+        pos, word_at, word, sentence_start = min(
+            pool, key=lambda c: abs(c[1] - target))
+        kind = ("um", "repeat", "well", "uh")[index % 4]
+        if kind == "well" and word.lower() in ("but", "so", "and", "yet"):
+            kind = "uh"
+        if kind == "repeat" and word.lower() in _REPEATABLE:
+            replacement = f"{word}-{word.lower() if word != 'I' else 'I'}"
+            chosen.append((pos, (len(word), replacement)))
+        elif kind == "well":
+            chosen.append((pos, (0, "Well... " if sentence_start
+                                 else "well... ")))
+        elif kind == "uh":
+            chosen.append((pos, (0, "Uh, " if sentence_start else "uh, ")))
+        else:
+            chosen.append((pos, (0, "Um... " if sentence_start
+                                 else "um, ")))
+        chosen_words.append(word_at)
+    for pos, (skip, insertion) in sorted(chosen, reverse=True):
+        text = text[:pos] + insertion + text[pos + skip:]
     return re.sub(r"[ \t]{2,}", " ", text).strip()
 
 
@@ -413,8 +523,9 @@ def rule_tag(text, pace=0.0):
     plain = _plain(text.strip())
     if not plain:
         return text.strip()
-    body = distribute_tags(enhance_punctuation(
-        re.sub(r"\s+", " ", _SCOPED_RE.sub("", text.strip())).strip()))
+    body = add_hesitations(distribute_tags(enhance_punctuation(
+        re.sub(r"[ \t]+", " ",
+               _SCOPED_RE.sub("", text.strip())).strip())))
     first = _TAG_RE.match(body)
     tagged = anchor_steady(body) if first and not _cue(first.group(1)) else anchor_steady(f"{_steady_tag(plain)} {body}")
     return apply_pace(tagged, pace)
@@ -442,8 +553,8 @@ def _normalize(tagged, original, pace=0.0):
             tone = match.group(0)
         pos = match.end()
     parts.append(tagged[pos:])
-    body = distribute_tags(enhance_punctuation(
-        re.sub(r"\s+", " ", "".join(parts)).strip()))
+    body = add_hesitations(distribute_tags(enhance_punctuation(
+        re.sub(r"[ \t]+", " ", "".join(parts)).strip())))
     return apply_pace(anchor_steady(f"{tone or _steady_tag(plain)} {body}"), pace)
 
 
