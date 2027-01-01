@@ -161,11 +161,11 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
   // surface into its third background and carry a bold Selected pill.
   const dropdown = (isOpen: boolean): React.CSSProperties => ({ marginTop: 12, border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 24, background: isOpen ? "linear-gradient(145deg,var(--theme-soft,#fff1ea),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))" : "linear-gradient(145deg,var(--theme-surface2,#fbf3f0),var(--theme-surface,#fffdfb) 55%,var(--theme-bg3,#f6eefc))", boxShadow: "0 14px 36px var(--theme-shadow,rgba(90,30,20,.14))", overflow: "hidden", color: "var(--theme-text,#2a1a16)" });
   const dropdownButton: React.CSSProperties = { width: "100%", minHeight: 82, display: "flex", alignItems: "center", gap: 12, padding: "16px 18px", border: 0, background: "transparent", color: "var(--theme-text,#2a1a16)", cursor: "pointer", textAlign: "left", fontFamily: "inherit" };
-  const dropdownTitle: React.CSSProperties = { display: "block", fontFamily: 'Georgia,"Times New Roman",serif', fontSize: 21, fontWeight: 800, lineHeight: 1.2, letterSpacing: ".01em" };
-  const dropdownSub: React.CSSProperties = { display: "block", marginTop: 3, fontSize: 13.5, fontWeight: 700, lineHeight: 1.45, color: "var(--theme-accent,#e10600)" };
+  const dropdownTitle: React.CSSProperties = { display: "block", fontFamily: 'Arial,Helvetica,sans-serif', fontSize: 20, fontWeight: 800, lineHeight: 1.2, letterSpacing: ".01em" };
+  const dropdownSub: React.CSSProperties = { display: "block", marginTop: 3, fontSize: 13.5, fontWeight: 700, lineHeight: 1.45, color: "var(--theme-muted,#a3a3a3)" };
   const dropdownBody: React.CSSProperties = { padding: "2px 14px 16px" };
-  const togglePill: React.CSSProperties = { marginLeft: "auto", flex: "0 0 auto", borderRadius: 999, padding: "9px 15px", background: "linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))", color: "var(--theme-on-accent,#fff)", fontSize: 13, fontWeight: 800, letterSpacing: ".02em", boxShadow: "0 7px 18px var(--theme-shadow,rgba(90,30,20,.14))" };
-  const selectedPill: React.CSSProperties = { marginLeft: "auto", flex: "0 0 auto", borderRadius: 999, padding: "7px 12px", background: "linear-gradient(135deg,var(--theme-accent,#e10600),var(--theme-accent2,#ff7a66))", color: "var(--theme-on-accent,#fff)", fontSize: 12, fontWeight: 800 };
+  const togglePill: React.CSSProperties = { marginLeft: "auto", flex: "0 0 auto", padding: "6px 2px", background: "transparent", color: "var(--theme-text,#f5f5f5)", fontSize: 17, fontWeight: 800 };
+  const selectedPill: React.CSSProperties = { marginLeft: "auto", flex: "0 0 auto", borderRadius: 999, padding: "7px 12px", background: "var(--theme-text,#f5f5f5)", color: "var(--theme-bg,#050505)", fontSize: 12, fontWeight: 800 };
   const voiceRow = (selected: boolean): React.CSSProperties => ({
     width: "100%", minHeight: 64, display: "flex", alignItems: "center", gap: 12,
     padding: "12px 14px", border: "1px solid var(--theme-border,#f0ddd6)", borderRadius: 19,
@@ -181,6 +181,9 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
   const header = (panel: Panel, title: string, sub: string) => (
     <button type="button" style={dropdownButton} aria-expanded={open === panel}
       aria-controls={`voice-${panel}-panel-${uid}`} onClick={() => toggle(panel)}>
+      <span aria-hidden="true" style={{ flex: "0 0 auto", width: 52, height: 52, display: "grid", placeItems: "center", border: "1px solid var(--theme-border,#262626)", borderRadius: 16, background: "var(--theme-surface2,#171717)", color: "var(--theme-text,#f5f5f5)" }}>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></svg>
+      </span>
       <span style={{ minWidth: 0 }}><span style={dropdownTitle}>{title}</span>
       <span style={dropdownSub}>{sub}</span></span>
       <span style={togglePill}>{open === panel ? "Close" : "Open"}</span>
@@ -189,7 +192,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
 
   return <div className="voice-picker">
     <div style={dropdown(open === "select")}>
-      {header("select", "Select voice", `${selectedName} selected`)}
+      {header("select", "Select Voice", `${selectedName} selected`)}
       {open === "select" && <div id={`voice-select-panel-${uid}`} style={dropdownBody}>
         <div role="radiogroup" aria-label="Select voice" style={{ display: "grid", gap: 10 }}>
           {VOICE_OPTIONS.map(voice => (
@@ -228,7 +231,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
     </div>
 
     <div style={dropdown(open === "search")}>
-      {header("search", "Search voices", "Find any Fish Audio voice")}
+      {header("search", "Search Voice", "Find any Fish Audio voice")}
       {open === "search" && <div id={`voice-search-panel-${uid}`} style={dropdownBody}>
       <div style={row}>
         <input ref={queryInput} className="studio-input" style={fieldStyle} value={query}
@@ -267,7 +270,7 @@ export default function VoicePicker({ value, onChange }: { value: string; onChan
     </div>
 
     <div style={dropdown(open === "clone")}>
-      {header("clone", "Clone voice", "Clone from Fish Audio with a 10–30 second sample")}
+      {header("clone", "Clone Voice", "Clone from Fish Audio with a 10–30 second sample")}
       {open === "clone" && <div id={`voice-clone-panel-${uid}`} style={dropdownBody}>
       <p className="voice-picker-note">
         Upload 10–30 seconds of one clear speaker — wav, mp3, m4a or opus audio

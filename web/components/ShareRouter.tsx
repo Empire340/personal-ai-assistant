@@ -78,7 +78,7 @@ export default function ShareRouter() {
           <span className="sr-open">Open</span>
         </button>
         <button type="button" className="share-router-choice share-router-chat" onClick={pickChat}>
-          <span className="sr-icon" aria-hidden="true">🤖</span>
+          <span className="sr-icon" aria-hidden="true"><img src="/musk-ai-orb.webp" alt="" width={547} height={485} style={{ width: 30, height: 30, objectFit: "contain" }} /></span>
           <span className="sr-text"><b>Chat with T-Wise</b><small>Talk about this with your AI</small></span>
           <span className="sr-open">Open</span>
         </button>
