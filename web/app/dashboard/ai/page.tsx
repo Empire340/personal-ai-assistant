@@ -120,47 +120,48 @@ export default function AIPage() {
   // smooth for the settled thread.
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: busy ? "auto" : "smooth", block: "end" }); }, [messages, busy]);
 
-  // Composer stays centred and sits close above the keyboard: on
-  // visualViewport resize/scroll (keyboard opening) it is fixed at
-  // keyboard-height + 10px immediately (no transition, direct style),
-  // centred on the chat column; when the keyboard closes the inline
-  // position is cleared and it returns to its normal sticky place.
-  // Handles both overlay keyboards (iOS: visual viewport shrinks) and
-  // resizing layouts (Android: layout viewport shrinks from baseline).
+  // Composer anchored at the BOTTOM (never screen centre) and, when
+  // the iOS keyboard opens, fixed directly above it. iOS Safari
+  // shrinks visualViewport and shifts offsetTop while the layout
+  // viewport (and position:fixed) stays put, so bottom-based pinning
+  // left the composer hidden behind the keyboard on Musk's device
+  // (2027-01-01 screenshots). Anchor by TOP instead: visible bottom
+  // edge = vv.offsetTop + vv.height; composer top = that minus its
+  // height minus 10px. Recompute on vv resize/scroll, window resize,
+  // focus in/out, and poll briefly after focus while iOS animates
+  // the keyboard in. Keyboard closed: inline position cleared and
+  // the composer returns to its sticky bottom place above the nav.
   useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
+    if (!window.visualViewport) return;
     let raf = 0;
-    let baseline = window.innerHeight;
+    let poll = 0;
     const update = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         const form = composerRef.current;
         const root = rootRef.current;
-        if (!form || !root) return;
-        const overlay = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-        const layoutShrink = Math.max(0, baseline - window.innerHeight);
-        if (overlay + layoutShrink > 80) {
+        const vv = window.visualViewport;
+        if (!form || !root || !vv) return;
+        const keyboard = Math.max(0, window.innerHeight - vv.height);
+        const focused = form.contains(document.activeElement);
+        if (keyboard > 80 && focused) {
           const column = root.getBoundingClientRect();
-          // Keep the composer's exact width (so its centre never moves);
-          // capture it before fixing, reuse it while the keyboard is up.
           if (!form.classList.contains(styles.composerKeyboard)) {
             form.dataset.composerWidth = String(form.getBoundingClientRect().width);
           }
           const width = Math.min(820, column.width, Number(form.dataset.composerWidth) || column.width);
           form.classList.add(styles.composerKeyboard);
-          // !important: globals pins the phone composer with bottom:78px
-          // !important, which would otherwise override the keyboard lift.
           form.style.setProperty("left", `${column.left + (column.width - width) / 2}px`, "important");
           form.style.setProperty("width", `${width}px`, "important");
-          form.style.setProperty("bottom", `${overlay + 10}px`, "important");
+          form.style.setProperty("top", `${vv.offsetTop + vv.height - form.offsetHeight - 10}px`, "important");
+          form.style.setProperty("bottom", "auto", "important");
           root.style.setProperty("--composer-space", `${form.offsetHeight + 18}px`);
           root.classList.add(styles.keyboardOpen);
         } else {
-          baseline = window.innerHeight;
           form.classList.remove(styles.composerKeyboard);
           form.style.removeProperty("left");
           form.style.removeProperty("width");
+          form.style.removeProperty("top");
           form.style.removeProperty("bottom");
           delete form.dataset.composerWidth;
           root.classList.remove(styles.keyboardOpen);
@@ -168,17 +169,28 @@ export default function AIPage() {
         }
       });
     };
+    const onFocus = () => {
+      update();
+      window.clearInterval(poll);
+      let ticks = 0;
+      poll = window.setInterval(() => { update(); if (++ticks > 14) window.clearInterval(poll); }, 50);
+    };
     update();
-    vv.addEventListener("resize", update);
-    vv.addEventListener("scroll", update);
+    window.visualViewport.addEventListener("resize", update);
+    window.visualViewport.addEventListener("scroll", update);
     window.addEventListener("resize", update);
     window.addEventListener("orientationchange", update);
+    document.addEventListener("focusin", onFocus);
+    document.addEventListener("focusout", onFocus);
     return () => {
       cancelAnimationFrame(raf);
-      vv.removeEventListener("resize", update);
-      vv.removeEventListener("scroll", update);
+      window.clearInterval(poll);
+      window.visualViewport?.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
       window.removeEventListener("orientationchange", update);
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("focusout", onFocus);
     };
   }, []);
 
@@ -570,17 +582,26 @@ export default function AIPage() {
   // Plain full-screen chat, like Muse: no cards anywhere. Messages flow
   // on the page itself, composer pinned at the bottom, history in sidebar.
   return <div ref={rootRef} className={`chat-page muse-chat plain-chat ${styles.root}`}>
-  <div className="plain-chat-top">
+  <div className={`plain-chat-top ${styles.chatTop}`}>
     <button type="button" className="muse-hamburger" aria-label="Open menu" aria-expanded={sidebarOpen} onClick={()=>{setSidebarOpen(true); void loadHistory();}}>☰</button>
-    <span className="plain-chat-title"><span aria-hidden="true">🤖</span> Musk AI</span>
+    <span className={`plain-chat-title ${styles.chatTitle}`}>
+      <img className={styles.titleOrb} src="/musk-ai-orb.webp" alt="" width={547} height={485} />
+      <span className={styles.titleText}><b>Chat with T-Wise</b><small>MUSK AI</small></span>
+    </span>
+    <span className={styles.topActions}>
+      <button type="button" className={styles.historyPill} aria-expanded={historyOpen}
+        onClick={()=>{setSidebarOpen(true); setHistoryOpen(true); void loadHistory();}}>History</button>
+      <button type="button" className={styles.newChat} aria-label="New chat" title="New chat"
+        onClick={()=>{setMessages([]);setInput("");requestAnimationFrame(()=>inputRef.current?.focus());}}>+</button>
+    </span>
   </div>
   {sidebarOpen&&<><button type="button" className="muse-scrim" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}/>
   <aside className="muse-sidebar" aria-label="Chat menu">
-    <div className="muse-side-brand"><span aria-hidden="true">🤖</span><b>Musk AI</b><button type="button" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}>×</button></div>
+    <div className="muse-side-brand"><img className={styles.titleOrb} src="/musk-ai-orb.webp" alt="" width={547} height={485} /><b>Musk AI</b><button type="button" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}>×</button></div>
     <div className="muse-side-search muse-side-search-top premium-side-new"><button type="button" aria-label="New chat" title="New chat" onClick={()=>{setMessages([]);setInput("");setSidebarOpen(false);requestAnimationFrame(()=>inputRef.current?.focus());}}>✎ New chat</button></div><div className="muse-side-scroll">
       <div className="muse-side-label">TABS</div>
       <nav className="muse-side-nav">
-        <a className="active" href="/dashboard/ai">🤖 Main chat</a>
+        <a className="active" href="/dashboard/ai">Main chat</a>
       </nav>
       <div className="premium-history-dropdown">
         <button type="button" className="premium-history-button" aria-expanded={historyOpen} aria-controls="ai-history-panel" onClick={()=>{const next=!historyOpen; setHistoryOpen(next); if(next) void loadHistory();}}>
@@ -595,20 +616,20 @@ export default function AIPage() {
       </div>
       <div className="muse-side-label">MORE</div>
       <nav className="muse-side-nav">
-        <a href="/dashboard">🏠 Home</a>
+        <a href="/dashboard">Home</a>
       </nav>
       <div className="premium-studio-dropdown">
         <button type="button" className="premium-studio-button" aria-expanded={studioOpen} aria-controls="ai-studio-panel" onClick={()=>setStudioOpen(!studioOpen)}>
-          <span>🎙 Studio</span><span className="premium-studio-pill">{studioOpen ? "Close" : "Open"}</span>
+          <span>Studio</span><span className="premium-studio-pill">{studioOpen ? "Close" : "Open"}</span>
         </button>
         {studioOpen && <div className="premium-studio-panel" id="ai-studio-panel">
-          <a href="/dashboard/studio/voice"><span>🎙 Voice Studio</span><span className={styles.openPill}>Open</span></a>
-          <a href="/dashboard/studio/reply"><span>💬 Smart Reply</span><span className={styles.openPill}>Open</span></a>
-          <a href="/dashboard/studio/image"><span>▧ Image Studio</span><span className={styles.openPill}>Open</span></a>
+          <a href="/dashboard/studio/voice"><span>Voice Studio</span><span className={styles.openPill}>Open</span></a>
+          <a href="/dashboard/studio/reply"><span>Smart Reply</span><span className={styles.openPill}>Open</span></a>
+          <a href="/dashboard/studio/image"><span>Image Studio</span><span className={styles.openPill}>Open</span></a>
         </div>}
       </div>
     </div>
-    <div className="muse-settings-bar"><a href="/dashboard/settings">⚙ Settings</a><a href="/dashboard/settings#voices">🎙 Voices</a><a href="/dashboard/settings#profile">👤 Profile</a></div>
+    <div className="muse-settings-bar"><a href="/dashboard/settings">Settings</a><a href="/dashboard/settings#voices">Voices</a><a href="/dashboard/settings#profile">Profile</a></div>
   </aside></>}
   <div className="plain-thread">
     {messages.length === 0
@@ -620,6 +641,9 @@ export default function AIPage() {
           {m.role === "assistant" && (m.audioNote || m.failed) && <div className="voice-turn-controls">{m.failed && !busy && <button type="button" onClick={() => retry(m)}>↻ Retry</button>}{m.audioNote && <small className="voice-audio-note">{m.audioNote}</small>}</div>}
         </div>)}<div ref={bottom}/></div>}
   </div>
+  {voiceActive && <div className={styles.liveOrbStage} aria-hidden="true">
+    <VoiceOrb level={live.audioLevel} active={voiceActive} speaking={speaking || voiceGenerating}/>
+  </div>}
   {error && <div className="plain-error" role="alert">{error}</div>}
   <form ref={composerRef} className="chat-composer muse-composer plain-composer composer-with-voice" onSubmit={e => send(e)}>
     {(voiceActive || live.micError || live.micNote) && <div className="composer-voice-status" role="status" aria-live="polite">
@@ -627,12 +651,12 @@ export default function AIPage() {
       <span><b>{voiceStatus}</b>{(live.heard || live.interim) && <span className="voice-live-transcript"> {live.heard}{live.interim && <em>{live.heard ? " " : ""}{live.interim}</em>}</span>}{(live.micError || live.micNote) && <small> {live.micError || live.micNote}</small>}</span>
     </div>}
     <div className="composer-main">
-    <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">🎙 Voice note<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/reply">💬 Smart Reply<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/image">🖼 Image Studio<span className={styles.openPill}>Open</span></a></div>}</div>
-    <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(undefined, input, spokenRepliesRef.current, true); } }} placeholder={live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap Stop & send when finished" : "Message Musk AI…"} rows={1}/>
+    <div className="muse-plus-wrap"><button type="button" className="muse-plus" aria-label="Add" aria-expanded={plusOpen} onClick={()=>setPlusOpen(o=>!o)}>+</button>{plusOpen&&<div className="muse-plus-menu"><a href="/dashboard/studio/voice">Voice note<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/reply">Smart Reply<span className={styles.openPill}>Open</span></a><a href="/dashboard/studio/image">Image Studio<span className={styles.openPill}>Open</span></a></div>}</div>
+    <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(undefined, input, spokenRepliesRef.current, true); } }} placeholder={live.live ? "Live voice is listening — or type here…" : live.dictating ? "Dictating… tap Stop & send when finished" : "Ask T-Wise..."} rows={1}/>
     <div className="composer-voice-actions" aria-label="Voice controls">
       {!live.dictating && (live.live
         ? <button type="button" className="premium-voice-action live-on" aria-pressed={true} aria-label="End live voice" onClick={endLiveFromComposer}><WaveIcon/>End live</button>
-        : <button type="button" className="premium-voice-action" aria-pressed={false} aria-label="Start live voice" onClick={startLiveFromComposer}><WaveIcon/>Live</button>)}
+        : <button type="button" className="premium-voice-action" aria-pressed={false} aria-label="Start live voice" onClick={startLiveFromComposer}><span className={styles.liveDot} aria-hidden="true" />Live</button>)}
       {!live.live && <button type="button" className={`premium-voice-action${live.dictating ? " live-on" : ""}`} aria-pressed={live.dictating} aria-label={live.dictating ? "Stop dictation and send" : "Dictate a message"} onClick={toggleDictation}><MicIcon/>{live.dictating ? "Stop & send" : "Dictate"}</button>}
       {(speaking || voiceGenerating) && <button type="button" className="premium-voice-action interrupt" aria-label="Interrupt the voice reply" onClick={() => { cancelVoiceGeneration(); live.stopSpeaking(); }}>Interrupt</button>}
     </div>
