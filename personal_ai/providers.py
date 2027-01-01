@@ -116,6 +116,37 @@ def _proxy_configured(host: str | None) -> bool:
     return not (host and urllib.request.proxy_bypass(host))
 
 
+def prewarm_connection(url: str, timeout: float = 5) -> bool:
+    """Open+pool one idle TLS connection for url's host (best effort).
+
+    Voice generation calls this in a background thread while auth /
+    permission checks run, so the Fish request itself skips the
+    TCP+TLS handshake (~100-300ms). No request is sent."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if _proxy_configured(parsed.hostname):
+            return False
+        scheme = parsed.scheme or "https"
+        port = parsed.port or (443 if scheme == "https" else 80)
+        key = (scheme, parsed.hostname, port)
+        with _pool_lock:
+            if _pool.get(key):
+                return True
+        cls = (http.client.HTTPSConnection if scheme == "https"
+               else http.client.HTTPConnection)
+        conn = cls(parsed.hostname, port, timeout=timeout)
+        conn.connect()
+        with _pool_lock:
+            idle = _pool.setdefault(key, [])
+            if len(idle) < _POOL_MAX_IDLE:
+                idle.append(conn)
+                return True
+        conn.close()
+        return False
+    except Exception:
+        return False
+
+
 def open_request(request: urllib.request.Request, timeout: float = 60):
     """urlopen replacement with connection reuse. Returns a response
     usable as a context manager with .read()/.readline()/iteration."""
