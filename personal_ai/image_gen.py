@@ -147,14 +147,21 @@ _quota = _Quota()
 _cache: dict = {}  # sha(prompt|size) -> result; repeats are free
 _CACHE_MAX = 64    # bounded: base64 images are large, FIFO evict
 _cache_lock = threading.Lock()
+_flights: dict = {}  # sha -> lock; identical concurrent requests share
+                     # one provider call + one quota slot
 
 
 def _http(method, url, headers=None, body=None, timeout=60):
-    """Injectable in tests. Returns (status, content_type, bytes)."""
+    """Injectable in tests. Returns (status, content_type, bytes).
+
+    Uses the pooled keep-alive transport (providers.open_request) so
+    repeat Cloudflare calls skip a fresh TCP+TLS handshake.
+    """
+    from .providers import open_request
     req = urllib.request.Request(url, method=method, data=body,
                                  headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open_request(req, timeout=timeout) as resp:
             return resp.status, resp.headers.get("Content-Type", ""), \
                 resp.read()
     except urllib.error.HTTPError as exc:
@@ -216,7 +223,7 @@ def _cloudflare(prompt: str, size: tuple, http=_http) -> bytes:
     payload = json.dumps(body).encode()
     status, ctype, data = http("POST", url, {
         "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json"}, payload)
+        "Content-Type": "application/json"}, payload, timeout=35)
     if status != 200:
         raise ImageError(502, "Cloudflare Workers AI could not make that "
                               f"image ({_safe_provider_detail(status, data)}).")
@@ -417,7 +424,7 @@ def _cloudflare_edit(prompt: str, reference: bytes, size: tuple,
     status, ctype, data = http("POST", url, {
         "Authorization": f"Bearer {token}",
         "Content-Type": f"multipart/form-data; boundary={boundary}"},
-        b"".join(parts), timeout=120)
+        b"".join(parts), timeout=60)
     if status != 200:
         raise ImageError(502, "Cloudflare Workers AI could not edit that "
                               f"photo ({_safe_provider_detail(status, data)}).")
@@ -441,6 +448,137 @@ def _cloudflare_edit(prompt: str, reference: bytes, size: tuple,
     return data
 
 
+
+def _fallback_stagger() -> float:
+    """Seconds Cloudflare gets alone before Pollinations joins.
+
+    Sequential fallback meant a slow Cloudflare (up to its 35s
+    timeout) THEN a slow Pollinations (up to 90s). Racing after a
+    stagger caps the wait at roughly stagger + the faster provider.
+    The loser is ignored; Pollinations is free and Cloudflare only
+    bills neurons for a completed generation, and the owner's daily
+    quota is still taken once.
+    """
+    try:
+        value = float(os.environ.get("PA_IMAGE_FALLBACK_STAGGER_S")
+                      or 18)
+    except ValueError:
+        value = 18.0
+    return min(max(value, 0.0), 60.0)
+
+
+def _generate_with_fallback(prompt: str, size: tuple, http=_http):
+    """(image, provider, diagnostic): Cloudflare first, Pollinations
+    joins after the stagger; first success wins."""
+    from concurrent.futures import (ThreadPoolExecutor, wait,
+                                    FIRST_COMPLETED)
+    stagger = _fallback_stagger()
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        primary = pool.submit(_cloudflare, prompt, size, http)
+        done, _ = wait([primary], timeout=stagger)
+        if primary in done:
+            try:
+                return primary.result(), "cloudflare", ""
+            except ImageError as exc:
+                if exc.status == 503:
+                    raise  # not configured: no silent fallback in prod
+                diagnostic = exc.detail
+                print(f"image primary fallback: {diagnostic}",
+                      file=sys.stderr)
+                try:
+                    return (_pollinations(prompt, size, http),
+                            "pollinations-slow-free", diagnostic)
+                except ImageError as fallback_exc:
+                    raise ImageError(
+                        fallback_exc.status,
+                        f"{fallback_exc.detail} Primary: {diagnostic}"
+                    ) from fallback_exc
+        fallback = pool.submit(_pollinations, prompt, size, http)
+        pending = {primary, fallback}
+        errors = {}
+        while pending:
+            done, pending = wait(pending,
+                                 return_when=FIRST_COMPLETED)
+            for future in done:
+                name = ("cloudflare" if future is primary
+                        else "pollinations-slow-free")
+                try:
+                    image = future.result()
+                except ImageError as exc:
+                    if future is primary and exc.status == 503:
+                        raise
+                    errors[name] = exc
+                    continue
+                if image:
+                    diagnostic = ""
+                    if name != "cloudflare":
+                        diagnostic = ("Cloudflare was slow; slow free "
+                                      "mode finished first.")
+                        print(f"image fallback race: {diagnostic}",
+                              file=sys.stderr)
+                    return image, name, diagnostic
+                errors[name] = ImageError(502, "empty image")
+        primary_exc = errors.get("cloudflare")
+        fallback_exc = errors.get("pollinations-slow-free")
+        if fallback_exc is not None and primary_exc is not None:
+            raise ImageError(
+                fallback_exc.status,
+                f"{fallback_exc.detail} Primary: {primary_exc.detail}")
+        raise (fallback_exc or primary_exc
+               or ImageError(502, "The image provider returned no "
+                                  "image. Try again."))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _generated_background(wanted: str, size: tuple, http=_http):
+    """(bg_bytes, provider, model, diagnostic) for a cutout composite.
+
+    Positive wording only: long negation lists ("no people, no
+    vehicles...") can trip Cloudflare's prompt filter (code 3030
+    false positives) and FLUX often renders the negated objects
+    anyway. Keep the prompt short too.
+    """
+    bg_prompt = (f"Empty scenic background: {wanted[:600]}. "
+                 "Photorealistic wide establishing view, clear "
+                 "ground in the lower third, natural daylight, "
+                 "clean uncluttered scene.")
+    model = "u2netp+" + (_env("PA_IMAGE_MODEL") or DEFAULT_MODEL)
+    try:
+        return (_cloudflare(bg_prompt, size, http),
+                "cutout+cloudflare", model, "")
+    except ImageError as exc:
+        if exc.status == 503:
+            raise
+        diagnostic = exc.detail
+        print(f"image background cloudflare retry: {diagnostic}",
+              file=sys.stderr)
+        # One retry with a shorter, plainer prompt before the
+        # slow-free fallback — a flagged/overlong prompt is the
+        # likely cause when plain create-image works.
+        retry_prompt = (f"{wanted[:300]}, empty scenic "
+                        "background, photorealistic, natural "
+                        "daylight, clear ground")
+        try:
+            bg = _cloudflare(retry_prompt, size, http)
+            diagnostic = (f"Cloudflare first attempt failed "
+                          f"({diagnostic}); simplified retry "
+                          f"succeeded.")
+            print(f"image background retry ok: {diagnostic}",
+                  file=sys.stderr)
+            return bg, "cutout+cloudflare", model, diagnostic
+        except ImageError as retry_exc:
+            if retry_exc.status == 503:
+                raise
+            diagnostic = f"{diagnostic} | retry: {retry_exc.detail}"
+            print(f"image background fallback: {diagnostic}",
+                  file=sys.stderr)
+            return (_pollinations(bg_prompt, size, http),
+                    "cutout+pollinations-slow-free",
+                    "u2netp+pollinations-sana", diagnostic)
+
+
 def edit_image_background(user_id: str, background: str, image: bytes,
                           http=_http) -> dict:
     """Change only the background of an uploaded photo.
@@ -448,6 +586,8 @@ def edit_image_background(user_id: str, background: str, image: bytes,
     Route order (all free):
       1. Local u2netp cutout (exact subject pixels, photo stays on
          server) + Cloudflare FLUX.1 Schnell generated background.
+         Cutout and background generation run in parallel — they are
+         independent, and sequential meant paying both latencies.
       2. Same cutout + Pollinations slow-free background.
       3. FLUX.2 Klein reference edit — last resort only; it can be
          content-flagged (code 3030) and may alter the subject.
@@ -462,70 +602,37 @@ def edit_image_background(user_id: str, background: str, image: bytes,
     _quota.take(user_id, rules)
     diagnostic = ""
     try:
+        from concurrent.futures import ThreadPoolExecutor
+        pool = ThreadPoolExecutor(max_workers=2)
         try:
-            mask = _cutout_mask(img)
-        except ImageError as cutout_exc:
-            diagnostic = f"Cutout: {cutout_exc.detail}"
-            print(f"image cutout fallback: {diagnostic}", file=sys.stderr)
-            reference, size = _prepare_reference(image)
-            prompt = ("Edit image 0: keep every person, vehicle, object, "
-                      "face, clothing, pose, and foreground subject "
-                      "exactly the same, in the same position and scale. "
-                      f"Change only the background to: {wanted}. "
-                      "Photorealistic, natural light matching the "
-                      "subjects, seamless edges, no new people, no text, "
-                      "no watermark.")
-            edited = _cloudflare_edit(prompt, reference, size, http)
-            provider = "cloudflare"
-            model = _env("PA_IMAGE_EDIT_MODEL") or EDIT_MODEL
-        else:
-            # Positive wording only: long negation lists ("no people,
-            # no vehicles...") can trip Cloudflare's prompt filter
-            # (code 3030 false positives) and FLUX often renders the
-            # negated objects anyway. Keep the prompt short too.
-            bg_prompt = (f"Empty scenic background: {wanted[:600]}. "
-                         "Photorealistic wide establishing view, clear "
-                         "ground in the lower third, natural daylight, "
-                         "clean uncluttered scene.")
+            mask_future = pool.submit(_cutout_mask, img)
+            bg_future = pool.submit(_generated_background, wanted,
+                                    img.size, http)
             try:
-                bg = _cloudflare(bg_prompt, img.size, http)
-                provider = "cutout+cloudflare"
-                model = "u2netp+" + (_env("PA_IMAGE_MODEL")
-                                     or DEFAULT_MODEL)
-            except ImageError as exc:
-                if exc.status == 503:
-                    raise
-                diagnostic = exc.detail
-                print(f"image background cloudflare retry: {diagnostic}",
+                mask = mask_future.result()
+            except ImageError as cutout_exc:
+                bg_future.cancel()  # ignored if already running
+                diagnostic = f"Cutout: {cutout_exc.detail}"
+                print(f"image cutout fallback: {diagnostic}",
                       file=sys.stderr)
-                # One retry with a shorter, plainer prompt before the
-                # slow-free fallback — a flagged/overlong prompt is
-                # the likely cause when plain create-image works.
-                retry_prompt = (f"{wanted[:300]}, empty scenic "
-                                "background, photorealistic, natural "
-                                "daylight, clear ground")
-                try:
-                    bg = _cloudflare(retry_prompt, img.size, http)
-                    provider = "cutout+cloudflare"
-                    model = "u2netp+" + (_env("PA_IMAGE_MODEL")
-                                         or DEFAULT_MODEL)
-                    diagnostic = (f"Cloudflare first attempt failed "
-                                  f"({diagnostic}); simplified retry "
-                                  "succeeded.")
-                    print(f"image background retry ok: {diagnostic}",
-                          file=sys.stderr)
-                except ImageError as retry_exc:
-                    if retry_exc.status == 503:
-                        raise
-                    diagnostic = (f"{diagnostic} | retry: "
-                                  f"{retry_exc.detail}")
-                    print(f"image background fallback: {diagnostic}",
-                          file=sys.stderr)
-                    bg = _pollinations(bg_prompt, img.size, http)
-                    provider = "cutout+pollinations-slow-free"
-                    model = "u2netp+pollinations-sana"
-            edited = _composite(img, mask, bg)
-            size = img.size
+                reference, size = _prepare_reference(image)
+                prompt = ("Edit image 0: keep every person, vehicle, "
+                          "object, face, clothing, pose, and "
+                          "foreground subject exactly the same, in "
+                          "the same position and scale. Change only "
+                          f"the background to: {wanted}. "
+                          "Photorealistic, natural light matching "
+                          "the subjects, seamless edges, no new "
+                          "people, no text, no watermark.")
+                edited = _cloudflare_edit(prompt, reference, size, http)
+                provider = "cloudflare"
+                model = _env("PA_IMAGE_EDIT_MODEL") or EDIT_MODEL
+            else:
+                bg, provider, model, diagnostic = bg_future.result()
+                edited = _composite(img, mask, bg)
+                size = img.size
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
     except BaseException:
         _quota.refund(user_id)
         raise
@@ -546,7 +653,8 @@ def edit_image_background(user_id: str, background: str, image: bytes,
 def generate_image(user_id: str, prompt: str, size: str = "square",
                    http=_http) -> dict:
     """Owner rules (empty/permissive default) -> cache -> quota ->
-    Cloudflare -> Pollinations fallback. Cached repeats skip quota.
+    Cloudflare (Pollinations joins after a stagger). Cached repeats
+    skip quota; concurrent identical requests share one generation.
 
     Returns {image_base64, content_type, provider, size, cached}.
     Called by core.image() inside the tool.image_generate permission
@@ -562,25 +670,20 @@ def generate_image(user_id: str, prompt: str, size: str = "square",
     with _cache_lock:
         if key in _cache:
             return {**_cache[key], "cached": True}
+        flight = _flights.setdefault(key, threading.Lock())
+    with flight:
+        with _cache_lock:
+            if key in _cache:
+                return {**_cache[key], "cached": True}
+        return _generate_image_once(user_id, final_prompt, size, http,
+                                    key, rules)
+
+
+def _generate_image_once(user_id, final_prompt, size, http, key, rules):
     _quota.take(user_id, rules)
-    primary_diagnostic = ""
     try:
-        try:
-            image, provider = _cloudflare(final_prompt, SIZES[size],
-                                          http), "cloudflare"
-        except ImageError as exc:
-            if exc.status == 503:
-                raise  # not configured: don't silently fall back in prod
-            primary_diagnostic = exc.detail
-            print(f"image primary fallback: {primary_diagnostic}",
-                  file=sys.stderr)
-            try:
-                image, provider = _pollinations(final_prompt, SIZES[size],
-                                                http), "pollinations-slow-free"
-            except ImageError as fallback_exc:
-                raise ImageError(fallback_exc.status,
-                                 f"{fallback_exc.detail} Primary: "
-                                 f"{primary_diagnostic}") from fallback_exc
+        image, provider, primary_diagnostic = _generate_with_fallback(
+            final_prompt, SIZES[size], http)
     except BaseException:
         _quota.refund(user_id)
         raise
