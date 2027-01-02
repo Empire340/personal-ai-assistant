@@ -951,7 +951,7 @@ def _fish_payload(text: str, ref: str, adj: dict,
     min_chunk_length / condition_on_previous_chunks are deliberately
     not sent: documented, but s3 manages chunking itself and they
     only add ways for a free-tier request to stall."""
-    payload = {"text": text[:1000], "reference_id": ref,
+    payload = {"text": text, "reference_id": ref,
                "format": "mp3"}
     if plain:
         return payload
@@ -1162,7 +1162,7 @@ def _fish_tts_one(text: str, reference_id: str | None = None,
                                          DEFAULT_REFERENCE_ID)
     adj = _validate_voice_adjustments(adjustments)
     fail_key = hashlib.sha256(json.dumps(
-        [text[:1000], ref, adj], sort_keys=True).encode()).hexdigest()
+        [text, ref, adj], sort_keys=True).encode()).hexdigest()
     with _fish_failures_lock:
         entry = _fish_inflight.get(fail_key)
         if entry is None:
@@ -1245,7 +1245,7 @@ def _fish_tts_stream(text: str, reference_id: str | None = None,
                                          DEFAULT_REFERENCE_ID)
     adj = _validate_voice_adjustments(adjustments)
     fail_key = hashlib.sha256(json.dumps(
-        [text[:1000], ref, adj], sort_keys=True).encode()).hexdigest()
+        [text, ref, adj], sort_keys=True).encode()).hexdigest()
     with _fish_failures_lock:
         entry = _fish_inflight.get(fail_key)
         if entry is None:
@@ -1450,7 +1450,12 @@ def _anchored_chunks(text: str) -> list[str]:
     leading tone/anchor and could drift to a different tuning, so
     when the note carries tags every chunk without a leading tag
     gets the steady anchor."""
-    chunks = _split_voice_chunks(text[:1000])
+    # Never truncate here: pace/tag anchoring expands a ~934-char
+    # tagged note well past 1000 chars, so a [:1000] cap silently
+    # cut long notes mid-message (Jan 2 bug: 20.94s of a ~41s note,
+    # cached and re-served byte-identical). Chunking bounds each
+    # Fish call; the whole message must be chunked.
+    chunks = _split_voice_chunks(text)
     if len(chunks) > 1 and "[" in text:
         chunks = [c if c.lstrip().startswith("[")
                   else f"{_ANCHOR_TAG} {c}" for c in chunks]
@@ -2231,8 +2236,10 @@ def _voice_cache_key(user_id: str, text: str,
     adj_key = "\x00".join(str(adj[name]) for name in
                            ("volume_db", "latency", "mp3_bitrate",
                             "sample_rate", "normalize", "language"))
+    # v2: entries cached before the Jan 2 long-note truncation fix
+    # may hold partial audio; never serve them again.
     return _hashlib.sha256(
-        f"{user_id}\x00{text.strip()}\x00{ref}\x00{speed:.2f}"
+        f"v2\x00{user_id}\x00{text.strip()}\x00{ref}\x00{speed:.2f}"
         f"\x00pace:{pace:.1f}\x00{adj_key}"
         .encode()).hexdigest()
 
@@ -2521,6 +2528,14 @@ def voice(user_id: str, text: str,
     return payload
 
 
+# End-of-stream completeness marker for /voice/preview-stream. The
+# client must see this exact suffix before treating a streamed note
+# as complete/downloadable; a stream that ends without it (dropped
+# connection, aborted generation) is an error, never a silently
+# truncated "ready" preview. Not audio: the client strips it.
+VOICE_STREAM_END_MARKER = b"\x00MUSK-AI-VOICE-COMPLETE\x00"
+
+
 def voice_preview_stream(user_id: str, text: str,
                          reference_id: str | None = None,
                          speed: float | None = None,
@@ -2558,6 +2573,7 @@ def voice_preview_stream(user_id: str, text: str,
             audio = entry["audio"]
             for i in range(0, len(audio), 32768):
                 yield audio[i:i + 32768]
+            yield VOICE_STREAM_END_MARKER
             return
         if adjustments["volume_db"]:
             # Volume is a whole-file ffmpeg pass, so it cannot stream
@@ -2568,6 +2584,7 @@ def voice_preview_stream(user_id: str, text: str,
             audio = done["audio"]
             for i in range(0, len(audio), 32768):
                 yield audio[i:i + 32768]
+            yield VOICE_STREAM_END_MARKER
             return
         # Pace & Tone direction is applied before chunking exactly as
         # _tts_cached does, so streamed and non-streamed notes sound
@@ -2590,10 +2607,30 @@ def voice_preview_stream(user_id: str, text: str,
                 yield piece
             parts.append(b"".join(first_parts))
             for future in futures:  # in order
+                # A later chunk failing raises here, after earlier
+                # audio already yielded: the stream then ends WITHOUT
+                # the completeness marker and nothing is cached, so
+                # the client surfaces an error instead of presenting
+                # a truncated note as ready (Jan 2 bug class).
                 part = future.result()
+                if not part:
+                    raise ApiError(502, "Fish Audio returned no audio "
+                                        "for part of the message. "
+                                        "Try again.")
                 parts.append(part)
-                yield part
-        _voice_cache_put(key, _concat_mp3(parts), user_id)
+                if len(parts) < len(chunks):
+                    yield part
+            if not parts[0]:
+                raise ApiError(502, "Fish Audio returned no audio. "
+                                    "Try again.")
+            # Every chunk is in hand: cache the complete note BEFORE
+            # the final yield so download/share formats are ready the
+            # moment the client sees the marker. Partial audio is
+            # never cached.
+            _voice_cache_put(key, _concat_mp3(parts), user_id)
+            if len(chunks) > 1:
+                yield parts[-1]
+        yield VOICE_STREAM_END_MARKER
 
     return key, generate()
 
