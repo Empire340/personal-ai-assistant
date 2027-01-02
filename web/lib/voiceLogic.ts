@@ -128,3 +128,30 @@ export function liveTtsWaitMs(
   return LIVE_TTS_NO_BROWSER_WAIT_MS;
 }
 export const fishWaitMs = liveTtsWaitMs;
+
+/** Voice Studio generation deadline, scaled by message length.
+ *
+ * Jan 2 live evidence: a 1,008-char message expanded by Tags to
+ * 1,644 chars streamed its preview fine, then the fixed 120s client
+ * deadline killed it ("Voice streaming took too long.") before the
+ * rest finished — long notes generate whole text now, but Fish free
+ * queueing + several chunk calls (bounded parallelism server-side,
+ * per-chunk timeouts up to 180s for large chunks) cannot fit 120s.
+ *
+ * Short notes keep the proven 120s. Longer notes get +60s per
+ * ~500 effective chars over 400, capped at 10 minutes. Effective
+ * length inflates the editor text for server-side expansion:
+ * calm pace adds direction + distributed pauses (~+20%), other
+ * paces add anchoring/direction (~+5-10%). The tagged length in
+ * the editor is what counts, not the pre-tag message. */
+export function voiceGenerationDeadlineMs(
+  textLength: number, pace = 0,
+): number {
+  const factor = pace < 0 ? 1.2 : pace > 0 ? 1.05 : 1.1;
+  const effective = Math.ceil(Math.max(0, textLength) * factor);
+  if (effective <= 400) return 120_000;
+  return Math.min(
+    600_000,
+    120_000 + Math.ceil((effective - 400) / 500) * 60_000,
+  );
+}
