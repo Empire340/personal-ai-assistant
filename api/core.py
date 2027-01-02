@@ -997,6 +997,20 @@ def _fish_timeout() -> float:
     return min(max(timeout, 5.0), 90.0)
 
 
+def _fish_chunk_timeout(text: str) -> float:
+    """Per-call Fish timeout scaled by chunk length.
+
+    Short chunks keep the proven 90s single-attempt wait. A large
+    later chunk (up to ~650 chars with its steady anchor) queues on
+    the free tier AND synthesizes ~45-60s of audio, so the same 90s
+    cap could kill it mid-generation; scale up to twice the base
+    (180s at the default) by 600 chars. The client deadline scales
+    with message length to match (web/lib/voiceLogic.ts)."""
+    base = _fish_timeout()
+    extra = max(0, len(text) - 200)
+    return base * min(2.0, 1.0 + extra / 400.0)
+
+
 class _RaceCancelled(Exception):
     """Cooperative loser cancellation in the live TTS race."""
     error_class = "Cancelled"
@@ -1060,7 +1074,8 @@ def _read_bounded(resp, deadline: float,
 def _fish_tts_once(text: str, ref: str, adj: dict,
                    fail_key: str,
                    deadline: float | None = None,
-                   cancel_event=None) -> bytes:
+                   cancel_event=None,
+                   timeout_s: float | None = None) -> bytes:
     """The single Fish call for one synthesis (see _fish_tts_one).
 
     deadline (monotonic) caps the TOTAL call, used by live chat so a
@@ -1068,7 +1083,8 @@ def _fish_tts_once(text: str, ref: str, adj: dict,
     Studio wait. A deadline-capped timeout is not negative-cached:
     it says nothing about Fish health for a Studio request."""
     key = _fish_api_key()
-    timeout = _fish_timeout()
+    timeout = timeout_s if timeout_s is not None \
+        else _fish_chunk_timeout(text)
     if deadline is not None:
         timeout = min(timeout, deadline - time.monotonic())
         if timeout <= 0:
@@ -1180,7 +1196,7 @@ def _fish_tts_one(text: str, reference_id: str | None = None,
         with _fish_failures_lock:
             entry["waiters"] = entry.get("waiters", 0) + 1
         try:
-            wait_s = _fish_timeout() + 15
+            wait_s = _fish_chunk_timeout(text) + 15
             if deadline is not None:
                 wait_s = min(wait_s,
                              max(0.0, deadline - time.monotonic()))
@@ -1256,7 +1272,7 @@ def _fish_tts_stream(text: str, reference_id: str | None = None,
         else:
             leader = False
     if not leader:
-        if not entry["event"].wait(_fish_timeout() + 15):
+        if not entry["event"].wait(_fish_chunk_timeout(text) + 15):
             raise ApiError(502, "Fish Audio took too long to answer. "
                                 "Wait a few seconds and try again.")
         if entry["error"] is not None:
@@ -1264,7 +1280,7 @@ def _fish_tts_stream(text: str, reference_id: str | None = None,
         yield entry["audio"]
         return
     key = _fish_api_key()
-    timeout = _fish_timeout()
+    timeout = _fish_chunk_timeout(text)
     now = time.monotonic()
     with _fish_failures_lock:
         cached = _fish_failures.get(fail_key)
@@ -1346,16 +1362,37 @@ def _fish_tts_stream(text: str, reference_id: str | None = None,
                    time.monotonic() - started, total)
 
 
-def _split_voice_chunks(text: str, limit: int = 160) -> list[str]:
+# Later-chunk size for long notes. Jan 2 live evidence: a 1,644-char
+# tagged/pace-expanded note at the old 160-char limit became ~11
+# Fish calls; up to 7 ran at once and queued against each other on
+# the free tier, so the note could not finish inside the client's
+# 120s deadline. Fish accepts far larger calls (~1000 chars), so
+# later chunks merge sentences up to 600 chars (plus the ~48-char
+# steady anchor = well under the limit): the same note is now a
+# small first preview chunk + ~3 later calls, one wave, no
+# self-queueing. The first chunk stays small (below) so first
+# audio speed for short and long notes is unchanged.
+_VOICE_LATER_CHUNK_LIMIT = 600
+# Bounded parallelism: at most this many Fish calls for one note at
+# once (preview stream counts its first chunk, so 2 later + first).
+# Chunks still queued in OUR pool have not started their per-call
+# Fish timeout; chunks queued at Fish behind siblings have. Capping
+# concurrency keeps the timeout clock honest on the free tier.
+_VOICE_CHUNK_PARALLEL = 3
+
+
+def _split_voice_chunks(text: str,
+                        limit: int = _VOICE_LATER_CHUNK_LIMIT) -> list[str]:
     """Sentence chunks for parallel synthesis of long notes.
 
     The first sentence is kept separate when it is short enough to
     land quickly: preview playback can start on it while the rest
-    synthesizes in parallel, instead of waiting for a merged
-    160-character first chunk. Splits stay on sentence boundaries
-    (never mid-sentence, never inside a [direction] tag — a pace
-    direction plus its first sentence can exceed the limit, and
-    cutting inside the tag would send Fish a broken direction).
+    synthesizes in parallel. Later sentences merge up to `limit`
+    chars per Fish call (see _VOICE_LATER_CHUNK_LIMIT). Splits stay
+    on sentence boundaries (never mid-sentence, never inside a
+    [direction] tag — a pace direction plus its first sentence can
+    exceed the limit, and cutting inside the tag would send Fish a
+    broken direction).
     """
     import re as _re
     stripped = text.strip()
@@ -1425,6 +1462,28 @@ def _split_voice_chunks(text: str, limit: int = 160) -> list[str]:
         if best and first[best:].strip():
             chunks.append(first[:best].strip())
             parts = [first[best:].strip()] + parts[1:]
+        elif plain_len(stripped) > limit:
+            # Long note, opening sentence has no early clause break:
+            # still cut a small first preview chunk at a word boundary
+            # (~100-140 plain chars) instead of merging the opening
+            # into a full 600-char first call.
+            depth = 0
+            plain_seen = 0
+            cut = None
+            for i, char in enumerate(first):
+                if char == "[":
+                    depth += 1
+                elif char == "]":
+                    depth = max(0, depth - 1)
+                elif depth == 0:
+                    plain_seen += 1
+                    if char.isspace() and 100 <= plain_seen <= 140:
+                        cut = i
+                    elif plain_seen > 140:
+                        break
+            if cut and first[cut:].strip():
+                chunks.append(first[:cut].strip())
+                parts = [first[cut:].strip()] + parts[1:]
     if (not chunks and len(parts) > 1 and plain_len(stripped) > 110
             and 0 < plain_len(parts[0]) <= 100):
         chunks.append(parts[0])
@@ -1489,13 +1548,15 @@ def _concat_mp3(parts: list[bytes]) -> bytes:
 
 def _fish_tts_raw(text: str, reference_id: str | None = None,
                   adjustments: dict | None = None) -> bytes:
-    """Long notes synthesize sentence chunks in parallel (up to 6
-    Fish calls at once) instead of one slow whole-text request."""
+    """Long notes synthesize sentence chunks in parallel (bounded,
+    see _VOICE_CHUNK_PARALLEL) instead of one slow whole-text
+    request."""
     chunks = _anchored_chunks(text)
     if len(chunks) == 1:
         return _fish_tts_one(chunks[0], reference_id, adjustments)
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=min(6, len(chunks))) as pool:
+    with ThreadPoolExecutor(
+            max_workers=min(_VOICE_CHUNK_PARALLEL, len(chunks))) as pool:
         parts = list(pool.map(
             lambda c: _fish_tts_one(c, reference_id, adjustments),
             chunks))
@@ -2594,11 +2655,18 @@ def voice_preview_stream(user_id: str, text: str,
             _fish_pace_direction(text.strip(), pace))
         from concurrent.futures import ThreadPoolExecutor
         parts: list[bytes] = []
-        # Later chunks synthesize in parallel (bounded 6) while the
-        # first chunk streams byte-by-byte as Fish sends it, so
-        # playback starts at first audio, not first complete chunk.
+        # Later chunks synthesize in parallel (bounded so total Fish
+        # calls incl. the streaming first chunk stay within
+        # _VOICE_CHUNK_PARALLEL) while the first chunk streams
+        # byte-by-byte as Fish sends it, so playback starts at first
+        # audio, not first complete chunk. Completed later chunks
+        # yield in order as each next one lands; no keepalive bytes
+        # are injected (they would corrupt the MP3/marker logic) —
+        # the Jan 2 stream survived to the client's own 120s abort,
+        # so idle-proxy kill was not the failure; the deadline was.
         with ThreadPoolExecutor(
-                max_workers=min(6, max(1, len(chunks) - 1))) as pool:
+                max_workers=min(_VOICE_CHUNK_PARALLEL - 1,
+                                max(1, len(chunks) - 1))) as pool:
             futures = [pool.submit(_fish_tts_one, c, ref, adjustments)
                        for c in chunks[1:]]
             first_parts: list[bytes] = []
