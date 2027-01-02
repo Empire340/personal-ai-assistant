@@ -68,6 +68,11 @@ function friendlyVoiceError(caught: unknown): string {
   if (/load failed|failed to fetch|network|connection/i.test(message)) return "The connection dropped while generating. Tap Try again.";
   return message || "Voice generation failed. Tap Try again.";
 }
+/** Completeness marker the API appends after the final audio byte of
+ *  /voice/preview-stream. A stream ending without it is incomplete
+ *  (dropped/aborted generation) and must surface as an error — never
+ *  as a ready preview/download cut off mid-message (Jan 2 bug). */
+const VOICE_STREAM_END_MARKER = new TextEncoder().encode("\0MUSK-AI-VOICE-COMPLETE\0");
 type ShareTarget = "WhatsApp" | "Telegram" | "Signal" | "Discord";
 type ShareSpec = { format: "ogg" | "m4a"; filename: string; mime: string; title: string; url?: string };
 /** Every generated voice note file is named exactly "voice message"
@@ -536,10 +541,12 @@ export default function VoiceStudioPage() {
       setResult({ ...snapshot, voiceId, formats: {} });
       setNotice("Playing as it generates…");
     }
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value?.length) continue;
+    // Hold back the last marker-length bytes: they are released as
+    // audio only when more bytes follow, so the end marker itself is
+    // never played or collected, wherever the network splits chunks.
+    let held = new Uint8Array(0);
+    const release = (value: Uint8Array) => {
+      if (!value.length) return;
       parts.push(value); total += value.length;
       if (playing && generation.current === id) { queue.push(value); pump(); }
       else if (!previewStarted && generation.current === id) {
@@ -554,6 +561,21 @@ export default function VoiceStudioPage() {
         setResult({ ...snapshot, voiceId, formats: {} });
         setNotice("Preview playing — the rest is still generating…");
       }
+    };
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.length) continue;
+      const combined = new Uint8Array(held.length + value.length);
+      combined.set(held); combined.set(value, held.length);
+      if (combined.length <= VOICE_STREAM_END_MARKER.length) { held = combined; continue; }
+      release(combined.subarray(0, combined.length - VOICE_STREAM_END_MARKER.length));
+      held = combined.subarray(combined.length - VOICE_STREAM_END_MARKER.length);
+    }
+    const complete = held.length === VOICE_STREAM_END_MARKER.length
+      && held.every((byte, index) => byte === VOICE_STREAM_END_MARKER[index]);
+    if (!complete) {
+      throw new ApiError("The voice message did not finish generating, so nothing was saved. Tap Generate to try again.", "stream", 502);
     }
     if (!total) throw new Error("The service returned no playable audio. Please try again.");
     if (mediaSource && mediaSource.readyState === "open") {
@@ -632,6 +654,9 @@ export default function VoiceStudioPage() {
       setNotice("Preview ready — listen first. If it sounds good, download or share below; only the format you pick will be converted.");
     } catch (caught) {
       if (generation.current !== id) return;
+      // A failed/incomplete generation leaves no downloadable result:
+      // the partial preview must never be offered as a finished note.
+      setResult(null);
       if (isAbortError(caught)) setNotice("Generation cancelled.");
       else setError(friendlyVoiceError(caught));
     } finally {
