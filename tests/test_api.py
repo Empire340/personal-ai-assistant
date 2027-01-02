@@ -1574,6 +1574,94 @@ class VoiceSpeedTests(unittest.TestCase):
         self.assertIsNotNone(entry)
         self.assertEqual(entry["user_id"], "stream-user")
 
+    def test_long_tagged_calm_note_is_never_truncated(self):
+        # Jan 2 bug: a 934-char tagged note at Calm & slow expands
+        # (pace direction + pauses + steady anchoring) well past
+        # 1000 chars; chunking used to cap at [:1000] and silently
+        # cut the note mid-message, then cache the partial audio.
+        import re as _re
+        text = " ".join(
+            f"[warmly] Sentence number {i} is here now, and it "
+            f"makes me happy today." for i in range(14))
+        self.assertGreater(len(text), 900)
+        directed = core._fish_pace_direction(text, -2)
+        self.assertGreater(len(directed), 1000)  # expansion is real
+        chunks = core._anchored_chunks(directed)
+        plain = lambda s: _re.sub(r"\[[^\]]*\]", " ", s).split()
+        self.assertEqual(plain(" ".join(chunks)), plain(directed))
+        self.assertIn("number 13", chunks[-1])
+
+    def test_preview_stream_marker_and_complete_cache(self):
+        text = " ".join(f"Sentence number {i} is here now today."
+                        for i in range(20))
+        def fake(chunk, ref=None, adjustments=None):
+            return b"mp3:" + chunk[:4].encode()
+        with mock.patch.object(core, "_fish_tts_one", side_effect=fake), \
+             mock.patch.object(core, "_fish_tts_stream",
+                               side_effect=lambda c, r=None, a=None:
+                               iter([fake(c)])), \
+             mock.patch.object(core, "_concat_mp3",
+                               side_effect=lambda parts: b"|".join(parts)):
+            voice_id, stream = core.voice_preview_stream(
+                "marker-user", text)
+            body = b"".join(stream)
+        self.assertTrue(body.endswith(core.VOICE_STREAM_END_MARKER))
+        entry = core._voice_cache_get(voice_id)
+        self.assertIsNotNone(entry)
+        self.assertNotIn(core.VOICE_STREAM_END_MARKER, entry["audio"])
+
+    def test_later_chunk_failure_no_marker_no_cache(self):
+        text = " ".join(f"Sentence number {i} is here now today."
+                        for i in range(20))
+        calls = []
+        def fake(chunk, ref=None, adjustments=None):
+            calls.append(chunk)
+            if len(calls) > 2:
+                raise core.ApiError(502, "Fish Audio took too long.")
+            return b"mp3:" + chunk[:4].encode()
+        with mock.patch.object(core, "_fish_tts_one", side_effect=fake), \
+             mock.patch.object(core, "_fish_tts_stream",
+                               side_effect=lambda c, r=None, a=None:
+                               iter([b"mp3:first"])):
+            voice_id, stream = core.voice_preview_stream(
+                "fail-user", text)
+            received = []
+            with self.assertRaises(core.ApiError):
+                for piece in stream:
+                    received.append(piece)
+        # Partial audio may have streamed for preview, but it is
+        # never marked complete and never cached as the note.
+        self.assertNotIn(core.VOICE_STREAM_END_MARKER, b"".join(received))
+        self.assertIsNone(core._voice_cache_get(voice_id))
+
+    def test_concat_and_ogg_conversion_keep_full_duration(self):
+        import shutil, subprocess, tempfile
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            self.skipTest("ffmpeg/ffprobe not available")
+        def tone(freq, seconds=5):
+            proc = subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                 f"sine=frequency={freq}:duration={seconds}",
+                 "-codec:a", "libmp3lame", "-b:a", "64k", "-f", "mp3",
+                 "pipe:1"], capture_output=True, timeout=30)
+            return proc.stdout
+        def duration(audio, suffix):
+            with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
+                tmp.write(audio); tmp.flush()
+                proc = subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries",
+                     "format=duration", "-of", "csv=p=0", tmp.name],
+                    capture_output=True, timeout=30)
+            return float(proc.stdout.decode().strip())
+        parts = [tone(400), tone(500), tone(600)]
+        joined = core._concat_mp3(parts)
+        self.assertGreater(duration(joined, ".mp3"), 14.0)
+        ogg = core._convert(
+            joined, ["-ac", "1", "-ar", "48000", "-c:a", "libopus",
+                     "-b:a", "32k", "-f", "ogg"])
+        self.assertTrue(ogg)
+        self.assertGreater(duration(ogg, ".ogg"), 14.0)
+
     def test_first_sentence_chunk_lands_first(self):
         text = ("Hello there friend. This is a second sentence that "
                 "keeps going with more words to say today. And a "

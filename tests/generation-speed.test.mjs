@@ -11,4 +11,10 @@ assert.match(voice, /disableRemotePlayback = true/);
 // Image elapsed progress + explicit deadline
 assert.match(image, /Creating your image… \$\{elapsed\}s/);
 assert.match(image, /timeoutMs: 120_000/);
+// Long-note completeness (Jan 2 truncation bug): the client requires
+// the API end marker before a streamed note counts as ready, and a
+// failed/incomplete generation leaves no downloadable result.
+assert.match(voice, /MUSK-AI-VOICE-COMPLETE/);
+assert.match(voice, /did not finish generating, so nothing was saved/);
+assert.match(voice, /setResult\(null\)/);
 console.log("generation-speed ok");
