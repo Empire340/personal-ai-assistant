@@ -1419,24 +1419,69 @@ class VoiceSpeedTests(unittest.TestCase):
                         for i in range(30))
         chunks = core._split_voice_chunks(text)
         self.assertGreater(len(chunks), 1)
-        self.assertTrue(all(len(c) <= 160 for c in chunks))
+        # Small first preview chunk; later chunks merge sentences up
+        # to 600 chars so long notes are a few Fish calls, not ~11
+        # self-queueing ones (Jan 2 long-note timeout).
+        self.assertLessEqual(len(chunks[0]), 160)
+        self.assertTrue(all(len(c) <= 600 for c in chunks[1:]))
+        self.assertLessEqual(len(chunks), 4)
         self.assertEqual(core._split_voice_chunks("Hi."), ["Hi."])
 
+    def test_expanded_1600_char_note_is_few_chunks(self):
+        # Jan 2 live case shape: ~1,000-char tagged message, Calm &
+        # slow, pace/tag expansion past ~1,600 chars. It must chunk
+        # into a small first preview + a few large later calls that
+        # fit one bounded-parallel wave, words fully preserved.
+        import re as _re
+        text = " ".join(
+            f"[warmly] Sentence number {i} is here now, and it "
+            f"makes me happy today." for i in range(12))
+        directed = core._fish_pace_direction(text, -2)
+        self.assertGreater(len(directed), 1500)
+        chunks = core._anchored_chunks(directed)
+        self.assertLessEqual(len(chunks), 5)
+        plain = lambda s: _re.sub(r"\[[^\]]*\]", " ", s).split()
+        self.assertEqual(plain(" ".join(chunks)), plain(directed))
+        self.assertLessEqual(len(plain(chunks[0])), 30)  # small first
+        for chunk in chunks[1:]:
+            # 600-char merge + steady anchor, well under Fish ~1000.
+            self.assertLessEqual(len(chunk), 700)
+            self.assertEqual(chunk.count("["), chunk.count("]"))
+
+    def test_fish_chunk_timeout_scales_with_chunk_length(self):
+        self.assertEqual(core._fish_chunk_timeout("x" * 100), 90.0)
+        self.assertEqual(core._fish_chunk_timeout("x" * 200), 90.0)
+        self.assertGreater(core._fish_chunk_timeout("x" * 400), 90.0)
+        self.assertEqual(core._fish_chunk_timeout("x" * 600), 180.0)
+        self.assertEqual(core._fish_chunk_timeout("x" * 900), 180.0)
+
     def test_long_note_synthesizes_in_parallel(self):
-        import time as _t
+        import threading as _th, time as _t
         text = " ".join(f"Sentence number {i} is here now today."
                         for i in range(40))
         calls = []
+        active = [0, 0]  # current, max concurrent Fish calls
+        lock = _th.Lock()
         def fake(chunk, ref=None, adjustments=None):
-            calls.append(chunk); _t.sleep(0.3); return b"mp3"
+            with lock:
+                calls.append(chunk)
+                active[0] += 1
+                active[1] = max(active[1], active[0])
+            _t.sleep(0.3)
+            with lock:
+                active[0] -= 1
+            return b"mp3"
         start = _t.time()
         with mock.patch.object(core, "_fish_tts_one", side_effect=fake), \
              mock.patch.object(core, "_concat_mp3",
                                side_effect=lambda p: b"".join(p)):
             out = core._fish_tts_raw(text)
         elapsed = _t.time() - start
-        self.assertGreaterEqual(len(calls), 4)
+        self.assertGreaterEqual(len(calls), 3)
         self.assertLess(elapsed, 0.3 * len(calls) * 0.75)  # parallel
+        # Bounded: never more than 3 Fish calls at once for one note,
+        # so chunks do not queue at Fish behind their own siblings.
+        self.assertLessEqual(active[1], core._VOICE_CHUNK_PARALLEL)
         self.assertEqual(out, b"mp3" * len(calls))
 
     def test_fish_payload_low_latency(self):
@@ -1616,7 +1661,9 @@ class VoiceSpeedTests(unittest.TestCase):
         calls = []
         def fake(chunk, ref=None, adjustments=None):
             calls.append(chunk)
-            if len(calls) > 2:
+            # Later chunks are large now (600 chars): this note has
+            # two of them, so fail the second later chunk.
+            if len(calls) > 1:
                 raise core.ApiError(502, "Fish Audio took too long.")
             return b"mp3:" + chunk[:4].encode()
         with mock.patch.object(core, "_fish_tts_one", side_effect=fake), \
