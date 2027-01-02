@@ -7,6 +7,7 @@ import UploadProgress from "@/components/UploadProgress";
 import { apiUpload } from "@/lib/upload";
 import type { UploadState } from "@/lib/uploadLogic";
 import { loadSelectedVoice, referenceIdFor, saveSelectedVoice } from "@/lib/voices";
+import { voiceGenerationDeadlineMs } from "@/lib/voiceLogic";
 import styles from "./page.module.css";
 
 /** Fish Audio bracket tags, grouped for the Tags dropdown. Tap a tag to
@@ -489,7 +490,9 @@ export default function VoiceStudioPage() {
     const response = await api<VoiceResponse>("/voice", {
       method: "POST",
       body: JSON.stringify({ text: snapshot.text, pace: snapshot.pace, adjustments: snapshot.adjustments, ...(snapshot.referenceId ? { reference_id: snapshot.referenceId } : {}), preview, ...(format ? { format } : {}) }),
-      signal, timeoutMs: 120_000,
+      // Same length-scaled deadline as streaming: a long note's
+      // JSON generation cannot fit the old fixed 120s either.
+      signal, timeoutMs: voiceGenerationDeadlineMs(snapshot.text.length, snapshot.pace),
     }, token);
     return { formats: extractFormats(response, format || "mp3"), voiceId: response.voice_id || undefined };
   }
@@ -500,15 +503,19 @@ export default function VoiceStudioPage() {
    *  download/share. Returns null-ish via ApiError 404 on old backends. */
   async function streamVoice(snapshot: VoiceSnapshot, signal: AbortSignal, id: number) {
     const token = await freshToken(savedToken()); if (!token) throw new Error("Please sign in again to generate voice.");
-    // Own deadline linked to the caller's Cancel. Fish free can
-    // queue ~44s+ (direct call 2026-12-30) and the server waits up
-    // to 90s on its single attempt, so the stream deadline is 120s:
-    // cutting it earlier only forced a duplicate regeneration.
+    // Own deadline linked to the caller's Cancel, scaled by the
+    // tagged/expanded message length: short notes keep 120s (Fish
+    // free can queue ~44s+, server waits up to 90s per chunk), but
+    // a long note needs several chunk calls and the fixed 120s
+    // killed a 1,644-char note mid-stream on Jan 2 even though its
+    // preview was already playing. Cutting earlier only forces a
+    // duplicate regeneration; Cancel still stops it any time.
     const linked = new AbortController();
     const onAbort = () => linked.abort(signal.reason);
     if (signal.aborted) linked.abort(signal.reason);
     else signal.addEventListener("abort", onAbort, { once: true });
-    const timer = window.setTimeout(() => linked.abort(new Error("stream-timeout")), 120_000);
+    const timer = window.setTimeout(() => linked.abort(new Error("stream-timeout")),
+      voiceGenerationDeadlineMs(snapshot.text.length, snapshot.pace));
     let voiceId: string | undefined; const parts: Uint8Array[] = []; let total = 0; let playing = false; let previewStarted = false;
     try {
     const response = await fetch(`${API_URL}/voice/preview-stream`, {
@@ -603,7 +610,14 @@ export default function VoiceStudioPage() {
     inflight.current.clear();
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
-    setBusy("generate"); setError(""); setNotice("Generating voice — Fish free can take up to about 90 seconds. Please wait…"); setFallbackTarget(null); setChosenTarget(null);
+    // Honest wait estimate from the same scaled deadline: long
+    // notes say minutes up front instead of promising ~90s and
+    // then erroring at 120s with the preview already playing.
+    const deadlineMs = voiceGenerationDeadlineMs(snapshot.text.length, snapshot.pace);
+    const waitText = deadlineMs <= 120_000
+      ? "Fish free can take up to about 90 seconds"
+      : `this long message can take up to about ${Math.round(deadlineMs / 60_000)} minutes on Fish free — the preview plays as soon as the first part is ready`;
+    setBusy("generate"); setError(""); setNotice(`Generating voice — ${waitText}. Please wait…`); setFallbackTarget(null); setChosenTarget(null);
     previewStartedRef.current = false;
     const startedAt = Date.now();
     const elapsedTimer = window.setInterval(() => {
@@ -611,14 +625,14 @@ export default function VoiceStudioPage() {
       const seconds = Math.round((Date.now() - startedAt) / 1000);
       setNotice(previewStartedRef.current
         ? `Preview playing — finishing the rest… ${seconds}s`
-        : `Generating voice… ${seconds}s — Fish free queue can take up to about 90 seconds.`);
+        : `Generating voice… ${seconds}s — ${waitText}.`);
     }, 1000);
     try {
       // Streaming preview: first chunk plays while the rest generates.
       // Fall back to the JSON preview ONLY when the stream never got
       // a server answer (Safari "Load failed" fetch drop) or the
       // backend is too old for streaming (404/405/501). A server
-      // answer (Fish timeout/rate-limit/error) or our own 120s
+      // answer (Fish timeout/rate-limit/error) or our own scaled
       // deadline must NOT fall back: that would regenerate the same
       // voice a second time. Only the user's Cancel stops early.
       const streamed = await streamVoice(snapshot, controller.signal, id).catch(caught => {
@@ -627,7 +641,7 @@ export default function VoiceStudioPage() {
           (caught.code === "timeout" ||
            (caught.status !== undefined && ![404, 405, 501].includes(caught.status)));
         if (serverAnswered) throw caught;
-        setNotice("Connection dropped — finishing the standard way. Fish can take up to about 90 seconds, please wait…");
+        setNotice(`Connection dropped — finishing the standard way. ${waitText}, please wait…`);
         return null;
       });
       if (streamed) {
@@ -885,7 +899,13 @@ function VoicePreview({ result, previewUrl }: { result: VoiceResult; previewUrl:
   const [elapsed, setElapsed] = useState(0);
   const bars = [38, 62, 84, 55, 96, 70, 44, 88, 100, 66, 48, 92, 74, 58, 86, 64, 42, 78, 94, 60, 50, 82, 68, 46, 72, 56, 40, 64, 52, 36, 44, 30, 24, 18];
   const clock = (value: number) => `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
-  const progress = duration > 0 ? elapsed / duration : 0;
+  // A MediaSource stream reports duration=Infinity until it ends;
+  // clock(Infinity) rendered "Infinity:NaN". Show --:-- while the
+  // total is unknown, then the real duration once it is finite
+  // (durationchange fires when the stream completes / blob swaps in).
+  const finiteDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const progress = finiteDuration > 0 && Number.isFinite(elapsed)
+    ? Math.min(1, elapsed / finiteDuration) : 0;
   return <div className={styles.previewCard}>
     <button type="button" className={styles.playCircle}
       aria-label={playing ? "Pause voice message" : "Play voice message"}
@@ -905,7 +925,7 @@ function VoicePreview({ result, previewUrl }: { result: VoiceResult; previewUrl:
         ))}
       </span>
     </div>
-    <span className={styles.previewTime}>{duration ? clock(duration) : "0:00"}</span>
+    <span className={styles.previewTime}>{finiteDuration ? clock(finiteDuration) : "--:--"}</span>
     {/* key remounts the player per generation so the new preview autoplays;
         lazy format merges keep the same URL and never interrupt playback. */}
     <audio id="voice-preview-audio" key={previewUrl} autoPlay preload="auto"
@@ -914,6 +934,7 @@ function VoicePreview({ result, previewUrl }: { result: VoiceResult; previewUrl:
       onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
       onEnded={() => { setPlaying(false); setElapsed(0); }}
       onLoadedMetadata={event => setDuration(event.currentTarget.duration || 0)}
+      onDurationChange={event => setDuration(event.currentTarget.duration || 0)}
       onTimeUpdate={event => setElapsed(event.currentTarget.currentTime || 0)} />
   </div>;
 }
